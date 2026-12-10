@@ -120,6 +120,19 @@ data class Quat(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f, var w: 
         }
 
         /** Rotation that turns the -Z axis to look along [dir] with world up kept upright. */
+        /** The shortest turn that takes direction [a] to direction [b]. */
+        fun fromTo(a: Vec3, b: Vec3): Quat {
+            val u = a.normalized(); val v = b.normalized()
+            val d = u.dot(v)
+            if (d < -0.99999f) {
+                // Opposite: turn half way round any axis at right angles to a.
+                val axis = (if (abs(u.x) < 0.9f) Vec3(1f, 0f, 0f) else Vec3(0f, 1f, 0f)).cross(u).normalized()
+                return Quat(axis.x, axis.y, axis.z, 0f)
+            }
+            val c = u.cross(v)
+            return Quat(c.x, c.y, c.z, 1f + d).normalized()
+        }
+
         fun lookRotation(dir: Vec3): Quat {
             val d = dir.normalized()
             val yaw = atan2(-d.x, -d.z)

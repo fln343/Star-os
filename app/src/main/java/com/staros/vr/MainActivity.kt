@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.staros.vr.data.Settings
 import com.staros.vr.ui.BootView
 import com.staros.vr.ui.Choices
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
             }, lp(Ui.MATCH, Ui.WRAP))
         }
         page.alpha = 0f
-        setContentView(page)
+        setContentView(scrollPage(page))
         page.animate().alpha(1f).setDuration(500).start()
     }
 
@@ -101,9 +102,9 @@ class MainActivity : Activity() {
         val ipdText = label("", 16f, Ui.ACCENT)
         fun ipdLabel() { ipdText.text = getString(R.string.setup_ipd_value, settings.ipd) }
         ipdLabel()
-        val page = vbox(18) {
+        val page = vbox(14) {
             setBackgroundColor(Color.BLACK)
-            setPadding(dp(48), dp(24), dp(48), dp(24))
+            setPadding(dp(48), dp(18), dp(48), dp(18))
             addView(label(getString(R.string.setup_title), 26f, bold = true))
             addView(label(getString(R.string.setup_body), 16f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
             addView(hbox(16) {
@@ -128,7 +129,15 @@ class MainActivity : Activity() {
                 })
             }, lp(Ui.MATCH, Ui.WRAP))
         }
-        setContentView(page)
+        setContentView(scrollPage(page))
+    }
+
+    /** Onboarding pages scroll when the screen is shorter than they are (a 720p phone is only ~360dp tall). */
+    private fun scrollPage(page: View): View = ScrollView(this).apply {
+        isFillViewport = true
+        setBackgroundColor(Color.BLACK)
+        isVerticalScrollBarEnabled = false
+        addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
     }
 
     // ---------------------------------------------------------------- VR
@@ -198,6 +207,8 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun immersive() {
+        // Make sure the window's decor exists: on Android 11 the insets controller is null before it does.
+        window.decorView
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.let {

@@ -114,8 +114,15 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     @Volatile var arFailed = false
         private set
     private var arTries = 0
-    /** Hand tracking wants camera pictures (phase 4 sets this). */
+    /** Camera hand tracking: on when the setting is on and the camera is allowed. */
+    val hands = com.staros.vr.input.HandTracker(activity) { q, p ->
+        val h = renderer.headPose; q.x = h.x; q.y = h.y; q.z = h.z; q.w = h.w
+        p.set(renderer.headPosition)
+    }
+    private val backSensor = com.staros.vr.vr.CameraFeed.backSensorOrientation(activity)
+    /** Hand tracking wants camera pictures. */
     @Volatile var handsWantCamera = false
+        private set
     private var resumed = false
     private var pendingCameraEnv: String? = null
 
@@ -126,19 +133,33 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private var turnArmed = true
     private var scrollAcc = 0f
 
+    /** The place shown now (may differ from the saved one, e.g. "بيتي" from the dock). */
+    @Volatile var currentEnvironment = settings.environment
+        private set
+
     init {
         applySettingsToRenderer()
         applyRefreshRate()
         renderer.ambience.volume = settings.ambienceVolume
         renderer.camera = camera
         renderer.ar = ar
+        renderer.handStyle = settings.handStyle
+        renderer.onPalmUp = { main.post { onPalmUp() } }
+        camera.imageListener = { img ->
+            hands.offer(img, com.staros.vr.vr.CameraFeed.uprightDegrees(camera.sensorOrientation, renderer.displayDegrees),
+                camera.imageHFov, camera.imageVFov)
+        }
         renderer.boundaryOn = settings.boundaryOn
         renderer.boundaryRadius = settings.boundaryRadius
         trackDisplayRotation()
         renderer.onReady = { main.post { onGlReady() } }
-        renderer.input.onMoved = { p -> onPanelMoved(p) }
-        renderer.input.onFocus = { p -> onPanelFocused(p) }
-        renderer.input.onGaze = { p, x, y -> dwell(p, x, y) }
+        renderer.inputSetup = { input ->
+            input.onMoved = { p -> onPanelMoved(p) }
+            input.onFocus = { p -> onPanelFocused(p) }
+            input.onGaze = { p, x, y -> dwell(p, x, y) }
+        }
+        // Rare: the GPU dropped the GL context. Start over cleanly rather than show an empty world.
+        renderer.onContextLost = { main.post { if (!activity.isFinishing) activity.recreate() } }
         renderer.onFrame = { dt -> glFrame(dt) }
         glView.setEGLContextClientVersion(3)
         glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
@@ -150,7 +171,11 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.screen = screenGeometry(m)
     }
 
-    fun gl(block: () -> Unit) = glView.queueEvent(block)
+    /** Runs [block] on the GL thread, after the scene exists (GLSurfaceView can run events before onSurfaceCreated). */
+    fun gl(block: () -> Unit) = glView.queueEvent { renderer.runWhenReady(block) }
+
+    /** The VR windows exist (built once GL is ready); input before that is ignored. */
+    private val uiReady get() = ::home.isInitialized
 
     /** 120 Hz (or 90) when the phone has it and the setting is on; otherwise 60. */
     fun applyRefreshRate() {
@@ -165,9 +190,36 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (lp.preferredDisplayModeId != best.modeId) { lp.preferredDisplayModeId = best.modeId; win.attributes = lp }
     }
 
-    /** Hand tracking on/off from settings (the camera hands phase plugs in here). */
-    var onHandsSetting: ((Boolean) -> Unit)? = null
-    fun applyHands() { onHandsSetting?.invoke(settings.hands) }
+    /**
+     * Hand tracking on/off. Turning it on without the camera permission asks for it now, with the reason.
+     * [ask] = false only checks (startup): no permission prompt unless the person asked.
+     */
+    fun applyHands(ask: Boolean = true) {
+        val want = settings.hands
+        if (want && !camera.hasPermission()) {
+            handsWantCamera = false
+            if (ask) {
+                pendingCameraEnv = "hands"
+                toasts.show(ui.getString(R.string.hands_why), 6f)
+                activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+            }
+        } else handsWantCamera = want
+        camera.wantImages = handsWantCamera
+        hands.rate = settings.handRate
+        ar.imageEveryMs = 1000L / settings.handRate.coerceIn(10, 30)
+        ar.imageListener = if (handsWantCamera) { img ->
+            hands.offer(img, com.staros.vr.vr.CameraFeed.uprightDegrees(backSensor, renderer.displayDegrees), ar.imageHFov, ar.imageVFov)
+        } else null
+        if (handsWantCamera && resumed) hands.start() else hands.stop()
+        renderer.hands = if (handsWantCamera) hands else null
+        updateCamera()
+    }
+
+    /** Palm up: bring the menu (home and dock) in front of you. */
+    private fun onPalmUp() {
+        if (tutorial != null || boot != null) return
+        bringHome()
+    }
     fun ui(block: () -> Unit) { main.post(block) }
 
     fun applySettingsToRenderer() {
@@ -232,10 +284,6 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
     }
 
-    /** The place shown now (may differ from the saved one, e.g. "بيتي" from the dock). */
-    @Volatile var currentEnvironment = settings.environment
-        private set
-
     fun setEnvironment(id: String, save: Boolean = true) {
         val def = Environments.byId(id)
         if (def.kind == EnvKind.CAMERA && !camera.hasPermission()) {
@@ -271,6 +319,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         val wantPicture = currentEnvironment == Environments.HOME.id || handsWantCamera
         val wantCam = resumed && perm && !wantAr && wantPicture
         if (!wantCam && camera.running) camera.stop()
+        // Hands need the small pictures: a camera opened without them starts again with them.
+        if (wantCam && camera.running && handsWantCamera && !camera.deliversImages) camera.stop()
         if (!wantAr && ar.running) ar.pause()
         if (wantAr && !ar.running) {
             if (ar.resume()) arTries = 0
@@ -310,8 +360,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (requestCode != REQ_CAMERA) return
         val p = pendingCameraEnv ?: return
         pendingCameraEnv = null
-        if (!granted) { toasts.show(ui.getString(R.string.cam_denied), 5f); return }
+        if (!granted) {
+            toasts.show(ui.getString(if (p == "hands") R.string.hands_denied else R.string.cam_denied), 5f)
+            return
+        }
         if (p == "ar") setSixDof(true)
+        else if (p == "hands") applyHands(ask = false)
         else setEnvironment(Environments.HOME.id, save = p == "save")
     }
 
@@ -417,6 +471,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     // ---------------------------------------------------------------- phone screen + gamepad
     fun onScreenTouch(e: MotionEvent) {
+        if (!uiReady) return
         val playing = webWindows.firstOrNull { it.gameMode }
         if (playing != null) { if (e.actionMasked == MotionEvent.ACTION_DOWN) playing.pauseGame(); return }
         when (e.actionMasked) {
@@ -430,6 +485,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     /** Returns true when Star OS used the key. */
     fun onKey(e: KeyEvent): Boolean {
+        if (!uiReady) return false
         // A web game in play mode gets the whole gamepad (Xbox cloud gaming etc.).
         webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameKey(e)) return true }
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -476,6 +532,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     fun onGenericMotion(e: MotionEvent): Boolean {
+        if (!uiReady) return false
         webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameMotion(e)) return true }
         if ((e.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.action == MotionEvent.ACTION_MOVE) {
             stickX = dead(e.getAxisValue(MotionEvent.AXIS_X))
@@ -574,7 +631,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         resumed = true
         // A quick local look (no network): is Google Play Services for AR installed and usable?
         arStatus = ar.check()
-        updateCamera()
+        applyHands(ask = false)
         tracker.start()
         glView.onResume()
         renderer.ambience.start()
@@ -587,6 +644,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         resumed = false
         camera.stop()
         ar.pause()
+        hands.stop()
         tracker.stop()
         renderer.ambience.stop()
         webWindows.forEach { it.onPause() }
@@ -598,6 +656,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun onDestroy() {
         webWindows.toList().forEach { it.destroy() }
         ar.close()
+        hands.stop()
         gl { renderer.release() }
     }
 

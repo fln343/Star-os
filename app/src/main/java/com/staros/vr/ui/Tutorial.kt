@@ -85,6 +85,9 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
                 title.text = ctx.getString(R.string.tut_welcome_title)
                 body.text = ctx.getString(R.string.tut_welcome_body)
                 actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_cube), Glyph.Kind.PLAY, primary = true) { spawnCube() })
+                // Hands are the main way to use Star OS: offer them here (the camera is asked only on this press).
+                if (sys.settings.hands && !sys.camera.hasPermission())
+                    actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_hands), Glyph.Kind.HAND) { sys.applyHands(ask = true) })
             }
             Step.SCALE -> {
                 title.text = ctx.getString(R.string.tut_scale_title)

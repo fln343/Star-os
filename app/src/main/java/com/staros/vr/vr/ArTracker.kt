@@ -66,6 +66,11 @@ class ArTracker(private val activity: Activity) : CameraSource {
     @Volatile var imageListener: ((Image) -> Unit)? = null
     @Volatile var imageEveryMs = 33L
     private var lastImage = 0L
+    /** Angle of view of those CPU pictures, as taken (sensor orientation). */
+    @Volatile var imageHFov = 1.1f
+        private set
+    @Volatile var imageVFov = 0.85f
+        private set
 
     /** Is ARCore here, without asking the network: only a look at the installed apps. */
     fun check(): Status {
@@ -224,6 +229,12 @@ class ArTracker(private val activity: Activity) : CameraSource {
 
         val l = imageListener
         if (l != null && now - lastImage >= imageEveryMs) {
+            val ii = cam.imageIntrinsics
+            val idim = ii.imageDimensions; val ifo = ii.focalLength
+            if (idim[0] > 0 && ifo[0] > 0f) {
+                imageHFov = 2f * atan(idim[0] / 2f / ifo[0])
+                imageVFov = 2f * atan(idim[1] / 2f / ifo[1])
+            }
             val img = try { frame.acquireCameraImage() } catch (_: Throwable) { null }
             if (img != null) { lastImage = now; l(img) }
         }

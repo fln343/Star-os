@@ -121,9 +121,28 @@ fun Context.hbox(spacingDp: Int = 0, block: LinearLayout.() -> Unit = {}): Linea
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        if (spacingDp > 0) { dividerDrawable = spacer(spacingDp); showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE }
+        // Gaps as start margins, not dividers: Android lays dividers out on the wrong side in
+        // right-to-left rows (the row shifts and its last item is cut off).
+        if (spacingDp > 0) {
+            val gap = dp(spacingDp)
+            val row = this
+            setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View?, child: View?) = rowGaps(row, gap)
+                override fun onChildViewRemoved(parent: View?, child: View?) { row.post { rowGaps(row, gap) } }
+            })
+        }
         block()
     }
+
+/** First child flush with the start, every later one [gap] after the one before it. */
+internal fun rowGaps(row: LinearLayout, gap: Int) {
+    for (i in 0 until row.childCount) {
+        val c = row.getChildAt(i)
+        val lp = c.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+        val want = if (i == 0) 0 else gap
+        if (lp.marginStart != want) { lp.marginStart = want; c.layoutParams = lp }
+    }
+}
 
 fun Context.spacer(sizeDp: Int): Drawable = GradientDrawable().apply { setSize(dp(sizeDp), dp(sizeDp)); setColor(Color.TRANSPARENT) }
 

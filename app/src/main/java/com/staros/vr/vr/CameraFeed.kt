@@ -46,8 +46,17 @@ class CameraFeed(private val context: Context) : CameraSource {
     @Volatile var sensorOrientation = 90
         private set
 
-    /** Low-resolution YUV frames for hand tracking (null = not needed). */
+    /** Low-resolution YUV frames for hand tracking go here. */
     @Volatile var imageListener: ((Image) -> Unit)? = null
+    /** Ask the camera for those frames too (read at [start]). */
+    @Volatile var wantImages = false
+    /** Angle of view of those small frames (4:3, so it differs from the preview's). */
+    @Volatile var imageHFov = 1.1f
+        private set
+    @Volatile var imageVFov = 0.85f
+        private set
+    /** True when the running camera also delivers small frames for hand tracking. */
+    val deliversImages get() = running && reader != null
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
@@ -129,8 +138,7 @@ class CameraFeed(private val context: Context) : CameraSource {
         thread = th
         val h = Handler(th.looper)
         handler = h
-        val wantImages = imageListener != null
-        val r = if (wantImages) ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2).also { ir ->
+        val r = if (wantImages && imageListener != null) ImageReader.newInstance(IMAGE_W, IMAGE_H, ImageFormat.YUV_420_888, 2).also { ir ->
             ir.setOnImageAvailableListener({ rd ->
                 val img = try { rd.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
                 val l = imageListener
@@ -204,10 +212,22 @@ class CameraFeed(private val context: Context) : CameraSource {
         val phys = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return
         val f = fovFor(phys.width, phys.height, focal, size.width.toFloat() / size.height)
         hFov = f.first; vFov = f.second
+        val g = fovFor(phys.width, phys.height, focal, IMAGE_W.toFloat() / IMAGE_H)
+        imageHFov = g.first; imageVFov = g.second
     }
 
     companion object {
         private const val TAG = "StarCamera"
+        const val IMAGE_W = 640
+        const val IMAGE_H = 480
+
+        /** The back camera's sensor turn (90 on most phones). */
+        fun backSensorOrientation(context: Context): Int = try {
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            }?.let { cm.getCameraCharacteristics(it).get(CameraCharacteristics.SENSOR_ORIENTATION) } ?: 90
+        } catch (_: Throwable) { 90 }
 
         /** Preview size: about 1280 wide, close to 16:9, so it is quick and sharp enough. */
         fun choosePreview(sizes: List<Pair<Int, Int>>): Pair<Int, Int> {

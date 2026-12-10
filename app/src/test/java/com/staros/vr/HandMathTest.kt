@@ -1,0 +1,125 @@
+package com.staros.vr
+
+import com.staros.vr.input.HandMath
+import com.staros.vr.vr.Vec3
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.atan
+
+class HandMathTest {
+    private val hFov = 2f * atan(0.5f)   // tan(h/2) = 0.5
+    private val vFov = 2f * atan(0.375f)
+
+    /** A flat hand facing the camera, [size] metres across, centred at picture point (cu, cv), [depth] away. */
+    private fun flatHand(size: Float, depth: Float, cu: Float = 0.5f, cv: Float = 0.5f): Pair<FloatArray, FloatArray> {
+        val img = FloatArray(42); val world = FloatArray(63)
+        for (i in 0 until 21) {
+            val a = i * 0.3f
+            val x = kotlin.math.cos(a) * size / 2f * (i % 4 + 1) / 4f
+            val y = kotlin.math.sin(a) * size / 2f * (i % 4 + 1) / 4f
+            world[i * 3] = x; world[i * 3 + 1] = y; world[i * 3 + 2] = 0f
+            img[i * 2] = cu + x / (2f * 0.5f * depth)
+            img[i * 2 + 1] = cv + y / (2f * 0.375f * depth)
+        }
+        return img to world
+    }
+
+    @Test fun depthFromSize() {
+        val (img, world) = flatHand(0.15f, 0.45f)
+        assertEquals(0.45f, HandMath.handDepth(img, world, hFov, vFov), 0.005f)
+        val (img2, world2) = flatHand(0.15f, 0.9f, 0.3f, 0.6f)
+        assertEquals(0.9f, HandMath.handDepth(img2, world2, hFov, vFov), 0.01f)
+    }
+
+    @Test fun unprojectCentreAndCorner() {
+        val c = HandMath.unproject(0.5f, 0.5f, 0.5f, hFov, vFov)
+        assertEquals(0f, c.x, 1e-5f); assertEquals(0f, c.y, 1e-5f); assertEquals(-0.5f, c.z, 1e-5f)
+        // Right edge at depth 1 is tan(h/2) = 0.5 m to the right; top edge is up.
+        val r = HandMath.unproject(1f, 0f, 1f, hFov, vFov)
+        assertEquals(0.5f, r.x, 1e-5f); assertEquals(0.375f, r.y, 1e-5f)
+    }
+
+    @Test fun pointsLandWhereTheHandIs() {
+        val (img, world) = flatHand(0.15f, 0.5f, 0.7f, 0.5f)
+        val pts = Array(21) { Vec3() }
+        HandMath.handPoints(img, world, hFov, vFov, pts)
+        var cx = 0f; var cz = 0f
+        for (p in pts) { cx += p.x; cz += p.z }
+        // Centre 0.2 of the picture right of middle at 0.5 m: 0.2 * 2 * 0.5 * 0.5 = 0.1 m right.
+        assertEquals(0.1f, cx / 21f, 0.005f)
+        assertEquals(-0.5f, cz / 21f, 0.01f)
+    }
+
+    @Test fun uprightTurns() {
+        val o = FloatArray(2)
+        HandMath.upright(0.2f, 0.1f, 0, o); assertEquals(0.2f, o[0], 1e-6f); assertEquals(0.1f, o[1], 1e-6f)
+        HandMath.upright(0.2f, 0.1f, 180, o); assertEquals(0.8f, o[0], 1e-6f); assertEquals(0.9f, o[1], 1e-6f)
+        // Clockwise quarter turn: top-left corner goes to top-right.
+        HandMath.upright(0f, 0f, 90, o); assertEquals(1f, o[0], 1e-6f); assertEquals(0f, o[1], 1e-6f)
+        HandMath.upright(0f, 0f, 270, o); assertEquals(0f, o[0], 1e-6f); assertEquals(1f, o[1], 1e-6f)
+    }
+
+    @Test fun pinchHasHysteresis() {
+        val p = HandMath.Pinch()
+        assertFalse(p.update(0.035f))   // between: stays open
+        assertTrue(p.update(0.02f))     // closes
+        assertTrue(p.update(0.035f))    // between: stays closed
+        assertFalse(p.update(0.05f))    // opens
+    }
+
+    @Test fun backCameraHandednessIsSwapped() {
+        assertTrue(HandMath.isRightHand("Left"))
+        assertFalse(HandMath.isRightHand("Right"))
+    }
+
+    @Test fun palmUpPointsUp() {
+        // Right hand, palm up, fingers forward: thumb side (index knuckle) on the right.
+        val n = HandMath.palmNormal(Vec3(0f, 0f, 0f), Vec3(0.03f, 0f, -0.08f), Vec3(-0.03f, 0f, -0.07f), right = true)
+        assertTrue(n.y > 0.9f)
+        // Left hand, palm up: mirror image (index knuckle on the left).
+        val m = HandMath.palmNormal(Vec3(0f, 0f, 0f), Vec3(-0.03f, 0f, -0.08f), Vec3(0.03f, 0f, -0.07f), right = false)
+        assertTrue(m.y > 0.9f)
+    }
+
+    @Test fun openAndClosedHand() {
+        val open = Array(21) { Vec3() }
+        open[HandMath.MIDDLE_MCP].set(Vec3(0f, 0.09f, 0f))
+        for (t in intArrayOf(8, 12, 16, 20)) open[t].set(Vec3(0f, 0.18f, 0f))
+        assertTrue(HandMath.isOpen(open))
+        val fist = Array(21) { Vec3() }
+        fist[HandMath.MIDDLE_MCP].set(Vec3(0f, 0.09f, 0f))
+        for (t in intArrayOf(8, 12, 16, 20)) fist[t].set(Vec3(0f, 0.07f, 0.02f))
+        assertFalse(HandMath.isOpen(fist))
+    }
+
+    @Test fun shoulderBesideAndBelowHead() {
+        val s = HandMath.shoulder(Vec3(0f, 0f, 0f), 0f, right = true)
+        assertTrue(s.x > 0.1f && s.y < -0.1f)
+        val l = HandMath.shoulder(Vec3(0f, 0f, 0f), 0f, right = false)
+        assertTrue(l.x < -0.1f)
+    }
+
+    @Test fun yuvColours() {
+        val w = 2; val h = 2
+        fun px(yv: Int, uv: Int, vv: Int): Int {
+            val out = IntArray(4)
+            HandMath.yuvToArgb(ByteArray(4) { yv.toByte() }, ByteArray(1) { uv.toByte() }, ByteArray(1) { vv.toByte() },
+                w, h, 2, 1, 1, out)
+            return out[0]
+        }
+        assertEquals(0xFFFFFFFF.toInt(), px(255, 128, 128))
+        assertEquals(0xFF000000.toInt(), px(0, 128, 128))
+        val red = px(76, 85, 255)
+        assertTrue((red shr 16 and 0xFF) > 240 && (red shr 8 and 0xFF) < 20 && (red and 0xFF) < 20)
+    }
+
+    @Test fun yuvHalfSize() {
+        val y = ByteArray(16) { (it * 16).toByte() }
+        val out = IntArray(4)
+        HandMath.yuvToArgb(y, ByteArray(4) { 128.toByte() }, ByteArray(4) { 128.toByte() }, 4, 4, 4, 2, 1, out, step = 2)
+        // Output pixel (1,1) reads input (2,2) = index 10, Y = 160.
+        assertEquals(160, out[3] and 0xFF)
+    }
+}

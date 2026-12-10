@@ -55,6 +55,8 @@ class Settings(context: Context) {
     var dwell: Boolean get() = b("dwell", true); set(v) = put { putBoolean("dwell", v) }
     var dwellSeconds: Float get() = f("dwellSeconds", 1.3f); set(v) = put { putFloat("dwellSeconds", v) }
     var hands: Boolean get() = b("hands", true); set(v) = put { putBoolean("hands", v) }
+    /** How your hands look: 0 ghost, 1 solid, 2 robot. */
+    var handStyle: Int get() = i("handStyle", 0); set(v) = put { putInt("handStyle", v) }
 
     // Windows
     var curvedByDefault: Boolean get() = b("curvedByDefault", false); set(v) = put { putBoolean("curvedByDefault", v) }

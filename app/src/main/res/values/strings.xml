@@ -183,7 +183,7 @@
     <string name="set_tutorial_play">جرّبها من جديد</string>
     <string name="setup_title">جهّز نظارتك</string>
     <string name="setup_body">بعد شوي حط الجوال في النظارة بالعرض، وخلّ نص الشاشة على الخط اللي بين العدستين. الشاشة تشتغل لحالها.</string>
-    <string name="setup_ipd_value">%1$.1f mm</string>
+    <string name="setup_ipd_value">%1$.1f ملم</string>
     <string name="setup_ipd_note">لو ما تعرفها خلها ٦٣، أغلب الناس قريبين منها.</string>
     <string name="setup_later">تقدر تغيرها بعدين من الإعدادات.</string>
     <string name="setup_start">ابدأ</string>
@@ -223,4 +223,16 @@
     <string name="ar_failed">المشي الحقيقي ما اشتغل، رجعنا للف الراس (3DoF).</string>
     <string name="ar_why">المشي الحقيقي يحتاج الكاميرا عشان يحسب خطواتك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. وافق على الطلب.</string>
     <string name="ar_look_around">طالع حولك والأرض شوي عشان يتعرف على الغرفة.</string>
+    <string name="hands_why">تتبّع اليدين يحتاج الكاميرا عشان يشوف يدينك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. وافق على الطلب.</string>
+    <string name="hands_denied">ما سمحت بالكاميرا، فاليدين ما راح تشتغل. تقدر تستخدم النظرة أو اللمس أو يد التحكم.</string>
+    <string name="hands_state_off">مطفّى: تستخدم النظرة واللمس ويد التحكم.</string>
+    <string name="hands_state_no_camera">يحتاج إذن الكاميرا. شغّل المفتاح وبيطلب منك.</string>
+    <string name="hands_state_failed">نموذج اليدين ما اشتغل على جوالك هالمرة. طفّه وشغّله تجرب.</string>
+    <string name="hands_state_seen">شايف يدك الحين. اقرص بالإبهام والسبابة عشان تضغط.</string>
+    <string name="hands_state_looking">يدوّر على يدينك… ارفعها قدام الكاميرا وخلّ المكان منوّر.</string>
+    <string name="set_hand_style">شكل اليدين</string>
+    <string name="set_hand_ghost">شفافة</string>
+    <string name="set_hand_solid">عادية</string>
+    <string name="set_hand_robot">روبوت</string>
+    <string name="tut_btn_hands">استخدم يديك</string>
 </resources>

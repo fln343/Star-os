@@ -1,0 +1,156 @@
+package com.staros.vr.input
+
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.Vec3
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/**
+ * Pure maths for camera hand tracking (no Android, so it is unit tested):
+ * picture points to 3D, pinch, palm-up, the pointing ray, and camera picture colours.
+ */
+object HandMath {
+    const val WRIST = 0
+    const val THUMB_MCP = 2
+    const val THUMB_TIP = 4
+    const val INDEX_MCP = 5
+    const val INDEX_TIP = 8
+    const val MIDDLE_MCP = 9
+    const val MIDDLE_TIP = 12
+    const val RING_TIP = 16
+    const val PINKY_MCP = 17
+    const val PINKY_TIP = 20
+    const val COUNT = 21
+
+    /** Bones to draw: pairs of landmark indices. */
+    val BONES = intArrayOf(
+        0, 1, 1, 2, 2, 3, 3, 4,
+        0, 5, 5, 6, 6, 7, 7, 8,
+        5, 9, 9, 10, 10, 11, 11, 12,
+        9, 13, 13, 14, 14, 15, 15, 16,
+        13, 17, 0, 17, 17, 18, 18, 19, 19, 20,
+    )
+
+    /**
+     * A point of the camera picture (0..1, y down), turned clockwise by [deg] so the picture is upright.
+     * Writes into [out] (u, v).
+     */
+    fun upright(u: Float, v: Float, deg: Int, out: FloatArray) {
+        when (((deg % 360) + 360) % 360) {
+            90 -> { out[0] = 1f - v; out[1] = u }
+            180 -> { out[0] = 1f - u; out[1] = 1f - v }
+            270 -> { out[0] = v; out[1] = 1f - u }
+            else -> { out[0] = u; out[1] = v }
+        }
+    }
+
+    /**
+     * How far the hand is from the camera (metres): the hand's real spread (MediaPipe's metric
+     * "world" points) over its spread in the picture, both across the picture plane.
+     * [img] = upright picture points (u, v pairs); [world] = metric points (x, y, z triples).
+     */
+    fun handDepth(img: FloatArray, world: FloatArray, hFov: Float, vFov: Float): Float {
+        val th = 2f * tan(hFov / 2f); val tv = 2f * tan(vFov / 2f)
+        var cu = 0f; var cv = 0f; var cx = 0f; var cy = 0f
+        for (i in 0 until COUNT) { cu += img[i * 2]; cv += img[i * 2 + 1]; cx += world[i * 3]; cy += world[i * 3 + 1] }
+        cu /= COUNT; cv /= COUNT; cx /= COUNT; cy /= COUNT
+        var ang = 0f; var real = 0f
+        for (i in 0 until COUNT) {
+            val du = (img[i * 2] - cu) * th; val dv = (img[i * 2 + 1] - cv) * tv
+            ang += sqrt(du * du + dv * dv)
+            val dx = world[i * 3] - cx; val dy = world[i * 3 + 1] - cy
+            real += sqrt(dx * dx + dy * dy)
+        }
+        if (ang < 1e-5f) return 0.5f
+        return (real / ang).coerceIn(0.12f, 1.4f)
+    }
+
+    /** Camera-space point (x right, y up, looking along -z) of an upright picture point at [depth]. */
+    fun unproject(u: Float, v: Float, depth: Float, hFov: Float, vFov: Float): Vec3 =
+        Vec3((u - 0.5f) * 2f * tan(hFov / 2f) * depth, -(v - 0.5f) * 2f * tan(vFov / 2f) * depth, -depth)
+
+    /**
+     * All 21 points in camera space: picture position, at the hand's depth plus each point's own
+     * metric depth offset (MediaPipe: larger z = further from the camera).
+     */
+    fun handPoints(img: FloatArray, world: FloatArray, hFov: Float, vFov: Float, out: Array<Vec3>) {
+        val d = handDepth(img, world, hFov, vFov)
+        var cz = 0f
+        for (i in 0 until COUNT) cz += world[i * 3 + 2]
+        cz /= COUNT
+        for (i in 0 until COUNT) {
+            val p = unproject(img[i * 2], img[i * 2 + 1], (d + world[i * 3 + 2] - cz).coerceAtLeast(0.08f), hFov, vFov)
+            out[i].set(p)
+        }
+    }
+
+    /**
+     * MediaPipe names hands as if the picture were a mirrored selfie. The back camera is not mirrored,
+     * so its "Left" is the person's right hand.
+     */
+    fun isRightHand(mediaPipeLabel: String) = mediaPipeLabel.equals("Left", ignoreCase = true)
+
+    /** Pinch with a gap between "closed" and "open" so it does not flicker. */
+    class Pinch(private val closeM: Float = 0.028f, private val openM: Float = 0.045f) {
+        var closed = false
+            private set
+        fun update(thumbIndexGapM: Float): Boolean {
+            closed = if (closed) thumbIndexGapM < openM else thumbIndexGapM < closeM
+            return closed
+        }
+        fun reset() { closed = false }
+    }
+
+    /** Which way the palm faces (unit vector), from the wrist and the index and little-finger knuckles. */
+    fun palmNormal(wrist: Vec3, indexMcp: Vec3, pinkyMcp: Vec3, right: Boolean): Vec3 {
+        val n = (indexMcp - wrist).cross(pinkyMcp - wrist).normalized()
+        return if (right) n else -n
+    }
+
+    /** An open hand: fingertips well away from the wrist compared with the palm's size. */
+    fun isOpen(p: Array<Vec3>): Boolean {
+        val palm = (p[MIDDLE_MCP] - p[WRIST]).length()
+        if (palm < 1e-4f) return false
+        val tips = intArrayOf(INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP)
+        return tips.count { (p[it] - p[WRIST]).length() > palm * 1.55f } >= 3
+    }
+
+    /** Estimated shoulder (world), from the head position and the way the body faces (head yaw). */
+    fun shoulder(head: Vec3, yaw: Float, right: Boolean): Vec3 =
+        head + Quat.axisAngle(0f, 1f, 0f, yaw).rotate(Vec3(if (right) 0.17f else -0.17f, -0.2f, 0.03f))
+
+    /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */
+    fun aimPoint(p: Array<Vec3>) = (p[THUMB_MCP] + p[INDEX_MCP]) * 0.5f
+
+    /** Pinch point: between thumb tip and index tip. */
+    fun pinchPoint(p: Array<Vec3>) = (p[THUMB_TIP] + p[INDEX_TIP]) * 0.5f
+
+    /**
+     * Camera YUV_420_888 picture to ARGB pixels (full-range BT.601, as phone cameras give).
+     * [step] = 2 halves the size (each output pixel reads one input pixel).
+     */
+    fun yuvToArgb(y: ByteArray, u: ByteArray, v: ByteArray, w: Int, h: Int, yRow: Int, uvRow: Int, uvPixel: Int,
+                  out: IntArray, step: Int = 1) {
+        val ow = w / step; val oh = h / step
+        var o = 0
+        for (r in 0 until oh) {
+            val yr = r * step
+            val yBase = yr * yRow
+            val uvBase = (yr shr 1) * uvRow
+            for (c in 0 until ow) {
+                val xc = c * step
+                val yy = (y[yBase + xc].toInt() and 0xFF)
+                val ui = uvBase + (xc shr 1) * uvPixel
+                val uu = (u[ui].toInt() and 0xFF) - 128
+                val vv = (v[ui].toInt() and 0xFF) - 128
+                var rr = yy + ((91881 * vv) shr 16)
+                var gg = yy - ((22544 * uu + 46793 * vv) shr 16)
+                var bb = yy + ((116129 * uu) shr 16)
+                if (rr < 0) rr = 0 else if (rr > 255) rr = 255
+                if (gg < 0) gg = 0 else if (gg > 255) gg = 255
+                if (bb < 0) bb = 0 else if (bb > 255) bb = 255
+                out[o++] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+            }
+        }
+    }
+}

@@ -59,6 +59,8 @@ class VrRenderer(
 
     /** Runs on the GL thread once everything exists (the app then opens its windows). */
     var onReady: (() -> Unit)? = null
+    /** Palm turned up (hand menu). GL thread. */
+    var onPalmUp: (() -> Unit)? = null
     /** Runs every frame on the GL thread with dt in seconds. */
     var onFrame: ((Float) -> Unit)? = null
     val solids = ArrayList<SolidObject>()
@@ -86,6 +88,11 @@ class VrRenderer(
     /** Play-area edge: past it the real room shows through (6DoF only). */
     @Volatile var boundaryOn = true
     @Volatile var boundaryRadius = 1.5f
+    /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot. */
+    @Volatile var hands: com.staros.vr.input.HandTracker? = null
+    @Volatile var handStyle = 0
+    lateinit var handInput: com.staros.vr.input.HandInput
+        private set
     /** 0 inside the play area .. 1 at its edge. */
     @Volatile var boundaryFade = 0f
         private set
@@ -122,7 +129,26 @@ class VrRenderer(
     private val mvp = FloatArray(16)
     private var ready = false
 
+    /** Applied to [input] as soon as it exists (callers can't reach it before the GL surface is up). */
+    var inputSetup: ((InputRouter) -> Unit)? = null
+    /** Called on the GL thread if the GL context was lost and everything GL had to be rebuilt. */
+    var onContextLost: (() -> Unit)? = null
+    /** GL-thread work that arrived before the surface existed; runs once it does. GL thread only. */
+    private val deferred = ArrayList<() -> Unit>()
+
+    /** GL thread: run [block] now if the scene exists, otherwise as soon as it does. */
+    fun runWhenReady(block: () -> Unit) {
+        if (ready) block() else deferred.add(block)
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        if (ready) {
+            // The context was lost (some GPUs drop it on pause): every texture and panel is gone.
+            Log.w(TAG, "GL context lost; rebuilding")
+            ready = false
+            onContextLost?.invoke()
+            return
+        }
         lib = ShaderLib(context)
         reticle = lib.program("reticle", listOf("reticle.vert"), listOf("reticle.frag"))
         distortion = lib.program("distortion", listOf("distortion.vert"), listOf("distortion.frag"))
@@ -135,6 +161,8 @@ class VrRenderer(
         ar?.glInit()
         desktop = Desktop(lib, post)
         input = InputRouter(desktop, post)
+        inputSetup?.invoke(input)
+        handInput = com.staros.vr.input.HandInput(input, desktop).also { it.onPalmUp = { onPalmUp?.invoke() } }
         builtFor = ""
         lastNs = System.nanoTime()
         fpsStart = lastNs
@@ -142,6 +170,8 @@ class VrRenderer(
         gpuName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
         Log.i(TAG, "GL $gpuName ${GLES30.glGetString(GLES30.GL_VERSION)}")
         onReady?.invoke()
+        val early = ArrayList(deferred); deferred.clear()
+        for (b in early) b()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -197,6 +227,7 @@ class VrRenderer(
         env.update(dt)
         if (env.current.kind == EnvKind.CAMERA || camera?.running == true) camera?.glUpdate()
         desktop.update(dt)
+        handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
         input.update()
 
         val flash = ambience.flash
@@ -274,6 +305,7 @@ class VrRenderer(
         }
         drawSolids(eye, dim)
         desktop.draw(viewProj, eye, dim)
+        drawHands(eye, dim)
         drawPointers(eye)
         fbo.finish()
     }
@@ -341,6 +373,58 @@ class VrRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    private val up = Vec3(0f, 1f, 0f)
+
+    /** Our own 3D hands from the tracked points: bones and joints in the chosen style. */
+    private fun drawHands(eye: Vec3, dim: Float) {
+        val list = handInput.visible
+        if (list.isEmpty()) return
+        val style = handStyle
+        val ghost = style == 0
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        if (ghost) GLES30.glDepthMask(false)
+        solid.use()
+        solid.f3("uEye", eye.x, eye.y, eye.z)
+        for (h in list) {
+            val pts = h.points
+            val pressed = (if (h.right) input.right else input.left).pressed
+            val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; else -> HAND_GHOST }
+            val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; else -> HAND_GHOST_JOINT }
+            val bones = com.staros.vr.input.HandMath.BONES
+            solid.f1("uRim", if (ghost) 1.1f else 0.3f)
+            solid.f4("uColor", bone[0] * dim, bone[1] * dim, bone[2] * dim, bone[3])
+            var i = 0
+            while (i < bones.size) {
+                val a = pts[bones[i]]; val b = pts[bones[i + 1]]
+                val d = b - a
+                val len = d.length()
+                if (len > 1e-4f) {
+                    val w = if (bones[i] == 0 || bones[i + 1] == 0) 0.016f else 0.012f
+                    Mat4.trs(model, a, Quat.fromTo(up, d), w, len, w)
+                    Mat4.mul(mvp, viewProj, model)
+                    solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
+                    box.draw()
+                }
+                i += 2
+            }
+            for (k in pts.indices) {
+                val tipPinch = pressed && (k == com.staros.vr.input.HandMath.THUMB_TIP || k == com.staros.vr.input.HandMath.INDEX_TIP)
+                val c = if (tipPinch) HAND_PINCH else joint
+                val s = if (k % 4 == 0 && k > 0) 0.016f else 0.014f
+                solid.f4("uColor", c[0] * dim, c[1] * dim, c[2] * dim, c[3])
+                solid.f1("uRim", if (ghost || tipPinch) 1.2f else 0.4f)
+                Mat4.trs(model, pts[k] + Vec3(0f, -s / 2f, 0f), Quat(), s, s, s)
+                Mat4.mul(mvp, viewProj, model)
+                solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
+                box.draw()
+            }
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
     private fun drawPointers(eye: Vec3) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -396,5 +480,12 @@ class VrRenderer(
     companion object {
         const val TAG = "StarVR"
         const val DEFAULT_FLOOR_Y = -1.6f
+        private val HAND_GHOST = floatArrayOf(0.75f, 0.85f, 1f, 0.16f)
+        private val HAND_GHOST_JOINT = floatArrayOf(0.9f, 0.95f, 1f, 0.3f)
+        private val HAND_SKIN = floatArrayOf(0.86f, 0.68f, 0.56f, 1f)
+        private val HAND_SKIN_JOINT = floatArrayOf(0.9f, 0.73f, 0.6f, 1f)
+        private val HAND_METAL = floatArrayOf(0.2f, 0.22f, 0.27f, 1f)
+        private val HAND_CYAN = floatArrayOf(0.2f, 0.85f, 1f, 1f)
+        private val HAND_PINCH = floatArrayOf(0.45f, 0.75f, 1f, 1f)
     }
 }

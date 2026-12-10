@@ -59,6 +59,9 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
     private val main = Handler(Looper.getMainLooper())
     private val defaultUa: String = WebSettings.getDefaultUserAgent(context)
 
+    // Declared before init: Kotlin initialises properties in source order, and init already uses these.
+    private var googleSignIn = false
+
     init {
         val s = web.settings
         s.javaScriptEnabled = true
@@ -98,7 +101,6 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
     }
 
-    private var googleSignIn = false
 
     private fun applyUa() {
         // Google's own sign-in always gets the real WebView identity (we never disguise it).

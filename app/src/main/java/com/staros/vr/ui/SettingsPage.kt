@@ -174,7 +174,7 @@ class SettingsPage(private val sys: StarSystem) {
 
         val rates = listOf(15, 30)
         val hand = choices(listOf(R.string.set_hand_15, R.string.set_hand_30), rates.indexOf(s.handRate).coerceAtLeast(1)) {
-            s.handRate = rates[it]; custom()
+            s.handRate = rates[it]; custom(); sys.applyHands(ask = false)
         }
         row(R.string.set_hand_rate, R.string.set_hand_rate_sub, hand)
         manual.add { hand.pick(rates.indexOf(s.handRate).coerceAtLeast(1), false) }
@@ -272,7 +272,21 @@ class SettingsPage(private val sys: StarSystem) {
 
     // ------------------------------------------------------------------ input
     private fun inputSection() = card(R.string.set_input) {
-        row(R.string.set_hands, R.string.set_hands_sub, toggle(s.hands) { s.hands = it; sys.applyHands() })
+        val handsToggle = toggle(s.hands) { s.hands = it; sys.applyHands() }
+        row(R.string.set_hands, R.string.set_hands_sub, handsToggle)
+        val handState = ctx.label("", 13f, Ui.TEXT2, lines = 2)
+        addView(handState, lp(Ui.MATCH, Ui.WRAP))
+        handState.every(1500, sys) {
+            text = ctx.getString(when {
+                !s.hands -> R.string.hands_state_off
+                !sys.camera.hasPermission() -> R.string.hands_state_no_camera
+                sys.hands.error != null -> R.string.hands_state_failed
+                sys.renderer.input.handsActive -> R.string.hands_state_seen
+                else -> R.string.hands_state_looking
+            })
+        }
+        row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot),
+            s.handStyle.coerceIn(0, 2)) { s.handStyle = it; sys.renderer.handStyle = it })
         row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })
         val times = listOf(0.8f, 1.3f, 2.0f)
         row(R.string.set_dwell_time, null, choices(listOf(R.string.set_dwell_fast, R.string.set_dwell_normal, R.string.set_dwell_slow),

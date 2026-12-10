@@ -220,4 +220,16 @@
     <string name="ar_failed">Real walking did not start; back to head turning (3DoF).</string>
     <string name="ar_why">Real walking needs the camera to track your steps. Pictures stay on your phone and are never saved or sent. Please allow the request.</string>
     <string name="ar_look_around">Look around and at the floor for a moment so it learns the room.</string>
+    <string name="hands_why">Hand tracking needs the camera to see your hands. Pictures stay on your phone and are never saved or sent. Please allow the request.</string>
+    <string name="hands_denied">Camera not allowed, so hands will not work. You can use gaze, touch or a gamepad.</string>
+    <string name="hands_state_off">Off: using gaze, touch and the gamepad.</string>
+    <string name="hands_state_no_camera">Needs the camera permission. Turn the switch on and it will ask.</string>
+    <string name="hands_state_failed">The hand model did not start on your phone this time. Turn it off and on to try again.</string>
+    <string name="hands_state_seen">Your hand is seen now. Pinch thumb and index finger to press.</string>
+    <string name="hands_state_looking">Looking for your hands… raise them in front of the camera, in good light.</string>
+    <string name="set_hand_style">Hand look</string>
+    <string name="set_hand_ghost">Ghost</string>
+    <string name="set_hand_solid">Solid</string>
+    <string name="set_hand_robot">Robot</string>
+    <string name="tut_btn_hands">Use your hands</string>
 </resources>

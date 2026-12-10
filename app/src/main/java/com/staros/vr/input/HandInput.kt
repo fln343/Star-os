@@ -1,0 +1,121 @@
+package com.staros.vr.input
+
+import android.os.SystemClock
+import com.staros.vr.panel.Desktop
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.Vec3
+
+/**
+ * Turns tracked hands into the input router's hand pointers (GL thread, every frame):
+ * - far: a ray from the shoulder through the hand; pinch = press, so pinch-release clicks,
+ *   pinch-drag scrolls, pinch on a window bar moves it, push/pull changes its distance,
+ *   two pinching hands on one window resize it;
+ * - near: the index fingertip touches windows directly (the keyboard, when it is close);
+ * - palm up and open for a moment: [onPalmUp] (opens the menu).
+ * The one-euro filter keeps the ray still when the hand is still.
+ */
+class HandInput(private val router: InputRouter, private val desktop: Desktop) {
+    var onPalmUp: (() -> Unit)? = null
+
+    private class Side(val pointer: Pointer, val right: Boolean) {
+        val aim = OneEuro3(1.0f, 0.03f)
+        val pinchAt = OneEuro3(1.2f, 0.03f)
+        val tip = OneEuro3(1.5f, 0.05f)
+        val aimF = Vec3(); val pinchF = Vec3(); val tipF = Vec3()
+        val pinch = HandMath.Pinch()
+        var poking = false
+        var palmSince = 0L
+        var palmFired = false
+        var lastSeenNs = 0L
+        var pose: HandPose? = null
+    }
+
+    private val left = Side(router.left, right = false)
+    private val right = Side(router.right, right = true)
+    /** Hands to draw (null when not seen lately). */
+    @Volatile var visible: List<HandPose> = emptyList()
+        private set
+
+    fun update(tracker: HandTracker?, head: Vec3, headQ: Quat, dt: Float) {
+        val hands = tracker?.latest ?: emptyList()
+        val now = SystemClock.elapsedRealtimeNanos()
+        val shown = ArrayList<HandPose>(2)
+        for (s in arrayOf(left, right)) {
+            val pose = hands.firstOrNull { it.right == s.right }
+            if (pose != null) { s.pose = pose; s.lastSeenNs = pose.timeNs }
+            val fresh = s.pose != null && now - s.lastSeenNs < LOST_NS
+            if (!fresh) { lose(s); continue }
+            val p = s.pose!!
+            shown.add(p)
+            step(s, p, head, headQ, dt)
+        }
+        visible = shown
+    }
+
+    private fun lose(s: Side) {
+        s.pointer.active = false
+        s.pointer.pressed = false
+        s.pointer.pinchPoint = null
+        s.aim.reset(); s.pinchAt.reset(); s.tip.reset()
+        s.pinch.reset()
+        s.poking = false
+        s.palmSince = 0L; s.palmFired = false
+        s.pose = null
+    }
+
+    private fun step(s: Side, p: HandPose, head: Vec3, headQ: Quat, dt: Float) {
+        val pts = p.points
+        val a = HandMath.aimPoint(pts); s.aim.filter(a.x, a.y, a.z, dt, s.aimF)
+        val pp = HandMath.pinchPoint(pts); s.pinchAt.filter(pp.x, pp.y, pp.z, dt, s.pinchF)
+        val t = pts[HandMath.INDEX_TIP]; s.tip.filter(t.x, t.y, t.z, dt, s.tipF)
+        val sh = HandMath.shoulder(head, headQ.yaw(), s.right)
+        val ptr = s.pointer
+
+        // Palm up and open: the menu. No clicking while the palm faces up.
+        val n = HandMath.palmNormal(pts[HandMath.WRIST], pts[HandMath.INDEX_MCP], pts[HandMath.PINKY_MCP], s.right)
+        val palmUp = n.y > 0.72f && HandMath.isOpen(pts) && p.pinchGap > 0.05f
+        val nowMs = SystemClock.uptimeMillis()
+        if (palmUp) {
+            if (s.palmSince == 0L) s.palmSince = nowMs
+            if (!s.palmFired && nowMs - s.palmSince > PALM_MS) { s.palmFired = true; onPalmUp?.invoke() }
+            ptr.active = false; ptr.pressed = false
+            return
+        }
+        s.palmSince = 0L; s.palmFired = false
+
+        val pinched = s.pinch.update(p.pinchGap)
+        // Near: is the fingertip at a window's surface?
+        val tipDir = (s.tipF - sh).normalized()
+        val reachTip = (s.tipF - sh).length()
+        val near = if (!pinched && ptr.capture == null || s.poking) desktop.hit(sh, tipDir) else null
+        val gap = if (near != null) near.second.t - reachTip else Float.MAX_VALUE
+        if (!pinched && (s.poking || gap < POKE_HOVER_M)) {
+            // Touch mode: the ray goes through the fingertip; pressing = the tip reaching the surface.
+            if (s.poking && gap > POKE_RELEASE_M) s.poking = false
+            else if (!s.poking && gap < POKE_PRESS_M) s.poking = true
+            ptr.origin.set(sh); ptr.dir.set(tipDir)
+            ptr.pressed = s.poking
+            ptr.pinchPoint = null
+            ptr.active = true
+            return
+        }
+        s.poking = false
+        ptr.origin.set(sh)
+        ptr.dir.set((s.aimF - sh).normalized())
+        ptr.pressed = pinched
+        ptr.pinchPoint = s.pinchF.copy3()
+        ptr.active = true
+    }
+
+    companion object {
+        /** A hand not seen for this long is gone. */
+        const val LOST_NS = 220_000_000L
+        const val PALM_MS = 600L
+        /** Fingertip this close in front of a window: aim with the fingertip. */
+        const val POKE_HOVER_M = 0.06f
+        /** ...this close (or through it): touching. */
+        const val POKE_PRESS_M = 0.008f
+        /** ...pulled back this far: not touching any more. */
+        const val POKE_RELEASE_M = 0.02f
+    }
+}

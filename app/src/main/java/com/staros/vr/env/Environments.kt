@@ -103,6 +103,9 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
     private var towerCount = 0
     private val rainQuad = Mesh(floatArrayOf(-0.5f, 0f, 0.5f, 0f, 0.5f, 1f, -0.5f, 0f, 0.5f, 1f, -0.5f, 1f), 2, listOf(0 to 2))
     var rainDrops = 2200
+    // Declared before init: Kotlin initialises properties in order, and init bakes a first sky.
+    private var bakingDef: EnvDef = Environments.VOID
+    private val fbo = IntArray(1)
 
     init {
         val mx = IntArray(1)
@@ -186,8 +189,6 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
         bakingDef = def
     }
 
-    private var bakingDef: EnvDef = Environments.VOID
-    private val fbo = IntArray(1)
 
     private fun bakeNow(def: EnvDef) {
         startBake(def, null)

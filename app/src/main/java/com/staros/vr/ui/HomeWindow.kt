@@ -42,6 +42,11 @@ class HomeWindow(private val sys: StarSystem) {
 
     enum class Page { HOME, LIBRARY, WEB, PLACES, SETTINGS, ABOUT }
 
+    // Declared before init: Kotlin initialises properties in source order, and init already uses these.
+    private val clock = ctx.label("", 54f, bold = false)
+    private val greeting = ctx.label("", 20f, Ui.TEXT2)
+    private var overlay: View? = null
+
     init {
         frame = WindowFrame(ctx, ctx.getString(R.string.app_name), closable = false)
         menu.orientation = LinearLayout.VERTICAL
@@ -109,8 +114,6 @@ class HomeWindow(private val sys: StarSystem) {
     private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
 
     // ---------------------------------------------------------------- home page
-    private val clock = ctx.label("", 54f, bold = false)
-    private val greeting = ctx.label("", 20f, Ui.TEXT2)
     private val pinnedGrid by lazy { TileGrid(ctx, 6, 10, 132) }
     private val pinnedTitle by lazy { ctx.sectionTitle(ctx.getString(R.string.home_pinned)) }
 
@@ -227,7 +230,6 @@ class HomeWindow(private val sys: StarSystem) {
         showOverlay(box)
     }
 
-    private var overlay: View? = null
 
     fun showOverlay(content: View) {
         closeOverlay()

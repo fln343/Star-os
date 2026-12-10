@@ -83,6 +83,13 @@ class VrMathTest {
         assertVec(d, Quat.lookRotation(d).rotate(Vec3.FORWARD))
     }
 
+    @Test fun fromToTurnsOneDirectionOntoAnother() {
+        val up = Vec3(0f, 1f, 0f)
+        for (d in listOf(Vec3(1f, 2f, -0.5f), Vec3(0f, 0f, -1f), Vec3(0f, 1f, 0f), Vec3(0f, -1f, 0f), Vec3(-3f, 0.1f, 0f))) {
+            assertVec(d.normalized(), Quat.fromTo(up, d).rotate(up))
+        }
+    }
+
     @Test fun slerpEnds() {
         val a = Quat.yawPitch(0f, 0f)
         val b = Quat.yawPitch(1f, 0f)

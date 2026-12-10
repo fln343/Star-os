@@ -67,6 +67,11 @@ class WebWindow(
     val hasEditableFocus get() = current?.hasEditableFocus == true
     override val hint: String get() = current?.title ?: ""
 
+    // Declared before init: Kotlin initialises properties in source order, and init already uses these.
+    private var startPage: View? = null
+    private val hideKb = Runnable { if (sys.keyboard.target === this) sys.keyboard.hide() }
+    private val autoHide = Runnable { hideNotice() }
+
     init {
         desktopBtn = ctx.toggleIcon(Glyph.Kind.DESKTOP, ctx.getString(R.string.web_desktop)) { v -> setDesktop(v.isSelected) }
         desktopBtn.isSelected = desktop
@@ -137,7 +142,6 @@ class WebWindow(
         if (url != null) t.load(url) else showStartPage()
     }
 
-    private var startPage: View? = null
 
     private fun showStartPage() {
         val page = ctx.vbox(14) {
@@ -301,7 +305,6 @@ class WebWindow(
         if (tab === current && sys.keyboard.target !== address) address?.set(url)
     }
 
-    private val hideKb = Runnable { if (sys.keyboard.target === this) sys.keyboard.hide() }
 
     override fun onEditableFocus(tab: WebTab, focused: Boolean, hint: String) {
         if (tab !== current) return
@@ -395,7 +398,6 @@ class WebWindow(
     }
 
     // ---------------------------------------------------------------- notices
-    private val autoHide = Runnable { hideNotice() }
 
     fun showNotice(message: String, action: Pair<String, () -> Unit>? = null, seconds: Float = 7f) {
         val box = ctx.hbox(12) {
