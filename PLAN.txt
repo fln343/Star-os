@@ -17,17 +17,19 @@ PART 0 — ملخص بالعربي (للمالك)
   وبشعاراتها الرسمية (ما ينرسم ولا شعار).
 - SteamVR مدمج داخل التطبيق من أول نسخة كاملة (مبني على ALVR المفتوح المصدر)،
   ويدينك تشتغل فيه كأنها يدات Quest (عشان Roblox VR وغيرها).
+- الألعاب الأساسية: Roblox VR (عن طريق SteamVR على الكمبيوتر، وفيه ألعاب الغوريلا وغيرها)،
+  و Xbox (اللعب عن بعد من جهاز Xbox حقك، أو Xbox Cloud Gaming) في شاشة كبيرة عائمة.
+  ما نحتاج ألعاب Meta Quest.
 - يقدر يصير الشاشة الرئيسية للجوال، فيفتح على واجهة VR على طول.
 - ما فيه أي جمع بيانات ولا إعلانات ولا تتبع. كل شي يتعالج داخل الجوال.
 - الجهاز الأساسي: Samsung Galaxy S20 Ultra. جهاز التجربة الثاني: موتورولا (موديل اقتصادي).
 - ما يتسلم للمالك إلا وهو كامل ومبني بدون أخطاء ومتأكد منه.
 
 حدود لازم تكون واضحة (ما تنوعد فيها):
-- ألعاب متجر Meta الأصلية (Gorilla Tag, Lethal Ape...) ما تشتغل على الجوال: ملفاتها ما تنحمّل
-  رسمياً إلا على نظارة Quest، وتتحقق من الحساب بخدمات موجودة داخل نظام النظارة بس.
-  ممنوع أي قرصنة أو سحب ملفات من حساب Meta.
-- تتبع اليدين بالكاميرا يشوف اليدين وهي قدامك بس.
+- تتبع اليدين بالكاميرا يشوف اليدين وهي قدامك بس، فألعاب الغوريلا في Roblox (اللي تلوّح فيها
+  بذراعينك) بتضيع فيها الحركة لما تطلع يدينك من الكاميرا. الحل: يد Xbox كبديل للحركة.
 - Roblox VR وألعاب SteamVR تشتغل عن طريق الكمبيوتر (RTX 5060 عند المالك).
+- Xbox Cloud Gaming يحتاج اشتراك Game Pass Ultimate، واللعب عن بعد يحتاج جهاز Xbox في البيت.
 
 
 -----------------------------------------------------------------
@@ -47,7 +49,7 @@ PART 1 — OWNER RULES (MUST)
 4. Do not copy code, art or assets from FeelTheVR, Metulas, NovaMr or any closed app. Write our own.
    Open-source libraries are allowed only if their license permits (MIT/Apache/BSD/BSL/CC0);
    keep their LICENSE notices in the app ("About" screen + /licenses in assets).
-5. No piracy, no extracting Meta Store games, no bypassing entitlement checks.
+5. No piracy and no bypassing any game's account or purchase checks.
 6. UI language: Arabic (RTL) by default, with English as an option. User-facing chat replies to the
    owner are in Saudi dialect, short, clear.
 7. The library mirrors the phone live: uninstalling an app on the phone removes it from Star OS;
@@ -253,9 +255,23 @@ PHASE 5 — SteamVR built in (ALVR client, MIT)
     "Controllers → Emulation mode: Quest/Oculus Touch") so Roblox VR and other games accept them.
   - Gamepad buttons map to controller buttons when hands are not visible.
   - Decoder: H.264/HEVC hardware; foveated encoding on; bitrate presets.
+  - Roblox VR is the main game platform: add a "Roblox VR" tile that starts the stream and shows
+    in Arabic how to enable VR in Roblox on the PC. Roblox supports gamepad in VR, so the gamepad
+    must work as movement/buttons together with hand tracking.
   Checks: pairs with ALVR streamer of the matching version; no connection outside the LAN;
   Roblox VR launches and responds; Allumette (free) plays.
-  Note: Gorilla-arm games will lose tracking when hands leave the camera view — tell the owner.
+  Note: Gorilla-style Roblox games (arm swinging) lose tracking when hands leave the camera view.
+  Offer a "gamepad movement" mode for them and tell the owner about the limit.
+
+PHASE 5B — Xbox in VR
+  - "Xbox" tile = web app for xbox.com/play (Cloud Gaming and Remote Play to the owner's own console)
+    in a large cinema panel, desktop browser user agent, low-latency settings.
+  - The Bluetooth gamepad MUST reach the game: verify the Gamepad API works inside our WebView on
+    Android 13–15. If it does not, say so plainly and fall back to launching the official Xbox app
+    from the library (opens flat, not in VR), and look for a different approach before v1.0.
+  - Sound from the panel, stable 60 fps video, no address bar.
+  Checks: a Remote Play session and a Cloud Gaming session start and the gamepad controls them;
+  requirements (Game Pass Ultimate for cloud, own console for remote play) shown in Arabic.
 
 PHASE 6 — Polish & "wow"
   - Animated transitions, sounds (our own or CC0), haptics on gamepad, curved panels option,
@@ -266,22 +282,15 @@ PHASE 6 — Polish & "wow"
 
 
 -----------------------------------------------------------------
-PART 6 — OPTIONAL EXPERIMENT (only if the owner asks, after v1.0)
------------------------------------------------------------------
-Run OpenXR apps that the user legally owns or that are free and open-source on the phone through
-Monado (open-source OpenXR runtime with Android Cardboard support). Quest Store games are out of
-scope (see Part 0). Never promise this works.
-
-
------------------------------------------------------------------
-PART 7 — DEFINITION OF DONE (before handing the APK to the owner)
+PART 6 — DEFINITION OF DONE (before handing the APK to the owner)
 -----------------------------------------------------------------
 - CI green on main; StarOS.apk in Release "latest".
-- Every feature in Phases 1–5 present and reachable from the UI, in Arabic.
+- Every feature in Phases 1–6 (including 5B Xbox) present and reachable from the UI, in Arabic.
 - No crash on start with: no gamepad, no internet, camera permission denied, ARCore missing.
 - Manual test script executed by the owner (send him this list in Arabic):
   1) ثبّت StarOS.apk  2) افتحه وكمّل الإعداد  3) حط الجوال في النظارة واضغط على الشاشة
   4) غيّر البيئة  5) افتح يوتيوب وشغّل فيديو ووضع السينما  6) اكتب بالكيبورد
   7) افتح لعبة من المكتبة وارجع  8) احذف تطبيق من الجوال وتأكد إنه اختفى
   9) شغّل وضع الواقع  10) جرّب اليدين  11) شغّل SteamVR مع الكمبيوتر
+  12) العب Roblox VR  13) شغّل Xbox (عن بعد أو سحابي) والعب باليد البلوتوث
 - Owner reports issues → fix → new build → repeat.
