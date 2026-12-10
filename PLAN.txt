@@ -15,6 +15,11 @@ PART 0 — ملخص بالعربي (للمالك)
   إذا حذفت تطبيق من جوالك ينحذف منها تلقائياً، وإذا ثبّت جديد يطلع تلقائياً.
 - يوتيوب وتيك توك وقوقل وغيرها تفتح في شاشات عائمة بدون شريط الرابط، كأنها تطبيقات،
   وبشعاراتها الرسمية (ما ينرسم ولا شعار).
+- متصفح كامل فيه بحث وتبويبات ومفضلة، ومواقع الأفلام (نتفليكس، شاهد، OSN+ وغيرها) تنجرب
+  وحدة وحدة داخل الشاشة العائمة، واللي ترفض منها تفتح بتطبيقها الرسمي.
+- أيقونة Google Play تفتح المتجر الحقيقي، وأي شي تحمّله يطلع في المكتبة تلقائياً.
+- تسجيل دخول قوقل ما يشتغل داخل الشاشات العائمة (قوقل تمنعه). يوتيوب يشتغل بدون تسجيل،
+  وللحساب يفتح تطبيق يوتيوب الرسمي.
 - SteamVR مدمج داخل التطبيق من أول نسخة كاملة (مبني على ALVR المفتوح المصدر)،
   ويدينك تشتغل فيه كأنها يدات Quest (عشان Roblox VR وغيرها).
 - الألعاب الأساسية: Roblox VR (عن طريق SteamVR على الكمبيوتر، وفيه ألعاب الغوريلا وغيرها)،
@@ -181,6 +186,18 @@ Web apps (no address bar, app-like):
   JS focus listener through addJavascriptInterface with a narrow interface; it only reports
   "focused/unfocused", nothing else). Typing uses document.execCommand('insertText'); Enter/Backspace
   via KeyEvent. The phone's own keyboard never shows.
+- Browser app: a "المتصفح" tile opens a WebPanel WITH a search/address box (the only panel that has
+  one), tabs, bookmarks, history (stored on the phone only), and "add this site as an app".
+- Movies: tiles for streaming sites (e.g. Netflix, Shahid, OSN+, Disney+, Prime Video). Enable EME /
+  Widevine in WebView (grant PROTECTED_MEDIA_ID). Test each one: some sites refuse mobile WebViews and
+  push their app, and protected video may show black when drawn into our texture. For any service
+  that fails, the tile opens the official app from the library instead (flat, not in VR) and the
+  tile says so. Report the result per service to the owner honestly.
+- Google sign-in: Google blocks signing in inside embedded WebViews. Do NOT spoof user agents to get
+  around it. YouTube works without signing in in our panel; for a signed-in YouTube, offer opening
+  the official YouTube app (flat). Other sites (TikTok, X, Twitch...) sign in normally.
+- Google Play: a "Google Play" tile opens the real Play Store app (flat). Anything installed appears
+  in the Star OS library automatically (live package updates). Star OS never installs APKs itself.
 - Downloads are blocked by default (security). Permission prompts from sites (camera/mic/location)
   are denied by default with a visible notice.
 
