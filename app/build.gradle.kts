@@ -58,11 +58,14 @@ android {
     }
 
     lint {
-        abortOnError = false
+        abortOnError = true
         checkReleaseBuilds = false
     }
 }
 
 dependencies {
+    // ARCore (optional at run time): walking in VR. Reviewed: talks only to Google Play Services for AR,
+    // which the person installs. Terms: ARCore Additional Terms of Service (disclosed in About).
+    implementation("com.google.ar:core:1.58.0")
     testImplementation("junit:junit:4.13.2")
 }

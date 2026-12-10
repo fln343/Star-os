@@ -71,6 +71,7 @@ class SettingsPage(private val sys: StarSystem) {
         viewerSection()
         windowsSection()
         comfortSection()
+        roomSection()
         inputSection()
         generalSection()
     }
@@ -239,6 +240,34 @@ class SettingsPage(private val sys: StarSystem) {
         sliderRow(R.string.set_vignette, R.string.set_vignette_sub, 0f, 0.6f, 0.05f, s.vignette, { "${(it * 100).roundToInt()}%" }) { s.vignette = it; apply() }
         sliderRow(R.string.set_brightness, null, 0.5f, 1.3f, 0.05f, s.brightness, { "${(it * 100).roundToInt()}%" }) { s.brightness = it; apply() }
         sliderRow(R.string.set_night, R.string.set_night_sub, 0f, 1f, 0.05f, s.nightShift, { "${(it * 100).roundToInt()}%" }) { s.nightShift = it; apply() }
+    }
+
+    // ------------------------------------------------------------------ walking and the real room
+    private fun roomSection() = card(R.string.set_room) {
+        val walk = toggle(s.sixDof) { on -> sys.setSixDof(on) }
+        row(R.string.set_6dof, R.string.set_6dof_sub, walk)
+        val status = ctx.label("", 13f, Ui.TEXT2, lines = 3)
+        addView(status, lp(Ui.MATCH, Ui.WRAP))
+        val install = ctx.pill(ctx.getString(R.string.set_ar_install), Glyph.Kind.PLUS) { sys.installAr() }
+        addView(install)
+        status.every(1500, sys) {
+            val st = sys.arStatus
+            text = ctx.getString(when {
+                st == com.staros.vr.vr.ArTracker.Status.UNSUPPORTED -> R.string.set_ar_unsupported
+                st == com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED -> R.string.set_ar_missing
+                sys.arFailed -> R.string.set_ar_failed
+                s.sixDof && sys.renderer.positionTracked -> R.string.set_ar_on
+                s.sixDof -> R.string.set_ar_starting
+                else -> R.string.set_ar_ready
+            })
+            install.visibility = if (st == com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED) View.VISIBLE else View.GONE
+            val usable = st == com.staros.vr.vr.ArTracker.Status.READY
+            walk.isEnabled = usable; walk.alpha = if (usable) 1f else 0.4f
+            if (walk.on != s.sixDof) walk.set(s.sixDof, false)
+        }
+        row(R.string.set_boundary, R.string.set_boundary_sub, toggle(s.boundaryOn) { s.boundaryOn = it; sys.renderer.boundaryOn = it })
+        sliderRow(R.string.set_boundary_size, null, 1f, 3f, 0.25f, s.boundaryRadius,
+            { ctx.getString(R.string.set_metres, "%.2f".format(java.util.Locale.US, it)) }) { s.boundaryRadius = it; sys.renderer.boundaryRadius = it }
     }
 
     // ------------------------------------------------------------------ input

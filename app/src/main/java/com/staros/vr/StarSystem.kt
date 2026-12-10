@@ -105,6 +105,19 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private var boot: BootWindow? = null
     var onPassthroughChanged: ((Boolean) -> Unit)? = null
     val perf = PerfMonitor(this)
+    val camera = com.staros.vr.vr.CameraFeed(activity)
+    /** ARCore walking (6DoF); it owns the camera while it runs. */
+    val ar = com.staros.vr.vr.ArTracker(activity)
+    @Volatile var arStatus = com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED
+        private set
+    /** ARCore would not start on this phone this time: stay 3DoF. */
+    @Volatile var arFailed = false
+        private set
+    private var arTries = 0
+    /** Hand tracking wants camera pictures (phase 4 sets this). */
+    @Volatile var handsWantCamera = false
+    private var resumed = false
+    private var pendingCameraEnv: String? = null
 
     // Gamepad state (read on the GL thread).
     @Volatile private var stickX = 0f
@@ -117,6 +130,11 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         applySettingsToRenderer()
         applyRefreshRate()
         renderer.ambience.volume = settings.ambienceVolume
+        renderer.camera = camera
+        renderer.ar = ar
+        renderer.boundaryOn = settings.boundaryOn
+        renderer.boundaryRadius = settings.boundaryRadius
+        trackDisplayRotation()
         renderer.onReady = { main.post { onGlReady() } }
         renderer.input.onMoved = { p -> onPanelMoved(p) }
         renderer.input.onFocus = { p -> onPanelFocused(p) }
@@ -220,12 +238,96 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun setEnvironment(id: String, save: Boolean = true) {
         val def = Environments.byId(id)
+        if (def.kind == EnvKind.CAMERA && !camera.hasPermission()) {
+            // Ask only now, when the person turns "بيتي" on.
+            pendingCameraEnv = if (save) "save" else "nosave"
+            toasts.show(ui.getString(R.string.cam_why), 6f)
+            activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+            return
+        }
         if (save) settings.environment = def.id
         currentEnvironment = def.id
         if (::dock.isInitialized) dock.refresh()
         renderer.ambience.kind = def.ambience
         gl { renderer.changeEnvironment(def) }
         onPassthroughChanged?.invoke(def.kind == EnvKind.CAMERA)
+        updateCamera()
+    }
+
+    /** Switches between "بيتي" and the last place (dock button, double-press Y). */
+    fun togglePassthrough() {
+        if (currentEnvironment == Environments.HOME.id)
+            setEnvironment(settings.environment.takeIf { it != Environments.HOME.id } ?: Environments.DEFAULT.id, save = false)
+        else setEnvironment(Environments.HOME.id, save = false)
+    }
+
+    /**
+     * The camera runs only while something needs it and the app is in front.
+     * ARCore (walking) and the plain camera never run together: ARCore owns the camera and shares its picture.
+     */
+    fun updateCamera() {
+        val perm = camera.hasPermission()
+        val wantAr = resumed && perm && settings.sixDof && !arFailed && arStatus == com.staros.vr.vr.ArTracker.Status.READY
+        val wantPicture = currentEnvironment == Environments.HOME.id || handsWantCamera
+        val wantCam = resumed && perm && !wantAr && wantPicture
+        if (!wantCam && camera.running) camera.stop()
+        if (!wantAr && ar.running) ar.pause()
+        if (wantAr && !ar.running) {
+            if (ar.resume()) arTries = 0
+            else if (++arTries < 3) { main.postDelayed({ updateCamera() }, 700); return }  // camera may still be closing
+            else {
+                arFailed = true
+                toasts.show(ui.getString(R.string.ar_failed), 5f)
+                updateCamera()
+                return
+            }
+        }
+        if (wantCam && !camera.running) gl { camera.glInit(); camera.start() }
+    }
+
+    /** Walking on/off from settings. Needs the camera permission (asked now, with the reason). */
+    fun setSixDof(on: Boolean) {
+        if (on && !camera.hasPermission()) {
+            pendingCameraEnv = "ar"
+            toasts.show(ui.getString(R.string.ar_why), 6f)
+            activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+            return
+        }
+        settings.sixDof = on
+        arFailed = false; arTries = 0
+        if (!on) ar.close()
+        updateCamera()
+        if (on) toasts.show(ui.getString(R.string.ar_look_around), 5f)
+    }
+
+    /** The person asked to install Google Play Services for AR (opens the store). */
+    fun installAr() {
+        ar.requestInstall()
+        arStatus = ar.check()
+    }
+
+    fun onPermissionResult(requestCode: Int, granted: Boolean) {
+        if (requestCode != REQ_CAMERA) return
+        val p = pendingCameraEnv ?: return
+        pendingCameraEnv = null
+        if (!granted) { toasts.show(ui.getString(R.string.cam_denied), 5f); return }
+        if (p == "ar") setSixDof(true)
+        else setEnvironment(Environments.HOME.id, save = p == "save")
+    }
+
+    private fun trackDisplayRotation() {
+        val dm = activity.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+        fun read() {
+            @Suppress("DEPRECATION") val r = activity.windowManager.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_90
+            renderer.displayDegrees = when (r) { android.view.Surface.ROTATION_0 -> 0; android.view.Surface.ROTATION_180 -> 180
+                android.view.Surface.ROTATION_270 -> 270; else -> 90 }
+        }
+        read()
+        dm.registerDisplayListener(object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) = read()
+        }, main)
     }
 
     /** Opens a window. Sizes are in dp of the 2x UI context (1 dp = 2 logical px). */
@@ -342,7 +444,13 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (first) back(); return true }
             KeyEvent.KEYCODE_BUTTON_X -> { if (first) toggleKeyboard(); return true }
-            KeyEvent.KEYCODE_BUTTON_Y -> { if (first) recenter(); return true }
+            KeyEvent.KEYCODE_BUTTON_Y -> {
+                if (first) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastY < 400) { lastY = 0; togglePassthrough() } else { lastY = now; recenter() }
+                }
+                return true
+            }
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> { if (first) bringHome(); return true }
             KeyEvent.KEYCODE_BUTTON_SELECT -> { if (first) screenshot(); return true }
             KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) gl { renderer.input.adjust(null, 1f / 1.1f, 0f) }; return true }
@@ -393,6 +501,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
         return false
     }
+    private var lastY = 0L
     private var lastHat = 0
     private var ltDown = false
     private var rtDown = false
@@ -422,6 +531,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun recenter() {
         tracker.recenter()
+        renderer.recenterPosition()
         toasts.show(ui.getString(R.string.toast_recentered))
     }
 
@@ -461,6 +571,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     fun onResume() {
+        resumed = true
+        // A quick local look (no network): is Google Play Services for AR installed and usable?
+        arStatus = ar.check()
+        updateCamera()
         tracker.start()
         glView.onResume()
         renderer.ambience.start()
@@ -470,6 +584,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     fun onPause() {
+        resumed = false
+        camera.stop()
+        ar.pause()
         tracker.stop()
         renderer.ambience.stop()
         webWindows.forEach { it.onPause() }
@@ -480,10 +597,13 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun onDestroy() {
         webWindows.toList().forEach { it.destroy() }
+        ar.close()
         gl { renderer.release() }
     }
 
     companion object {
+        const val REQ_CAMERA = 41
+
         /** The phone's own density, with the chosen language and direction (2D screens). */
         fun localeContext(base: Context, lang: String): Context {
             val loc = Locale(lang)

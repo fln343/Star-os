@@ -55,11 +55,7 @@ class Dock(private val sys: StarSystem) {
         refresh()
     }
 
-    private fun toggleRoom() {
-        if (sys.currentEnvironment == Environments.HOME.id) sys.setEnvironment(sys.settings.environment.takeIf { it != Environments.HOME.id }
-            ?: Environments.DEFAULT.id, save = false)
-        else sys.setEnvironment(Environments.HOME.id, save = false)
-    }
+    private fun toggleRoom() = sys.togglePassthrough()
 
     fun refresh() {
         val c = Calendar.getInstance()

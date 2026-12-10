@@ -88,7 +88,7 @@ class KeyboardWindow(private val sys: StarSystem) {
         }
         for (row in rows) {
             val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            for (k in row) r.addView(key(k), lp(0, Ui.MATCH, weight(k)) { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            for (k in row) r.addView(key(k), lp(0, Ui.MATCH, weight(k)) { val m = ctx.dp(3); setMargins(m, m, m, m) })
             keys.addView(r, lp(Ui.MATCH, 0, 1f))
         }
         hintView.text = target?.hint ?: ""

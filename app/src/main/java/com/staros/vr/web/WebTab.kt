@@ -46,7 +46,9 @@ enum class Notice { PERMISSION, DOWNLOAD, FILE, LOCATION, GOOGLE_SIGNIN, ERROR, 
  * replaced by an in-page list because Android's native popup cannot appear in VR.
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-class WebTab(context: Context, private val events: TabEvents, var desktop: Boolean) {
+class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) {
+    var desktop = desktop
+        private set
     val web = WebView(context)
     var title = ""
         private set

@@ -31,6 +31,8 @@ class Settings(context: Context) {
     var ambienceVolume: Float get() = f("ambienceVolume", 0.6f); set(v) = put { putFloat("ambienceVolume", v) }
     var boundaryRadius: Float get() = f("boundaryRadius", 1.5f); set(v) = put { putFloat("boundaryRadius", v) }
     var boundaryOn: Boolean get() = b("boundaryOn", true); set(v) = put { putBoolean("boundaryOn", v) }
+    /** Walking with ARCore (6DoF), when the phone has it. */
+    var sixDof: Boolean get() = b("sixDof", false); set(v) = put { putBoolean("sixDof", v) }
 
     // Performance ("تحسين الأداء")
     var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }

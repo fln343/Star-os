@@ -54,7 +54,7 @@
     <string name="places_credit">صور الأماكن من Poly Haven (CC0).</string>
     <string name="about_version">الإصدار %1$s</string>
     <string name="about_privacy_title">الخصوصية</string>
-    <string name="about_privacy">Star OS ما فيه إعلانات ولا تتبع ولا تقارير أعطال. ما يتصل بالإنترنت إلا للمواقع اللي تفتحها أنت، وتحميل أيقونات المواقع، وكمبيوترك على شبكة البيت لـSteamVR، وخدمات Google للواقع المعزز لو ثبّتها. صور الكاميرا ما تطلع من جوالك أبداً.</string>
+    <string name="about_privacy">Star OS ما فيه إعلانات ولا تتبع ولا تقارير أعطال. ما يتصل بالإنترنت إلا للمواقع اللي تفتحها أنت، وتحميل أيقونات المواقع، وكمبيوترك على شبكة البيت لـSteamVR، وخدمات Google للواقع المعزز لو ثبّتها. صور الكاميرا ما تطلع من جوالك أبداً. يعمل المشي الحقيقي على «خدمات Google Play للواقع المعزز» (ARCore) من Google LLC، وتخضع لسياسة خصوصية Google.</string>
     <string name="about_licenses">التراخيص</string>
     <string name="cancel">إلغاء</string>
     <string name="ok">تمام</string>
@@ -204,4 +204,23 @@
     <string name="tut_done_title">انتهيت!</string>
     <string name="tut_done_body">كذا تعرف الأساسيات. تقدر تعيد التجربة من الإعدادات.</string>
     <string name="tut_btn_done">انتهيت</string>
+    <string name="cam_why">«بيتي» يحتاج الكاميرا عشان تشوف اللي قدامك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. بيطلع لك طلب على الشاشة، وافق عليه.</string>
+    <string name="cam_denied">ما سمحت بالكاميرا، فما أقدر أوريك اللي قدامك. تقدر تسمح لها من إعدادات الجوال.</string>
+    <string name="set_room">المشي والغرفة</string>
+    <string name="set_6dof">المشي الحقيقي (6DoF)</string>
+    <string name="set_6dof_sub">تمشي بجسمك في المكان، مو بس تلف راسك. يستخدم الكاميرا وخدمات Google Play للواقع المعزز.</string>
+    <string name="set_ar_install">ثبّت خدمات Google Play للواقع المعزز</string>
+    <string name="set_ar_unsupported">جوالك ما يدعم ARCore، فيبقى النظام على لف الراس (3DoF).</string>
+    <string name="set_ar_missing">يحتاج تطبيق «خدمات Google Play للواقع المعزز» من المتجر. ثبّته وارجع هنا.</string>
+    <string name="set_ar_failed">ARCore ما اشتغل هالمرة، فرجعنا للف الراس. طفّه وشغّله مرة ثانية تجرب.</string>
+    <string name="set_ar_on">شغال: خطواتك تنحسب الحين.</string>
+    <string name="set_ar_starting">يشتغل… حرّك الجوال وطالع الأرض والأثاث شوي عشان يتعرف على الغرفة.</string>
+    <string name="set_ar_ready">جوالك يدعمه. شغّله وأنت واقف في مكان فاضي.</string>
+    <string name="set_boundary">تنبيه حدود الغرفة</string>
+    <string name="set_boundary_sub">إذا بعدت عن مكانك، الغرفة الحقيقية تبان تدريجياً عشان ما تصدم بشي.</string>
+    <string name="set_boundary_size">حجم المساحة (نص القطر)</string>
+    <string name="set_metres">%1$s م</string>
+    <string name="ar_failed">المشي الحقيقي ما اشتغل، رجعنا للف الراس (3DoF).</string>
+    <string name="ar_why">المشي الحقيقي يحتاج الكاميرا عشان يحسب خطواتك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. وافق على الطلب.</string>
+    <string name="ar_look_around">طالع حولك والأرض شوي عشان يتعرف على الغرفة.</string>
 </resources>

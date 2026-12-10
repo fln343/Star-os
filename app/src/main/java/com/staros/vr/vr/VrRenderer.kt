@@ -74,10 +74,24 @@ class VrRenderer(
     /** 0..1 dim of the place only (cinema mode darkens the room, not the screen). */
     var envDim = 1f
     private var envDimNow = 1f
-    /** Floor height under the person in metres (3DoF: standing eye height 1.6 m). */
-    var floorY = -1.6f
-    /** Shows the camera instead of a place ("بيتي"); filled in by the passthrough phase. */
-    var passthrough: ((FloatArray, FloatArray, Int) -> Unit)? = null
+    /** Floor height under the person in metres (3DoF: standing eye height 1.6 m; 6DoF: the real floor). */
+    @Volatile var floorY = DEFAULT_FLOOR_Y
+    /** The back camera, shown instead of a place for "بيتي". */
+    var camera: CameraFeed? = null
+    /** ARCore walking (6DoF), when the phone has it and it is on. */
+    var ar: ArTracker? = null
+    private val fusion = PoseFusion()
+    private val trackedPosition = Vec3()
+    @Volatile private var wantRecenterPosition = false
+    /** Play-area edge: past it the real room shows through (6DoF only). */
+    @Volatile var boundaryOn = true
+    @Volatile var boundaryRadius = 1.5f
+    /** 0 inside the play area .. 1 at its edge. */
+    @Volatile var boundaryFade = 0f
+        private set
+    /** How the screen is turned (90 or 270 in landscape), to keep the camera picture upright. */
+    @Volatile var displayDegrees = 90
+    private var passProg: Program? = null
     @Volatile var dwellProgress = 0f
     /** True once something (ARCore) tracks walking; otherwise the head only turns. */
     @Volatile var positionTracked = false
@@ -116,6 +130,9 @@ class VrRenderer(
         quad = Mesh.quad()
         box = Mesh.towerBox()
         env = EnvironmentRenderer(context, lib)
+        passProg = lib.oesProgram("passthrough", "passthrough.vert", "passthrough.frag")
+        camera?.glInit(fresh = true)
+        ar?.glInit()
         desktop = Desktop(lib, post)
         input = InputRouter(desktop, post)
         builtFor = ""
@@ -172,14 +189,13 @@ class VrRenderer(
 
         val q = tracker.orientation()
         headPose = q
-        // Small neck model: turning the head moves the eyes a little, which feels more natural.
-        val neck = Vec3(0f, 0.075f, -0.08f)
-        headPosition.set(q.rotate(neck) - neck)
+        updatePosition(q, dt)
 
         input.gaze.origin.set(headPosition)
         input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
         onFrame?.invoke(dt)
         env.update(dt)
+        if (env.current.kind == EnvKind.CAMERA || camera?.running == true) camera?.glUpdate()
         desktop.update(dt)
         input.update()
 
@@ -205,6 +221,35 @@ class VrRenderer(
         frameMs = (System.nanoTime() - now) / 1e6f
     }
 
+    /** Where the eyes are: ARCore's walking position when it tracks, else a small neck model. */
+    private fun updatePosition(q: Quat, dt: Float) {
+        val a = ar
+        if (a != null && a.running) a.glUpdate(displayDegrees)
+        if (a != null && a.running && a.tracking) {
+            if (wantRecenterPosition) { wantRecenterPosition = false; fusion.recenter() }
+            val target = fusion.update(q, a.cameraRotation, a.cameraPosition, dt)
+            // ARCore moves about 30 times a second; a short glide hides the steps at 60-120 Hz.
+            if (!positionTracked) trackedPosition.set(target)
+            else trackedPosition.set(trackedPosition.lerp(target, 1f - kotlin.math.exp(-dt / 0.03f)))
+            headPosition.set(trackedPosition)
+            positionTracked = true
+            val f = a.floorY
+            if (!f.isNaN()) floorY += (f - fusion.originY() - floorY) * (1f - kotlin.math.exp(-dt * 3f))
+            val r = kotlin.math.sqrt(headPosition.x * headPosition.x + headPosition.z * headPosition.z)
+            boundaryFade = if (boundaryOn) PoseFusion.boundaryFade(r, boundaryRadius) else 0f
+        } else if (a == null || !a.running) {
+            if (positionTracked) { positionTracked = false; fusion.reset(); floorY = DEFAULT_FLOOR_Y }
+            boundaryFade = 0f
+            // Small neck model: turning the head moves the eyes a little, which feels more natural.
+            val neck = Vec3(0f, 0.075f, -0.08f)
+            headPosition.set(q.rotate(neck) - neck)
+        }
+        // ARCore running but lost for a moment: stay where we were.
+    }
+
+    /** "Recenter" also makes where you stand the middle (6DoF). Any thread. */
+    fun recenterPosition() { wantRecenterPosition = true }
+
     private fun drawEye(e: Int, q: Quat, flash: Float) {
         val fbo = eyes[e]!!
         val fov = fovs[e]!!
@@ -220,12 +265,58 @@ class VrRenderer(
         Mat4.mul(viewProj, proj, view)
         val dim = fade
         val def: EnvDef = env.current
-        if (def.kind == EnvKind.CAMERA) passthrough?.invoke(viewProj, viewRot, e)
-        else env.draw(viewProj, viewRot, proj, eye, time, dim * envDimNow, floorY, flash)
+        if (def.kind == EnvKind.CAMERA) drawPassthrough(e, dim * envDimNow, 1f)
+        else {
+            env.draw(viewProj, viewRot, proj, eye, time, dim * envDimNow, floorY, flash)
+            // Walking near the play-area edge: the real room fades in so you do not hit anything.
+            val b = boundaryFade
+            if (b > 0.01f) drawPassthrough(e, dim, b)
+        }
         drawSolids(eye, dim)
         desktop.draw(viewProj, eye, dim)
         drawPointers(eye)
         fbo.finish()
+    }
+
+    /** The camera to show: ARCore's picture while it runs (it owns the camera), else the plain camera. */
+    private fun passSource(): CameraSource? {
+        val a = ar
+        if (a != null && a.running) return a.takeIf { it.hasFrame }
+        return camera?.takeIf { it.hasFrame }
+    }
+
+    /**
+     * The camera picture, fixed in front of the eyes at its real angle of view, 3 m away.
+     * [alpha] < 1 blends it over the place (play-area edge).
+     */
+    private fun drawPassthrough(e: Int, bright: Float, alpha: Float) {
+        val src = passSource() ?: return
+        val prog = passProg ?: return
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        if (alpha < 1f) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        } else GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(false)
+        val d = 3f
+        val w = 2f * d * kotlin.math.tan(src.hFov / 2f)
+        val h = 2f * d * kotlin.math.tan(src.vFov / 2f)
+        val half = settings.ipdMm / 2000f
+        // Head-locked: each eye sees the picture from its own side, which gives it depth at 3 m.
+        Mat4.trs(model, Vec3(if (e == 0) half else -half, 0f, -d), Quat(), w, h, 1f)
+        Mat4.mul(mvp, proj, model)
+        prog.use()
+        prog.mat4("uMvp", mvp)
+        prog.mat4("uTexMatrix", src.uvMatrix(displayDegrees))
+        prog.f1("uFade", bright)
+        prog.f1("uAlpha", alpha)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES, src.texture)
+        prog.i1("uTex", 0)
+        quad.draw()
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawSolids(eye: Vec3, dim: Float) {
@@ -279,7 +370,6 @@ class VrRenderer(
         env.request(def)
     }
 
-    /** Reads back one eye's image (for screenshots). GL thread. */
     /** Reads one eye's image (before the lens bend) as RGBA rows, bottom row first. GL thread. */
     fun readEye(e: Int): Triple<java.nio.ByteBuffer, Int, Int>? {
         val f = eyes[e] ?: return null
@@ -298,7 +388,13 @@ class VrRenderer(
         desktop.releaseAll(); env.release()
         for (e in 0..1) { meshes[e]?.release(); eyes[e]?.release() }
         reticle.release(); distortion.release(); solid.release(); quad.release(); box.release()
+        passProg?.release(); passProg = null
+        camera?.release()
+        ar?.glRelease()
     }
 
-    companion object { const val TAG = "StarVR" }
+    companion object {
+        const val TAG = "StarVR"
+        const val DEFAULT_FLOOR_Y = -1.6f
+    }
 }

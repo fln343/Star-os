@@ -51,7 +51,7 @@
     <string name="places_credit">Place photos from Poly Haven (CC0).</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_privacy_title">Privacy</string>
-    <string name="about_privacy">Star OS has no ads, no tracking and no crash reports. It only goes online for websites you open, website icons, your own PC on your home network for SteamVR, and Google\'s AR services if you installed them. Camera images never leave your phone.</string>
+    <string name="about_privacy">Star OS has no ads, no tracking and no crash reports. It only goes online for websites you open, website icons, your own PC on your home network for SteamVR, and Google\'s AR services if you installed them. Camera images never leave your phone. Real walking runs on Google Play Services for AR (ARCore), provided by Google LLC and governed by the Google Privacy Policy.</string>
     <string name="about_licenses">Licenses</string>
     <string name="cancel">Cancel</string>
     <string name="ok">OK</string>
@@ -201,4 +201,23 @@
     <string name="tut_done_title">Done!</string>
     <string name="tut_done_body">That\'s the basics. You can play this again from Settings.</string>
     <string name="tut_btn_done">Finish</string>
+    <string name="cam_why">\"My room\" needs the camera to show what is in front of you. Pictures stay on your phone, never saved or sent. A request will appear on the screen; please allow it.</string>
+    <string name="cam_denied">Camera not allowed, so your room can\'t be shown. You can allow it in the phone\'s settings.</string>
+    <string name="set_room">Walking and the room</string>
+    <string name="set_6dof">Real walking (6DoF)</string>
+    <string name="set_6dof_sub">Walk with your body, not only turn your head. Uses the camera and Google Play Services for AR.</string>
+    <string name="set_ar_install">Install Google Play Services for AR</string>
+    <string name="set_ar_unsupported">Your phone does not support ARCore, so Star OS stays on head turning (3DoF).</string>
+    <string name="set_ar_missing">Needs \"Google Play Services for AR\" from the store. Install it and come back here.</string>
+    <string name="set_ar_failed">ARCore did not start this time, so we went back to head turning. Turn it off and on to try again.</string>
+    <string name="set_ar_on">On: your steps are tracked now.</string>
+    <string name="set_ar_starting">Starting… move the phone and look at the floor and furniture so it learns the room.</string>
+    <string name="set_ar_ready">Your phone supports it. Turn it on while standing in a clear space.</string>
+    <string name="set_boundary">Room edge warning</string>
+    <string name="set_boundary_sub">When you walk away from your spot, the real room fades in so you do not hit anything.</string>
+    <string name="set_boundary_size">Play area size (radius)</string>
+    <string name="set_metres">%1$s m</string>
+    <string name="ar_failed">Real walking did not start; back to head turning (3DoF).</string>
+    <string name="ar_why">Real walking needs the camera to track your steps. Pictures stay on your phone and are never saved or sent. Please allow the request.</string>
+    <string name="ar_look_around">Look around and at the floor for a moment so it learns the room.</string>
 </resources>

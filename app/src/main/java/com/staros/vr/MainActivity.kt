@@ -167,6 +167,11 @@ class MainActivity : Activity() {
         sys?.let { if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) it.bringHome() }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        sys?.onPermissionResult(requestCode, grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true

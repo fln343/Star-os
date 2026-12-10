@@ -167,6 +167,8 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         clock += dt
         val c = cube ?: return
         val o = solid ?: return
+        // In 6DoF the real floor is found while you play: the cube lands on it.
+        c.floorY = sys.renderer.floorY
         val input = sys.renderer.input
         val st = step
 
