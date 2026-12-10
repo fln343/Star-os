@@ -1,0 +1,287 @@
+STAR OS — FULL BUILD PLAN
+=========================
+A VR "operating system" app for Android phones inside a VR Box headset.
+Owner: fln343 (GitHub). Repository: github.com/fln343/star-os (private).
+This file is the complete brief. Follow it exactly. Where it says MUST, it is not optional.
+
+
+-----------------------------------------------------------------
+PART 0 — ملخص بالعربي (للمالك)
+-----------------------------------------------------------------
+- تطبيق أندرويد اسمه Star OS، تحط الجوال في VR Box وتعيش فيه كأنه نظام VR.
+- مثل FeelTheVR بالضبط وأحسن: بيئات 3D، 6DoF (تمشي وتتحرك)، وضع الواقع (تشوف غرفتك)،
+  تتبع اليدين بالكاميرا، كيبورد، لقطات شاشة، والواجهة كلها بالعربي.
+- المكتبة تعرض تطبيقات وألعاب جوالك بأيقوناتها الحقيقية، وتفتحها منها.
+  إذا حذفت تطبيق من جوالك ينحذف منها تلقائياً، وإذا ثبّت جديد يطلع تلقائياً.
+- يوتيوب وتيك توك وقوقل وغيرها تفتح في شاشات عائمة بدون شريط الرابط، كأنها تطبيقات،
+  وبشعاراتها الرسمية (ما ينرسم ولا شعار).
+- SteamVR مدمج داخل التطبيق من أول نسخة كاملة (مبني على ALVR المفتوح المصدر)،
+  ويدينك تشتغل فيه كأنها يدات Quest (عشان Roblox VR وغيرها).
+- يقدر يصير الشاشة الرئيسية للجوال، فيفتح على واجهة VR على طول.
+- ما فيه أي جمع بيانات ولا إعلانات ولا تتبع. كل شي يتعالج داخل الجوال.
+- الجهاز الأساسي: Samsung Galaxy S20 Ultra. جهاز التجربة الثاني: موتورولا (موديل اقتصادي).
+- ما يتسلم للمالك إلا وهو كامل ومبني بدون أخطاء ومتأكد منه.
+
+حدود لازم تكون واضحة (ما تنوعد فيها):
+- ألعاب متجر Meta الأصلية (Gorilla Tag, Lethal Ape...) ما تشتغل على الجوال: ملفاتها ما تنحمّل
+  رسمياً إلا على نظارة Quest، وتتحقق من الحساب بخدمات موجودة داخل نظام النظارة بس.
+  ممنوع أي قرصنة أو سحب ملفات من حساب Meta.
+- تتبع اليدين بالكاميرا يشوف اليدين وهي قدامك بس.
+- Roblox VR وألعاب SteamVR تشتغل عن طريق الكمبيوتر (RTX 5060 عند المالك).
+
+
+-----------------------------------------------------------------
+PART 1 — OWNER RULES (MUST)
+-----------------------------------------------------------------
+1. Deliver only when complete, building with zero errors, and checked. No half features shown as done.
+   If something cannot work, say so plainly before building it, never fake it.
+2. App and web-app logos are NEVER drawn. Installed apps use their real icon from PackageManager.
+   Web apps use the site's real official icon, downloaded at runtime from the site/its favicon
+   (e.g. https://www.google.com/s2/favicons?domain=youtube.com&sz=256, or the site's
+   apple-touch-icon / manifest icon). Cache icons on device. Only Star OS's own launcher icon is ours.
+3. Privacy and security: NO analytics, ads, crash reporters, trackers, or any network call except:
+   (a) websites the user opens, (b) favicon downloads for web-app tiles, (c) the user's own PC for
+   SteamVR on the local network, (d) Google Play Services for AR as installed by the user.
+   Camera frames never leave the phone. No logging of personal data. Request only needed permissions.
+   No dependency that phones home. Review every library added for this.
+4. Do not copy code, art or assets from FeelTheVR, Metulas, NovaMr or any closed app. Write our own.
+   Open-source libraries are allowed only if their license permits (MIT/Apache/BSD/BSL/CC0);
+   keep their LICENSE notices in the app ("About" screen + /licenses in assets).
+5. No piracy, no extracting Meta Store games, no bypassing entitlement checks.
+6. UI language: Arabic (RTL) by default, with English as an option. User-facing chat replies to the
+   owner are in Saudi dialect, short, clear.
+7. The library mirrors the phone live: uninstalling an app on the phone removes it from Star OS;
+   installing one adds it (listen to ACTION_PACKAGE_ADDED/REMOVED/CHANGED and re-query).
+
+
+-----------------------------------------------------------------
+PART 2 — TARGET DEVICES & TECH STACK
+-----------------------------------------------------------------
+Primary: Samsung Galaxy S20 Ultra (Snapdragon 865 or Exynos 990, 6.9" 3200x1440, 120 Hz,
+ARCore supported). Secondary: a budget Motorola (720p screen, weaker GPU) — must still run
+smoothly with a "performance" preset (lower render scale, no passthrough + hands at the same time).
+Viewer: any VR Box / Cardboard-style holder that fits 7" phones and has a rear-camera opening.
+Controller: any Bluetooth gamepad (Xbox layout), plus screen tap (VR Box trigger), plus gaze dwell,
+plus hand tracking.
+
+Stack (already set up in the repo, keep it):
+- Kotlin, Android, minSdk 26, targetSdk/compileSdk 35, package com.staros.vr
+- Gradle 8.14.3 wrapper, AGP 8.7.3, Kotlin 2.0.21, Java 17
+- Rendering: OpenGL ES 3.0, written by us (no game engine). Reason: small APK, full control,
+  fast on the budget phone. (If a team member prefers Filament for PBR environments, it is allowed:
+  Apache-2.0, no network.)
+- Libraries (add only when the phase needs them):
+  * Google ARCore (com.google.ar:core) — 6DoF head position, optional (Phase 3).
+  * Google MediaPipe Tasks Vision HandLandmarker (com.google.mediapipe:tasks-vision) — hands (Phase 4).
+    Model file hand_landmarker.task downloaded at BUILD time by a Gradle task into assets
+    (never at runtime).
+  * ALVR client (MIT) — SteamVR streaming (Phase 5).
+  * Android System WebView (platform) — web apps.
+- Signing: app/debug.keystore is committed (debug key, not secret) so every build installs over
+  the previous one without uninstalling.
+
+
+-----------------------------------------------------------------
+PART 3 — CURRENT REPO STATE
+-----------------------------------------------------------------
+- main branch has: Gradle project, wrapper, empty MainActivity, launcher icon (our own star mark),
+  manifest with HOME + LAUNCHER intent filters and <queries> for launcher apps, Arabic RTL support.
+- .github/workflows/build.yml on every push to main:
+  1) builds assembleDebug,
+  2) force-pushes build.log, build-status.txt (0 = success) and commit.txt to branch "ci-logs"
+     (so an agent without Actions API access can read results with `git fetch origin ci-logs`),
+  3) on success publishes StarOS.apk to the GitHub Release tagged "latest"
+     (owner downloads it from the phone: repo → Releases → latest → StarOS.apk),
+  4) uploads the APK as a workflow artifact.
+- Verified working on 2026-12-10: first build (commit 5ff8bc6) succeeded in about 2 minutes,
+  ci-logs and the "latest" release were created. Note: in a fresh shallow clone, fetch the branch
+  explicitly: `git fetch origin ci-logs:refs/remotes/origin/ci-logs`.
+- Workflow for every change: commit → push → wait ~3-8 min → fetch ci-logs →
+  read build-status.txt and build.log → fix → repeat until status 0.
+
+
+-----------------------------------------------------------------
+PART 4 — ARCHITECTURE
+-----------------------------------------------------------------
+Single Activity (MainActivity), fullscreen immersive, landscape (sensorLandscape), keep screen on.
+View tree:
+  FrameLayout
+   ├─ WebHost (FrameLayout): holds the live WebViews at their panel pixel size, inside window bounds,
+   │   fully covered by the GL surface (so Chromium keeps rendering them).
+   └─ GLSurfaceView (ES 3.0) with setZOrderMediaOverlay(true), on top.
+
+Threads:
+- GL thread: head pose, scene, panels, hit-testing, Canvas-drawn panel bitmaps, texture uploads.
+- UI thread: WebViews, app launching, system intents, WebView-to-Surface drawing (Choreographer).
+- IO executor: favicon downloads, app list queries.
+
+Packages / files (suggested):
+  app/  MainActivity.kt          lifecycle, input routing (touch, keys, joystick), system UI
+  vr/   HeadTracker.kt           TYPE_GAME_ROTATION_VECTOR → orientation; landscape remap; recenter
+        PoseProvider.kt          interface: 3DoF sensor or ARCore 6DoF (Phase 3)
+        StereoRenderer.kt        per-eye FBOs → lens distortion pass → screen
+        Distortion.kt            barrel distortion mesh/shader, lens separation, per-viewer profile
+        Camera.kt / Math.kt      matrices, quaternions, ray casts
+  gl/   GlUtil.kt, Shader programs, Texture helpers, external OES textures
+  env/  Environment.kt + presets (procedural, no downloaded art needed):
+        - "مدينة الليل": night sky with procedural stars, instanced city towers around the horizon with
+          procedural lit windows, reflective dark floor, soft fog
+        - "الغروب": warm gradient sky, sun disc, low hills
+        - "الفضاء": deep space, nebula noise, planet
+        - "استوديو": bright minimal room (good for reading)
+        - "الواقع": passthrough camera (Phase 2)
+  ui/   Panel.kt (3D quad, rounded corners via shader, hover glow, grab/move/scale)
+        CanvasPanel.kt (bitmap drawn with Android Canvas → texture; Arabic text via StaticLayout)
+        WebPanel.kt (WebView → SurfaceTexture via Surface.lockHardwareCanvas → OES texture)
+        Dock.kt, HomePanel.kt (sidebar + content), LibraryPanel.kt, SettingsPanel.kt,
+        KeyboardPanel.kt (Arabic + English layouts), Toast/Notification bubble, Reticle.kt
+  apps/ AppRepository.kt (installed launchable apps, live updates), WebApps.kt (built-in list +
+        user-added sites), IconCache.kt (real icons, disk cache)
+  data/ Prefs.kt (SharedPreferences): environment, viewer profile, IPD, distortion, render scale,
+        dock position, panel layout, language, dwell time, performance preset
+
+Rendering per frame:
+  pose = poseProvider.latest(); for eye in [L,R]: bind FBO; view = eyeOffset * pose;
+  draw environment → panels (sorted back to front) → reticle / hands;
+  then distortion pass of both FBOs to the screen halves. Target 60 fps (120 on S20 if possible).
+  Render scale setting (0.6–1.2). Use GLES30 instancing for the city.
+
+Head tracking (3DoF): rotation vector → rotation matrix → remapCoordinateSystem for the current
+display rotation (ROTATION_90: AXIS_Y, AXIS_MINUS_X; ROTATION_270: AXIS_MINUS_Y, AXIS_X) →
+convert ENU (Z up) to GL (Y up) → view matrix. Recenter = store current yaw offset.
+Low latency: register sensor at SENSOR_DELAY_FASTEST, use the newest sample each frame.
+
+Lens/viewer: settings for lens separation (mm, uses DisplayMetrics.xdpi), screen-to-lens distance,
+k1/k2 distortion, FOV. Support scanning a Cardboard viewer QR later (optional). Include presets:
+"VR Box عام", "Cardboard v2", "مخصص". A calibration screen with a grid and sliders.
+
+Input model:
+- Reticle (gaze) ray from head center. Hit-test panels (ray vs quad → u,v → pixel).
+- Click sources: screen tap anywhere (VR Box trigger), gamepad A, hand pinch (Phase 4),
+  dwell (default 1.3 s, only on buttons/tiles, adjustable/disable-able, shows a progress ring).
+- Gamepad: A=click, B=back/close, X=keyboard, Y=recenter, START=home, SELECT=screenshot,
+  left stick=scroll the web page under the reticle, right stick X=snap turn 30°,
+  right stick Y=push/pull the gazed panel (distance), L1/R1=shrink/enlarge gazed panel,
+  D-pad=move focus between buttons (accessibility).
+- Grab mode: hold A (or pinch) on a panel's title bar → panel follows the head; release to drop.
+- Long-press tap (0.6 s) = right click / context menu on web pages.
+
+Web apps (no address bar, app-like):
+- Each web app opens in its own WebPanel with a slim title bar: real icon + name, back, reload,
+  "cinema mode", "desktop version" toggle, close. No URL shown.
+- WebView settings: JavaScript on, DOM storage on, media playback without gesture, wide viewport,
+  third-party cookies on (logins), mixed content off, file access off, safe browsing on.
+- Built-in list (editable in Settings): يوتيوب (m.youtube.com), تيك توك, قوقل, إكس, تويتش,
+  إنستقرام, ويكيبيديا. User can add any site as an app (name + URL; icon fetched automatically).
+- Fullscreen video (onShowCustomView): do not hand the view to the system; switch the panel to
+  cinema mode (big curved screen, dim environment) and keep rendering the WebView.
+- Text input: our KeyboardPanel appears automatically when a text field gets focus (inject a tiny
+  JS focus listener through addJavascriptInterface with a narrow interface; it only reports
+  "focused/unfocused", nothing else). Typing uses document.execCommand('insertText'); Enter/Backspace
+  via KeyEvent. The phone's own keyboard never shows.
+- Downloads are blocked by default (security). Permission prompts from sites (camera/mic/location)
+  are denied by default with a visible notice.
+
+Library (installed apps):
+- Query MAIN/LAUNCHER activities; show real icon (ResolveInfo.loadIcon) + label; sort A→Z;
+  tabs: الكل / ألعاب (ApplicationInfo.CATEGORY_GAME) / تطبيقات / مواقع; search with the keyboard.
+- Opening an app = startActivity(launch intent). Show a short in-VR notice:
+  "التطبيق بيفتح بشكل عادي. ارجع لـ Star OS بزر الهوم". (Phones cannot render other apps inside our VR.)
+- Live updates on install/uninstall/update.
+- Pin to dock; hide app; long-press → app info.
+
+Home launcher mode:
+- Settings → "اجعل Star OS الشاشة الرئيسية" opens Settings.ACTION_HOME_SETTINGS.
+- Settings → "رجوع لواجهة الجوال" opens the same screen to switch back. Always reachable.
+- Back button never traps the user.
+
+Other features (all required for v1.0):
+- Screenshots: render one eye to a PNG in Pictures/StarOS (MediaStore, no storage permission).
+- Clock, date, battery, Wi-Fi, Bluetooth controller status on the dock.
+- Notifications are NOT read (no listener permission) — privacy.
+- Comfort: snap turn, vignette while moving, brightness, "night shift".
+- Arabic/English toggle; all strings in res/values-ar and res/values-en.
+- Onboarding (2D, before entering VR): pick viewer preset, enter IPD (default 63 mm), test tap,
+  pair gamepad hint, choose environment.
+- About screen with open-source licenses.
+
+
+-----------------------------------------------------------------
+PART 5 — PHASES (each ends with a clean CI build and the checks listed)
+-----------------------------------------------------------------
+PHASE 1 — VR core + interface (no camera, no network except web apps)
+  - Stereo rendering with distortion, 3DoF tracking, recenter.
+  - Environments: night city, sunset, space, studio (procedural shaders).
+  - Dock, home with sidebar (الرئيسية، المكتبة، المواقع، البيئة، الإعدادات، عن التطبيق).
+  - Library with real icons + live updates. Web apps with real icons, no URL bar, cinema mode.
+  - Keyboard (Arabic + English), settings + viewer calibration, onboarding, screenshots.
+  - Gaze/dwell, screen tap, full gamepad mapping, grab/move/scale panels, HOME mode.
+  Checks: builds clean; lint has no errors; app opens on Android 8–15; 60 fps on budget phone at
+  render scale 0.8; no permission other than INTERNET + ACCESS_NETWORK_STATE in this phase.
+
+PHASE 2 — Passthrough ("وضع الواقع")
+  - CAMERA permission requested only when the user enables it (with Arabic explanation).
+  - Camera2 back camera → OES texture → full-view background (or a window "portal" panel).
+  - Toggle from dock and gamepad (double-tap Y). Mixed mode: panels float over the room.
+  Checks: camera released when paused; no frames saved or sent; latency acceptable (<70 ms).
+
+PHASE 3 — 6DoF with ARCore
+  - If ARCore available (check ArCoreApk.checkAvailability), offer 6DoF; else stay 3DoF silently.
+  - ARCore session supplies pose + camera image (share the camera image with passthrough so the
+    camera is opened once). Fuse ARCore position with gyro orientation for low latency.
+  - Floor detection to place the environment floor at the real floor height. Boundary warning
+    (fade to passthrough when the user walks far).
+  Checks: works on S20 Ultra; graceful fallback on phones without ARCore; ARCore is "optional" in the
+  manifest (com.google.ar.core meta-data value="optional").
+
+PHASE 4 — Hand tracking (MediaPipe HandLandmarker, back camera)
+  - Runs on the same camera image (ARCore CPU image or Camera2 ImageReader), LIVE_STREAM mode,
+    2 hands, GPU delegate when available.
+  - Convert 2D landmarks + estimated depth to 3D hands in head space; draw our own hand models
+    (styles: ghost, solid, robotic — drawn by us).
+  - Gestures: pinch = click, pinch-hold = drag/grab, palm-up = open dock, two-hand pinch = scale panel,
+    swipe = scroll. A ray from the hand for far targets; direct touch for near panels.
+  - Performance switch: hands at 30 Hz on budget phones.
+  Checks: model file fetched at build time; no network at runtime for hands; CPU/GPU temperature
+  throttling handled (lower rate when hot).
+
+PHASE 5 — SteamVR built in (ALVR client, MIT)
+  - Integrate the ALVR client so the "SteamVR" tile streams from the owner's PC running SteamVR +
+    ALVR streamer (local network or USB tethering). Show setup steps in Arabic inside the app
+    (install SteamVR, install ALVR streamer on Windows, same Wi-Fi 5 GHz, pair).
+  - Send head pose (3DoF/6DoF) and hands as Oculus Touch-emulated controllers (ALVR setting
+    "Controllers → Emulation mode: Quest/Oculus Touch") so Roblox VR and other games accept them.
+  - Gamepad buttons map to controller buttons when hands are not visible.
+  - Decoder: H.264/HEVC hardware; foveated encoding on; bitrate presets.
+  Checks: pairs with ALVR streamer of the matching version; no connection outside the LAN;
+  Roblox VR launches and responds; Allumette (free) plays.
+  Note: Gorilla-arm games will lose tracking when hands leave the camera view — tell the owner.
+
+PHASE 6 — Polish & "wow"
+  - Animated transitions, sounds (our own or CC0), haptics on gamepad, curved panels option,
+    spatial audio for web video (stereo pan by panel position), multiple windows layout presets,
+    dynamic environment lighting, smooth 120 Hz on S20.
+  - Final security review (permissions, network calls, JS interface scope, WebView settings).
+  - Release build R8 on, shrink resources, ProGuard rules for WebView JS interface.
+
+
+-----------------------------------------------------------------
+PART 6 — OPTIONAL EXPERIMENT (only if the owner asks, after v1.0)
+-----------------------------------------------------------------
+Run OpenXR apps that the user legally owns or that are free and open-source on the phone through
+Monado (open-source OpenXR runtime with Android Cardboard support). Quest Store games are out of
+scope (see Part 0). Never promise this works.
+
+
+-----------------------------------------------------------------
+PART 7 — DEFINITION OF DONE (before handing the APK to the owner)
+-----------------------------------------------------------------
+- CI green on main; StarOS.apk in Release "latest".
+- Every feature in Phases 1–5 present and reachable from the UI, in Arabic.
+- No crash on start with: no gamepad, no internet, camera permission denied, ARCore missing.
+- Manual test script executed by the owner (send him this list in Arabic):
+  1) ثبّت StarOS.apk  2) افتحه وكمّل الإعداد  3) حط الجوال في النظارة واضغط على الشاشة
+  4) غيّر البيئة  5) افتح يوتيوب وشغّل فيديو ووضع السينما  6) اكتب بالكيبورد
+  7) افتح لعبة من المكتبة وارجع  8) احذف تطبيق من الجوال وتأكد إنه اختفى
+  9) شغّل وضع الواقع  10) جرّب اليدين  11) شغّل SteamVR مع الكمبيوتر
+- Owner reports issues → fix → new build → repeat.
