@@ -1,0 +1,219 @@
+package com.staros.vr.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+
+/** Colours and small builders for Star OS's own screens (dark glass, white text, one soft accent). */
+object Ui {
+    const val BG = 0xEB0C0F14.toInt()
+    const val BAR = 0xF2141820.toInt()
+    const val CARD = 0x14FFFFFF
+    const val CARD_HOVER = 0x29FFFFFF
+    const val CARD_PRESS = 0x47FFFFFF
+    const val TEXT = 0xFFF2F5F8.toInt()
+    const val TEXT2 = 0xFF9AA4AF.toInt()
+    const val ACCENT = 0xFF8EC5FF.toInt()
+    const val ACCENT_BG = 0x338EC5FF
+    const val LINE = 0x1FFFFFFF
+    const val DANGER = 0xFFFF7A7A.toInt()
+    const val OK = 0xFF7BE0A5.toInt()
+
+    val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+}
+
+fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
+fun View.dp(v: Number): Int = context.dp(v)
+
+fun round(color: Int, radius: Float, strokeW: Int = 0, strokeColor: Int = 0): GradientDrawable =
+    GradientDrawable().apply {
+        setColor(color); cornerRadius = radius
+        if (strokeW > 0) setStroke(strokeW, strokeColor)
+    }
+
+/** Background that lights up under the pointer, darkens when pressed, rings when D-pad focused. */
+fun Context.pressable(radiusDp: Float = 14f, normal: Int = Ui.CARD, hover: Int = Ui.CARD_HOVER,
+                      pressed: Int = Ui.CARD_PRESS, selected: Int = Ui.ACCENT_BG): Drawable {
+    val r = dp(radiusDp).toFloat()
+    return StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), round(pressed, r))
+        addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_hovered), round(selected or 0x22000000, r, dp(2), Ui.ACCENT))
+        addState(intArrayOf(android.R.attr.state_selected), round(selected, r, dp(2), Ui.ACCENT))
+        addState(intArrayOf(android.R.attr.state_hovered), round(hover, r))
+        addState(intArrayOf(android.R.attr.state_focused), round(hover, r, dp(2), Ui.TEXT))
+        addState(intArrayOf(), round(normal, r))
+    }
+}
+
+fun Context.label(text: CharSequence = "", sp: Float = 16f, color: Int = Ui.TEXT, bold: Boolean = false,
+                  lines: Int = 1, gravity: Int = Gravity.START or Gravity.CENTER_VERTICAL): TextView =
+    TextView(this).apply {
+        this.text = text
+        textSize = sp
+        setTextColor(color)
+        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
+        this.gravity = gravity
+        includeFontPadding = true
+    }
+
+fun Context.glyphView(kind: Glyph.Kind, sizeDp: Int, color: Int = Ui.TEXT): ImageView =
+    ImageView(this).apply {
+        setImageDrawable(Glyph(kind, color))
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+
+/** Round icon button (window bars, toolbars). */
+@SuppressLint("ClickableViewAccessibility")
+fun Context.iconButton(kind: Glyph.Kind, desc: String, sizeDp: Int = 44, iconDp: Int = 24, onClick: () -> Unit): FrameLayout =
+    FrameLayout(this).apply {
+        background = pressable(sizeDp / 2f, normal = Color.TRANSPARENT)
+        isClickable = true; isFocusable = true
+        contentDescription = desc
+        val iv = ImageView(context).apply { setImageDrawable(Glyph(kind)) }
+        addView(iv, FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        setOnClickListener { onClick() }
+    }
+
+/** Pill button with text and an optional icon. */
+fun Context.pill(text: String, kind: Glyph.Kind? = null, primary: Boolean = false, onClick: () -> Unit): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding(dp(18), 0, dp(18), 0)
+        background = if (primary) pressable(24f, normal = Ui.TEXT, hover = 0xFFFFFFFF.toInt(), pressed = 0xFFD5DCE3.toInt())
+            else pressable(24f)
+        isClickable = true; isFocusable = true
+        val fg = if (primary) 0xFF0C0F14.toInt() else Ui.TEXT
+        if (kind != null) addView(ImageView(context).apply { setImageDrawable(Glyph(kind, fg)) },
+            LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+        addView(label(text, 16f, fg, bold = primary))
+        layoutParams = LinearLayout.LayoutParams(Ui.WRAP, dp(48))
+        setOnClickListener { onClick() }
+    }
+
+fun Context.vbox(spacingDp: Int = 0, block: LinearLayout.() -> Unit = {}): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        if (spacingDp > 0) { dividerDrawable = spacer(spacingDp); showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE }
+        block()
+    }
+
+fun Context.hbox(spacingDp: Int = 0, block: LinearLayout.() -> Unit = {}): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        if (spacingDp > 0) { dividerDrawable = spacer(spacingDp); showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE }
+        block()
+    }
+
+fun Context.spacer(sizeDp: Int): Drawable = GradientDrawable().apply { setSize(dp(sizeDp), dp(sizeDp)); setColor(Color.TRANSPARENT) }
+
+fun Context.scroll(child: View): ScrollView = ScrollView(this).apply {
+    isVerticalScrollBarEnabled = true
+    isScrollbarFadingEnabled = true
+    overScrollMode = View.OVER_SCROLL_NEVER
+    addView(child, ViewGroup.LayoutParams(Ui.MATCH, Ui.WRAP))
+}
+
+fun lp(w: Int, h: Int, weight: Float = 0f, block: LinearLayout.LayoutParams.() -> Unit = {}) =
+    LinearLayout.LayoutParams(w, h, weight).apply(block)
+
+fun Context.slider(max: Int, value: Int, onChange: (Int) -> Unit): SeekBar = SeekBar(this).apply {
+    this.max = max
+    progress = value
+    progressTintList = ColorStateList.valueOf(Ui.ACCENT)
+    progressBackgroundTintList = ColorStateList.valueOf(0x40FFFFFF)
+    thumbTintList = ColorStateList.valueOf(Ui.TEXT)
+    setPadding(dp(16), dp(10), dp(16), dp(10))
+    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) onChange(p) }
+        override fun onStartTrackingTouch(s: SeekBar?) {}
+        override fun onStopTrackingTouch(s: SeekBar?) {}
+    })
+}
+
+/** On/off switch drawn as a pill (no Material dependency). */
+class Toggle(context: Context, on: Boolean, private val onChange: (Boolean) -> Unit) : FrameLayout(context) {
+    var on = on
+        private set
+    private val knob = View(context)
+
+    init {
+        isClickable = true; isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(dp(58), dp(34))
+        addView(knob, LayoutParams(dp(26), dp(26), Gravity.CENTER_VERTICAL))
+        knob.background = round(Ui.TEXT, dp(13).toFloat())
+        render(false)
+        setOnClickListener { set(!this.on, true) }
+    }
+
+    fun set(v: Boolean, notify: Boolean) {
+        on = v; render(true); if (notify) onChange(v)
+    }
+
+    private fun render(animate: Boolean) {
+        background = round(if (on) Ui.ACCENT else 0x40FFFFFF, dp(17).toFloat())
+        // RTL aware: "on" sits at the end side.
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        val end = (dp(58) - dp(26) - dp(4)).toFloat()
+        val x = if (on != rtl) end else dp(4).toFloat()
+        if (animate) knob.animate().translationX(x).setDuration(140).start() else knob.translationX = x
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed) render(false)
+    }
+}
+
+/** A row of choices where one is selected (used instead of dropdowns, which cannot show in VR). */
+class Choices(context: Context, private val labels: List<String>, selected: Int, private val onPick: (Int) -> Unit) : LinearLayout(context) {
+    private val items = ArrayList<TextView>()
+    var selected = selected
+        private set
+
+    init {
+        orientation = HORIZONTAL
+        background = round(0x14FFFFFF, dp(22).toFloat())
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        labels.forEachIndexed { i, s ->
+            val t = context.label(s, 15f, gravity = Gravity.CENTER).apply {
+                setPadding(dp(14), 0, dp(14), 0)
+                background = context.pressable(18f, normal = Color.TRANSPARENT, selected = Ui.TEXT)
+                isClickable = true; isFocusable = true
+                setOnClickListener { pick(i, true) }
+            }
+            items.add(t)
+            addView(t, LayoutParams(Ui.WRAP, dp(38)))
+        }
+        pick(selected, false)
+    }
+
+    fun pick(i: Int, notify: Boolean) {
+        selected = i
+        items.forEachIndexed { k, t ->
+            t.isSelected = k == i
+            t.setTextColor(if (k == i) 0xFF0C0F14.toInt() else Ui.TEXT)
+        }
+        if (notify) onPick(i)
+    }
+}

@@ -1,0 +1,304 @@
+package com.staros.vr.vr
+
+import android.content.Context
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.util.Log
+import com.staros.vr.env.Ambience
+import com.staros.vr.env.EnvDef
+import com.staros.vr.env.EnvKind
+import com.staros.vr.env.EnvironmentRenderer
+import com.staros.vr.gl.Fbo
+import com.staros.vr.gl.Mesh
+import com.staros.vr.gl.Program
+import com.staros.vr.gl.ShaderLib
+import com.staros.vr.input.InputRouter
+import com.staros.vr.input.Pointer
+import com.staros.vr.panel.Desktop
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.atan
+import kotlin.math.max
+import kotlin.math.min
+
+/** Comfort and quality values the GL thread reads every frame (written from the UI thread). */
+class RenderSettings {
+    @Volatile var profile: ViewerProfile = ViewerProfile.VR_BOX
+    @Volatile var ipdMm = 63f
+    @Volatile var renderScale = 1f
+    @Volatile var msaa = 2
+    @Volatile var brightness = 1f
+    @Volatile var nightShift = 0f
+    @Volatile var vignette = 0.25f
+    @Volatile var sharpness = 2
+    @Volatile var throttle = 1f
+}
+
+/** A simple shaded box in the scene (tutorial cube, buttons). */
+class SolidObject(var position: Vec3, var size: Float, var color: FloatArray) {
+    var rotation = Quat()
+    var visible = true
+    var glow = 0f
+}
+
+/**
+ * Draws the VR view: the place, the windows and the pointer, once per eye, then bends each eye's
+ * image for the headset lenses. Runs on the GL thread.
+ */
+class VrRenderer(
+    private val context: Context,
+    val tracker: HeadTracker,
+    val settings: RenderSettings,
+    private val post: (Runnable) -> Unit,
+) : GLSurfaceView.Renderer {
+    lateinit var lib: ShaderLib; private set
+    lateinit var env: EnvironmentRenderer; private set
+    lateinit var desktop: Desktop; private set
+    lateinit var input: InputRouter; private set
+    val ambience = Ambience()
+
+    /** Runs on the GL thread once everything exists (the app then opens its windows). */
+    var onReady: (() -> Unit)? = null
+    /** Runs every frame on the GL thread with dt in seconds. */
+    var onFrame: ((Float) -> Unit)? = null
+    val solids = ArrayList<SolidObject>()
+
+    var screen = ScreenGeometry(2400, 1080, 150f, 68f)
+    @Volatile var fps = 0f
+    @Volatile var frameMs = 0f
+    @Volatile var headPose = Quat()
+        private set
+    val headPosition = Vec3()
+    /** 0..1 dim of the whole view (fades). */
+    var fade = 1f
+    /** 0..1 dim of the place only (cinema mode darkens the room, not the screen). */
+    var envDim = 1f
+    private var envDimNow = 1f
+    /** Floor height under the person in metres (3DoF: standing eye height 1.6 m). */
+    var floorY = -1.6f
+    /** Shows the camera instead of a place ("بيتي"); filled in by the passthrough phase. */
+    var passthrough: ((FloatArray, FloatArray, Int) -> Unit)? = null
+    @Volatile var dwellProgress = 0f
+    /** True once something (ARCore) tracks walking; otherwise the head only turns. */
+    @Volatile var positionTracked = false
+    /** The GPU's name, for choosing a quality preset. */
+    @Volatile var gpuName = ""
+    @Volatile var reticleActive = false
+
+    private lateinit var reticle: Program
+    private lateinit var distortion: Program
+    private lateinit var solid: Program
+    private lateinit var quad: Mesh
+    private lateinit var box: Mesh
+    private val meshes = arrayOfNulls<Mesh>(2)
+    private val eyes = arrayOfNulls<Fbo>(2)
+    private val fovs = arrayOfNulls<EyeFov>(2)
+    private var builtFor = ""
+    private var surfaceW = 0
+    private var surfaceH = 0
+    private var lastNs = 0L
+    private var fpsFrames = 0
+    private var fpsStart = 0L
+    private var time = 0f
+    private val view = FloatArray(16)
+    private val viewRot = FloatArray(16)
+    private val proj = FloatArray(16)
+    private val viewProj = FloatArray(16)
+    private val model = FloatArray(16)
+    private val mvp = FloatArray(16)
+    private var ready = false
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        lib = ShaderLib(context)
+        reticle = lib.program("reticle", listOf("reticle.vert"), listOf("reticle.frag"))
+        distortion = lib.program("distortion", listOf("distortion.vert"), listOf("distortion.frag"))
+        solid = lib.program("solid", listOf("solid.vert"), listOf("solid.frag"))
+        quad = Mesh.quad()
+        box = Mesh.towerBox()
+        env = EnvironmentRenderer(context, lib)
+        desktop = Desktop(lib, post)
+        input = InputRouter(desktop, post)
+        builtFor = ""
+        lastNs = System.nanoTime()
+        fpsStart = lastNs
+        ready = true
+        gpuName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
+        Log.i(TAG, "GL $gpuName ${GLES30.glGetString(GLES30.GL_VERSION)}")
+        onReady?.invoke()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        surfaceW = width; surfaceH = height
+        builtFor = ""
+    }
+
+    /** Distortion meshes and eye buffers follow the viewer, screen and render scale. */
+    private fun rebuildIfNeeded() {
+        val s = settings
+        val scale = s.renderScale * s.throttle
+        val key = "${s.profile}|$surfaceW|$surfaceH|$scale|${s.msaa}|$screen"
+        if (key == builtFor) return
+        builtFor = key
+        val geo = ScreenGeometry(surfaceW, surfaceH,
+            screen.widthMm * surfaceW / max(1, screen.widthPx), screen.heightMm * surfaceH / max(1, screen.heightPx))
+        val maxSamples = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_SAMPLES, maxSamples, 0)
+        val samples = min(s.msaa, maxSamples[0]).let { if (it < 2) 0 else it }
+        val (w, h) = Optics.eyeTextureSize(geo, scale)
+        for (e in 0..1) {
+            meshes[e]?.release(); eyes[e]?.release()
+            val fov = Optics.eyeFov(s.profile, geo, e)
+            fovs[e] = fov
+            meshes[e] = Mesh(Optics.mesh(s.profile, geo, e, fov), 4, listOf(0 to 2, 1 to 2), Optics.meshIndices())
+            eyes[e] = try { Fbo(w, h, samples) } catch (t: Throwable) { Fbo(w, h, 0) }
+        }
+        val f = fovs[0]!!
+        desktop.eyePxPerRad = w / (atan(f.left) + atan(f.right))
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (!ready) return
+        val now = System.nanoTime()
+        val dt = ((now - lastNs) / 1e9f).coerceIn(0f, 0.1f)
+        lastNs = now
+        time += dt
+        fpsFrames++
+        if (now - fpsStart > 1_000_000_000L) {
+            fps = fpsFrames * 1e9f / (now - fpsStart); fpsFrames = 0; fpsStart = now
+        }
+        rebuildIfNeeded()
+        envDimNow += (envDim - envDimNow) * (1f - kotlin.math.exp(-dt * 4f))
+        desktop.sharpness = settings.sharpness
+
+        val q = tracker.orientation()
+        headPose = q
+        // Small neck model: turning the head moves the eyes a little, which feels more natural.
+        val neck = Vec3(0f, 0.075f, -0.08f)
+        headPosition.set(q.rotate(neck) - neck)
+
+        input.gaze.origin.set(headPosition)
+        input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
+        onFrame?.invoke(dt)
+        env.update(dt)
+        desktop.update(dt)
+        input.update()
+
+        val flash = ambience.flash
+        for (e in 0..1) drawEye(e, q, flash)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, surfaceW, surfaceH)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        distortion.use()
+        distortion.i1("uEye", 0)
+        distortion.f1("uBright", settings.brightness)
+        distortion.f1("uWarm", settings.nightShift)
+        distortion.f1("uVignette", settings.vignette)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        for (e in 0..1) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, eyes[e]!!.texture)
+            meshes[e]!!.draw()
+        }
+        frameMs = (System.nanoTime() - now) / 1e6f
+    }
+
+    private fun drawEye(e: Int, q: Quat, flash: Float) {
+        val fbo = eyes[e]!!
+        val fov = fovs[e]!!
+        fbo.bind()
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val half = settings.ipdMm / 2000f
+        val eye = headPosition + q.rotate(Vec3(if (e == 0) -half else half, 0f, 0f))
+        Mat4.view(view, eye, q)
+        System.arraycopy(view, 0, viewRot, 0, 16)
+        viewRot[12] = 0f; viewRot[13] = 0f; viewRot[14] = 0f
+        Mat4.frustumTan(proj, fov.left, fov.right, fov.down, fov.up, 0.05f, 2000f)
+        Mat4.mul(viewProj, proj, view)
+        val dim = fade
+        val def: EnvDef = env.current
+        if (def.kind == EnvKind.CAMERA) passthrough?.invoke(viewProj, viewRot, e)
+        else env.draw(viewProj, viewRot, proj, eye, time, dim * envDimNow, floorY, flash)
+        drawSolids(eye, dim)
+        desktop.draw(viewProj, eye, dim)
+        drawPointers(eye)
+        fbo.finish()
+    }
+
+    private fun drawSolids(eye: Vec3, dim: Float) {
+        if (solids.isEmpty()) return
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        solid.use()
+        solid.f3("uEye", eye.x, eye.y, eye.z)
+        for (o in solids) {
+            if (!o.visible) continue
+            val s = o.size
+            Mat4.trs(model, o.position + o.rotation.rotate(Vec3(0f, -s / 2f, 0f)), o.rotation, s, s, s)
+            Mat4.mul(mvp, viewProj, model)
+            solid.mat4("uMvp", mvp)
+            solid.mat4("uModel", model)
+            val c = o.color
+            solid.f4("uColor", c[0] * dim, c[1] * dim, c[2] * dim, c[3])
+            solid.f1("uRim", 0.35f + o.glow)
+            box.draw()
+        }
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    private fun drawPointers(eye: Vec3) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        reticle.use()
+        for (p in input.pointers) {
+            if (!p.active) continue
+            if (p.kind == Pointer.Kind.GAZE && input.handsActive) continue
+            val t = if (p.hoverPanel != null) p.hitT else 2.5f
+            val at = p.origin + p.dir * (t - 0.01f)
+            val size = 0.022f * t
+            Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
+            Mat4.mul(mvp, viewProj, model)
+            reticle.mat4("uMvp", mvp)
+            val gaze = p.kind == Pointer.Kind.GAZE
+            reticle.f1("uProgress", if (gaze) dwellProgress else 0f)
+            reticle.f1("uActive", if (p.hoverPanel != null && (reticleActive || !gaze)) 1f else 0f)
+            reticle.f1("uPressed", if (p.pressed) 1f else 0f)
+            reticle.f3("uColor", 1f, 1f, 1f)
+            quad.draw()
+        }
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    fun changeEnvironment(def: EnvDef) {
+        env.request(def)
+    }
+
+    /** Reads back one eye's image (for screenshots). GL thread. */
+    /** Reads one eye's image (before the lens bend) as RGBA rows, bottom row first. GL thread. */
+    fun readEye(e: Int): Triple<java.nio.ByteBuffer, Int, Int>? {
+        val f = eyes[e] ?: return null
+        val buf = java.nio.ByteBuffer.allocateDirect(f.width * f.height * 4).order(java.nio.ByteOrder.nativeOrder())
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f.resolvedId())
+        GLES30.glReadPixels(0, 0, f.width, f.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        buf.rewind()
+        return Triple(buf, f.width, f.height)
+    }
+
+    fun release() {
+        if (!ready) return
+        ready = false
+        ambience.stop()
+        desktop.releaseAll(); env.release()
+        for (e in 0..1) { meshes[e]?.release(); eyes[e]?.release() }
+        reticle.release(); distortion.release(); solid.release(); quad.release(); box.release()
+    }
+
+    companion object { const val TAG = "StarVR" }
+}

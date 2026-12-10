@@ -1,0 +1,34 @@
+in vec3 vWorld;
+uniform vec3 uEye;
+uniform samplerCube uSky;
+uniform vec3 uBase;
+uniform float uReflect;
+uniform vec3 uFog;
+uniform float uFogDensity;
+uniform float uGrid;
+uniform vec3 uGridColor;
+uniform float uRadius;
+uniform float uRing;
+uniform float uOpacity;
+uniform float uDim;
+uniform float uFloorY;
+out vec4 fragColor;
+void main() {
+    vec3 v = vWorld - uEye;
+    float dist = length(v);
+    vec3 vd = v / max(dist, 1e-4);
+    vec3 r = reflect(vd, vec3(0.0, 1.0, 0.0));
+    float fres = 0.04 + 0.96 * pow(1.0 - abs(vd.y), 5.0);
+    vec3 col = uBase + texture(uSky, r).rgb * uReflect * fres;
+    vec2 g = vWorld.xz / 2.0;
+    vec2 gw = max(fwidth(g), vec2(1e-4));
+    vec2 gl = abs(fract(g - 0.5) - 0.5) / gw;
+    float line = 1.0 - min(min(gl.x, gl.y), 1.0);
+    col += uGridColor * line * uGrid * exp(-dist * 0.07) * (1.0 - smoothstep(0.15, 0.5, max(gw.x, gw.y)));
+    float rad = length(vWorld.xz);
+    col += uGridColor * exp(-abs(rad - uRadius * 0.9) * 10.0) * uRing;
+    col = mix(col, uFog, 1.0 - exp(-dist * uFogDensity));
+    float alpha = 1.0 - smoothstep(uRadius * 0.82, uRadius, rad);
+    float a = alpha * uOpacity;
+    fragColor = vec4(col * uDim * a, a);
+}

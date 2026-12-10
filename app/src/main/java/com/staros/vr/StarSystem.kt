@@ -1,0 +1,554 @@
+package com.staros.vr
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.ContextThemeWrapper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import com.staros.vr.data.Settings
+import com.staros.vr.env.Environments
+import com.staros.vr.env.EnvKind
+import com.staros.vr.input.Injector
+import com.staros.vr.panel.Panel
+import com.staros.vr.panel.PanelGeometry
+import com.staros.vr.panel.PanelHost
+import com.staros.vr.ui.BootWindow
+import com.staros.vr.ui.Dock
+import com.staros.vr.ui.HomeWindow
+import com.staros.vr.ui.KeyboardWindow
+import com.staros.vr.ui.TextTarget
+import com.staros.vr.ui.Toasts
+import com.staros.vr.ui.Tutorial
+import com.staros.vr.ui.WindowActions
+import com.staros.vr.ui.WindowFrame
+import com.staros.vr.vr.HeadTracker
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.RenderSettings
+import com.staros.vr.vr.Vec3
+import com.staros.vr.vr.ViewerProfile
+import com.staros.vr.vr.VrRenderer
+import com.staros.vr.web.WebApp
+import com.staros.vr.web.WebWindow
+import com.staros.vr.apps.AppRepository
+import com.staros.vr.apps.IconCache
+import java.util.Locale
+import kotlin.math.abs
+
+/** A window as the UI thread sees it. */
+class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
+    var onClosed: (() -> Unit)? = null
+    var frame: WindowFrame? = null
+    val isOpen get() = !panel.closing
+
+    fun gl(block: (Panel) -> Unit) = system.gl { block(panel) }
+
+    fun close() {
+        system.windows.remove(this)
+        system.gl { system.renderer.input.forget(panel); system.renderer.desktop.close(panel) }
+        onClosed?.invoke()
+    }
+
+    fun setVisible(v: Boolean) = gl { it.visible = v }
+
+    /** Standard bar buttons for this window. */
+    fun actions(onClose: () -> Unit = { close() }) = object : WindowActions {
+        override fun smaller() = system.gl { system.renderer.input.adjust(panel, 1f / 1.15f, 0f) }
+        override fun bigger() = system.gl { system.renderer.input.adjust(panel, 1.15f, 0f) }
+        override fun closer() = system.gl { system.renderer.input.adjust(panel, 1f, -0.25f) }
+        override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, 0.25f) }
+        override fun toggleCurve() {
+            val f = frame
+            val next = !(f?.curved ?: false)
+            f?.curved = next
+            system.gl {
+                panel.target.curved = next
+                panel.target.curvature = system.settings.curvature
+                panel.geometry.curvature = if (next) 0.02f else panel.geometry.curvature
+            }
+        }
+        override fun close() = onClose()
+    }
+}
+
+/**
+ * Star OS itself while in VR: owns the renderer, every window, the keyboard, the place and all
+ * input from the phone screen and gamepad. Lives on the UI thread.
+ */
+class StarSystem(val activity: Activity, val settings: Settings, val glView: GLSurfaceView, val container: FrameLayout) {
+    val main = Handler(Looper.getMainLooper())
+    val tracker = HeadTracker(activity)
+    val renderSettings = RenderSettings()
+    val renderer = VrRenderer(activity, tracker, renderSettings) { r -> main.post(r) }
+    val windows = ArrayList<VrWindow>()
+    private var nextId = 1
+
+    /** Context for Star OS's own screens: fixed 2x density so windows look the same on every phone. */
+    val ui: Context = makeUiContext(activity, settings.language)
+    val deviceDensity: Float = activity.resources.displayMetrics.density
+
+    lateinit var home: HomeWindow; private set
+    lateinit var dock: Dock; private set
+    lateinit var keyboard: KeyboardWindow; private set
+    val toasts = Toasts(this)
+    val webWindows = ArrayList<WebWindow>()
+    val apps = AppRepository(activity)
+    val icons = IconCache(activity)
+    var tutorial: Tutorial? = null
+    private var boot: BootWindow? = null
+    var onPassthroughChanged: ((Boolean) -> Unit)? = null
+    val perf = PerfMonitor(this)
+
+    // Gamepad state (read on the GL thread).
+    @Volatile private var stickX = 0f
+    @Volatile private var stickY = 0f
+    @Volatile private var turnX = 0f
+    private var turnArmed = true
+    private var scrollAcc = 0f
+
+    init {
+        applySettingsToRenderer()
+        applyRefreshRate()
+        renderer.ambience.volume = settings.ambienceVolume
+        renderer.onReady = { main.post { onGlReady() } }
+        renderer.input.onMoved = { p -> onPanelMoved(p) }
+        renderer.input.onFocus = { p -> onPanelFocused(p) }
+        renderer.input.onGaze = { p, x, y -> dwell(p, x, y) }
+        renderer.onFrame = { dt -> glFrame(dt) }
+        glView.setEGLContextClientVersion(3)
+        glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        glView.preserveEGLContextOnPause = true
+        glView.setRenderer(renderer)
+        glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.getRealMetrics(m)
+        renderer.screen = screenGeometry(m)
+    }
+
+    fun gl(block: () -> Unit) = glView.queueEvent(block)
+
+    /** 120 Hz (or 90) when the phone has it and the setting is on; otherwise 60. */
+    fun applyRefreshRate() {
+        val win = activity.window ?: return
+        @Suppress("DEPRECATION") val display = activity.windowManager.defaultDisplay ?: return
+        val cur = display.mode
+        val want = if (settings.refresh120) 120f else 60f
+        val best = display.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight && it.refreshRate <= want + 1f }
+            .maxByOrNull { it.refreshRate } ?: return
+        val lp = win.attributes
+        if (lp.preferredDisplayModeId != best.modeId) { lp.preferredDisplayModeId = best.modeId; win.attributes = lp }
+    }
+
+    /** Hand tracking on/off from settings (the camera hands phase plugs in here). */
+    var onHandsSetting: ((Boolean) -> Unit)? = null
+    fun applyHands() { onHandsSetting?.invoke(settings.hands) }
+    fun ui(block: () -> Unit) { main.post(block) }
+
+    fun applySettingsToRenderer() {
+        val s = settings
+        val base = ViewerProfile.preset(s.viewer) ?: ViewerProfile.VR_BOX
+        renderSettings.profile = base.copy(
+            k1 = s.k1.takeUnless { it.isNaN() } ?: base.k1,
+            k2 = s.k2.takeUnless { it.isNaN() } ?: base.k2,
+            screenToLensMm = s.screenToLens.takeUnless { it.isNaN() } ?: base.screenToLensMm,
+            verticalOffsetMm = s.verticalOffset.takeUnless { it.isNaN() } ?: base.verticalOffsetMm,
+            lensSeparationMm = s.ipd.coerceIn(52f, 75f),
+        )
+        renderSettings.ipdMm = s.ipd
+        renderSettings.renderScale = s.renderScale
+        renderSettings.msaa = s.msaa
+        renderSettings.brightness = s.brightness
+        renderSettings.nightShift = s.nightShift
+        renderSettings.vignette = s.vignette
+        renderSettings.sharpness = s.textSharpness
+    }
+
+    private fun onGlReady() {
+        // "Auto" quality follows the phone; the GPU name is known only now.
+        if (settings.perfPreset == "auto") {
+            com.staros.vr.ui.PerfPresets.applyTo(settings, "auto", activity, renderer.gpuName)
+            applySettingsToRenderer(); applyRefreshRate()
+        }
+        // Everything GL now exists; build the windows.
+        home = HomeWindow(this)
+        dock = Dock(this)
+        keyboard = KeyboardWindow(this)
+        val bootFirst = settings.tutorialDone
+        if (bootFirst) {
+            boot = BootWindow(this) { finishBoot() }
+            gl { renderer.changeEnvironment(Environments.VOID) }
+        } else {
+            startTutorial()
+        }
+        renderer.ambience.start()
+    }
+
+    private fun finishBoot() {
+        boot = null
+        showDesktop()
+        setEnvironment(settings.environment)
+    }
+
+    fun showDesktop() {
+        home.window.setVisible(true)
+        dock.window.setVisible(true)
+    }
+
+    fun startTutorial() {
+        home.window.setVisible(false)
+        dock.window.setVisible(false)
+        setEnvironment(Environments.FUTURE_CITY.id, save = false)
+        tutorial = Tutorial(this) {
+            tutorial = null
+            settings.tutorialDone = true
+            showDesktop()
+            setEnvironment(settings.environment)
+        }
+    }
+
+    /** The place shown now (may differ from the saved one, e.g. "بيتي" from the dock). */
+    @Volatile var currentEnvironment = settings.environment
+        private set
+
+    fun setEnvironment(id: String, save: Boolean = true) {
+        val def = Environments.byId(id)
+        if (save) settings.environment = def.id
+        currentEnvironment = def.id
+        if (::dock.isInitialized) dock.refresh()
+        renderer.ambience.kind = def.ambience
+        gl { renderer.changeEnvironment(def) }
+        onPassthroughChanged?.invoke(def.kind == EnvKind.CAMERA)
+    }
+
+    /** Opens a window. Sizes are in dp of the 2x UI context (1 dp = 2 logical px). */
+    fun open(kind: Panel.Kind, content: View, widthDp: Int, heightDp: Int, geometry: PanelGeometry, visible: Boolean = true): VrWindow {
+        val w = widthDp * 2; val h = heightDp * 2
+        val host = PanelHost(ui, w, h)
+        host.addView(content, FrameLayout.LayoutParams(w, h))
+        container.addView(host, FrameLayout.LayoutParams(w, h))
+        val panel = Panel(nextId++, kind, host, geometry)
+        panel.visible = visible
+        val win = VrWindow(this, panel, host)
+        windows.add(win)
+        gl { renderer.desktop.add(panel) }
+        return win
+    }
+
+    /** Places a new window where the person looks, at a comfortable distance. */
+    fun inFront(width: Float, aspect: Float, distance: Float = 2f, pitchOffset: Float = 0f): PanelGeometry {
+        val q = renderer.headPose
+        val f = q.rotate(Vec3(0f, 0f, -1f))
+        val (yaw, pitch) = PanelGeometry.yawPitchOf(f)
+        return PanelGeometry(yaw = yaw, pitch = (pitch + pitchOffset).coerceIn(-0.6f, 0.6f) * 0.6f, distance = distance,
+            width = width, aspect = aspect, curved = settings.curvedByDefault, curvature = settings.curvature)
+    }
+
+    private fun onPanelMoved(p: Panel) {
+        if (p.kind == Panel.Kind.KEYBOARD) keyboard.rememberPose()
+    }
+
+    private fun onPanelFocused(p: Panel) {
+        if (keyboard.isShowing && p.kind != Panel.Kind.KEYBOARD) {
+            val web = webWindows.firstOrNull { it.window.panel === p }
+            if (web == null || !web.hasEditableFocus) keyboard.hide()
+        }
+        windows.firstOrNull { it.panel === p }?.host?.requestFocus()
+    }
+
+    fun showKeyboard(target: TextTarget, near: Panel?) = keyboard.show(target, near)
+
+    // ---------------------------------------------------------------- look to click (dwell)
+    private var dwellView: View? = null
+    private var dwellStart = 0L
+    private var dwellCooldown = 0L
+
+    private fun dwell(panel: Panel?, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        if (!settings.dwell || panel == null || now < dwellCooldown) {
+            if (dwellView != null) { dwellView = null; renderer.dwellProgress = 0f }
+            renderer.reticleActive = panel != null && panel.host.clickableAt(x, y) != null
+            return
+        }
+        val v = panel.host.clickableAt(x, y)
+        renderer.reticleActive = v != null
+        if (v == null) { dwellView = null; renderer.dwellProgress = 0f; return }
+        if (v !== dwellView) { dwellView = v; dwellStart = now }
+        val p = (now - dwellStart) / (settings.dwellSeconds * 1000f)
+        renderer.dwellProgress = p.coerceIn(0f, 1f)
+        if (p >= 1f) {
+            Injector.click(panel.host, x, y)
+            dwellView = null; renderer.dwellProgress = 0f
+            dwellCooldown = now + 900
+        }
+    }
+
+    // ---------------------------------------------------------------- per-frame (GL thread)
+    private fun glFrame(dt: Float) {
+        // Head-locked boot logo.
+        boot?.follow(renderer.headPose)
+        tutorial?.glFrame(dt)
+        // Gamepad: left stick scrolls whatever you look at.
+        val sy = stickY; val sx = stickX
+        if (abs(sy) > 0.22f || abs(sx) > 0.22f) {
+            scrollAcc += dt
+            if (scrollAcc > 0.045f) {
+                scrollAcc = 0f
+                renderer.input.scroll(-sx * 1.2f, -sy * 1.6f)
+            }
+        }
+        // Right stick: snap turn.
+        val tx = turnX
+        if (turnArmed && abs(tx) > 0.7f && settings.snapTurn > 0) {
+            turnArmed = false
+            tracker.turnYaw += (if (tx > 0) -1f else 1f) * Math.toRadians(settings.snapTurn.toDouble()).toFloat()
+        } else if (abs(tx) < 0.3f) turnArmed = true
+        perf.glFrame(dt)
+    }
+
+    // ---------------------------------------------------------------- phone screen + gamepad
+    fun onScreenTouch(e: MotionEvent) {
+        val playing = webWindows.firstOrNull { it.gameMode }
+        if (playing != null) { if (e.actionMasked == MotionEvent.ACTION_DOWN) playing.pauseGame(); return }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> gl { renderer.input.gaze.pressed = true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> gl { renderer.input.gaze.pressed = false }
+        }
+    }
+
+    private fun isGamepad(e: KeyEvent) = (e.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+        (e.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+
+    /** Returns true when Star OS used the key. */
+    fun onKey(e: KeyEvent): Boolean {
+        // A web game in play mode gets the whole gamepad (Xbox cloud gaming etc.).
+        webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameKey(e)) return true }
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val first = down && e.repeatCount == 0
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (e.keyCode != KeyEvent.KEYCODE_BUTTON_A && !isGamepad(e) && keyboard.isShowing) {
+                    if (first) keyboard.target?.enter(); return true
+                }
+                if (e.repeatCount == 0) gl { renderer.input.gaze.pressed = down }
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (first) back(); return true }
+            KeyEvent.KEYCODE_BUTTON_X -> { if (first) toggleKeyboard(); return true }
+            KeyEvent.KEYCODE_BUTTON_Y -> { if (first) recenter(); return true }
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> { if (first) bringHome(); return true }
+            KeyEvent.KEYCODE_BUTTON_SELECT -> { if (first) screenshot(); return true }
+            KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) gl { renderer.input.adjust(null, 1f / 1.1f, 0f) }; return true }
+            KeyEvent.KEYCODE_BUTTON_R1 -> { if (down) gl { renderer.input.adjust(null, 1.1f, 0f) }; return true }
+            KeyEvent.KEYCODE_BUTTON_L2 -> { if (down) gl { renderer.input.adjust(null, 1f, -0.15f) }; return true }
+            KeyEvent.KEYCODE_BUTTON_R2 -> { if (down) gl { renderer.input.adjust(null, 1f, 0.15f) }; return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                focusedHost()?.dispatchKeyEvent(e); return true
+            }
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return false
+        }
+        // A real keyboard (Bluetooth) types into the current text target.
+        if (down && keyboard.isShowing) {
+            val t = keyboard.target
+            when (e.keyCode) {
+                KeyEvent.KEYCODE_DEL -> { t?.backspace(); return true }
+                KeyEvent.KEYCODE_SPACE -> { t?.insert(" "); return true }
+            }
+            val ch = e.unicodeChar
+            if (ch != 0) { t?.insert(String(Character.toChars(ch))); return true }
+        }
+        return false
+    }
+
+    fun onGenericMotion(e: MotionEvent): Boolean {
+        webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameMotion(e)) return true }
+        if ((e.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.action == MotionEvent.ACTION_MOVE) {
+            stickX = dead(e.getAxisValue(MotionEvent.AXIS_X))
+            stickY = dead(e.getAxisValue(MotionEvent.AXIS_Y))
+            turnX = e.getAxisValue(MotionEvent.AXIS_Z)
+            val hatX = e.getAxisValue(MotionEvent.AXIS_HAT_X); val hatY = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            if (hatX != 0f || hatY != 0f) {
+                val code = when {
+                    hatX < -0.5f -> KeyEvent.KEYCODE_DPAD_LEFT; hatX > 0.5f -> KeyEvent.KEYCODE_DPAD_RIGHT
+                    hatY < -0.5f -> KeyEvent.KEYCODE_DPAD_UP; else -> KeyEvent.KEYCODE_DPAD_DOWN
+                }
+                if (lastHat != code) {
+                    lastHat = code
+                    focusedHost()?.let { h ->
+                        h.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); h.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                    }
+                }
+            } else lastHat = 0
+            val lt = e.getAxisValue(MotionEvent.AXIS_LTRIGGER); val rt = e.getAxisValue(MotionEvent.AXIS_RTRIGGER)
+            if (lt > 0.6f && !ltDown) { ltDown = true; gl { renderer.input.adjust(null, 1f, -0.15f) } } else if (lt < 0.3f) ltDown = false
+            if (rt > 0.6f && !rtDown) { rtDown = true; gl { renderer.input.adjust(null, 1f, 0.15f) } } else if (rt < 0.3f) rtDown = false
+            return true
+        }
+        return false
+    }
+    private var lastHat = 0
+    private var ltDown = false
+    private var rtDown = false
+
+    private fun dead(v: Float) = if (abs(v) < 0.15f) 0f else v
+
+    private fun focusedHost(): PanelHost? {
+        val p = renderer.input.focused ?: home.window.panel
+        return p.host
+    }
+
+    fun back() {
+        if (keyboard.isShowing) { keyboard.hide(); return }
+        tutorial?.let { return }
+        val p = renderer.input.focused
+        val web = webWindows.firstOrNull { it.window.panel === p }
+        if (web != null) { web.back(); return }
+        home.back()
+    }
+
+    fun toggleKeyboard() {
+        if (keyboard.isShowing) { keyboard.hide(); return }
+        val p = renderer.input.focused
+        val web = webWindows.firstOrNull { it.window.panel === p }
+        if (web != null) web.focusTextAndType() else home.focusSearch()
+    }
+
+    fun recenter() {
+        tracker.recenter()
+        toasts.show(ui.getString(R.string.toast_recentered))
+    }
+
+    /** Brings the home window (and dock) back in front of you. */
+    fun bringHome() {
+        if (tutorial != null) return
+        home.window.setVisible(true)
+        dock.window.setVisible(true)
+        val q = renderer.headPose
+        val (yaw, _) = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
+        gl {
+            home.window.panel.target.yaw = yaw
+            dock.window.panel.target.yaw = yaw
+            renderer.input.setFocused(home.window.panel)
+        }
+    }
+
+    fun screenshot() = Screenshots.take(this)
+
+    fun openWebApp(app: WebApp): WebWindow {
+        val w = WebWindow(this, app.url, app.name(settings.language), app.desktop, app.game, app = app)
+        webWindows.add(w)
+        return w
+    }
+
+    fun openBrowser(url: String = ""): WebWindow {
+        val w = WebWindow(this, url, ui.getString(R.string.web_browser), desktop = false, game = false, browser = true)
+        webWindows.add(w)
+        return w
+    }
+
+    fun onWebClosed(w: WebWindow) { webWindows.remove(w) }
+
+    fun changeLanguage(lang: String) {
+        settings.language = lang
+        activity.recreate()
+    }
+
+    fun onResume() {
+        tracker.start()
+        glView.onResume()
+        renderer.ambience.start()
+        webWindows.forEach { it.onResume() }
+        perf.start()
+        apps.start()
+    }
+
+    fun onPause() {
+        tracker.stop()
+        renderer.ambience.stop()
+        webWindows.forEach { it.onPause() }
+        glView.onPause()
+        perf.stop()
+        apps.stop()
+    }
+
+    fun onDestroy() {
+        webWindows.toList().forEach { it.destroy() }
+        gl { renderer.release() }
+    }
+
+    companion object {
+        /** The phone's own density, with the chosen language and direction (2D screens). */
+        fun localeContext(base: Context, lang: String): Context {
+            val loc = Locale(lang)
+            Locale.setDefault(loc)
+            val conf = Configuration(base.resources.configuration)
+            conf.setLocale(loc)
+            conf.setLayoutDirection(loc)
+            return base.createConfigurationContext(conf)
+        }
+
+        fun makeUiContext(base: Context, lang: String): Context {
+            val loc = Locale(lang)
+            val conf = Configuration(base.resources.configuration)
+            conf.densityDpi = 320
+            conf.setLocale(loc)
+            conf.setLayoutDirection(loc)
+            conf.fontScale = 1f
+            return ContextThemeWrapper(base.createConfigurationContext(conf), R.style.StarTheme)
+        }
+
+        fun screenGeometry(m: android.util.DisplayMetrics): com.staros.vr.vr.ScreenGeometry {
+            val w = maxOf(m.widthPixels, m.heightPixels); val h = minOf(m.widthPixels, m.heightPixels)
+            var dpi = (m.xdpi + m.ydpi) / 2f
+            val diag = Math.hypot(w / dpi.toDouble(), h / dpi.toDouble())
+            if (diag < 4.0 || diag > 8.5) dpi = m.densityDpi.toFloat() // some phones report odd values
+            return com.staros.vr.vr.ScreenGeometry(w, h, w / dpi * 25.4f, h / dpi * 25.4f)
+        }
+    }
+}
+
+/** Live FPS and phone temperature; lowers quality a step when the phone gets hot. */
+class PerfMonitor(private val sys: StarSystem) {
+    @Volatile var temperatureC = 0f
+    @Volatile var hot = false
+    private var running = false
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            read()
+            sys.main.postDelayed(this, 4000)
+        }
+    }
+
+    fun start() { if (!running) { running = true; sys.main.post(tick) } }
+    fun stop() { running = false }
+
+    private fun read() {
+        val i = sys.activity.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        temperatureC = (i?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+        var thermal = 0
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val pm = sys.activity.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            thermal = pm.currentThermalStatus
+        }
+        val nowHot = thermal >= 3 /* SEVERE */ || temperatureC >= 43f
+        val cool = thermal <= 1 && temperatureC < 40f
+        if (sys.settings.autoThrottle && nowHot && !hot) {
+            hot = true
+            sys.renderSettings.throttle = 0.8f
+            sys.toasts.show(sys.ui.getString(R.string.toast_hot))
+        } else if (hot && (cool || !sys.settings.autoThrottle)) {
+            hot = false
+            sys.renderSettings.throttle = 1f
+        }
+    }
+
+    fun glFrame(dt: Float) {}
+}

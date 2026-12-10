@@ -1,0 +1,446 @@
+package com.staros.vr.web
+
+import android.content.Intent
+import android.net.Uri
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import com.staros.vr.R
+import com.staros.vr.StarSystem
+import com.staros.vr.VrWindow
+import com.staros.vr.panel.Panel
+import com.staros.vr.ui.Glyph
+import com.staros.vr.ui.InputField
+import com.staros.vr.ui.TextTarget
+import com.staros.vr.ui.Ui
+import com.staros.vr.ui.WindowFrame
+import com.staros.vr.ui.dp
+import com.staros.vr.ui.hbox
+import com.staros.vr.ui.iconButton
+import com.staros.vr.ui.label
+import com.staros.vr.ui.lp
+import com.staros.vr.ui.pill
+import com.staros.vr.ui.pressable
+import com.staros.vr.ui.round
+import com.staros.vr.ui.toggleIcon
+import com.staros.vr.ui.vbox
+import java.net.URLEncoder
+
+/**
+ * A website in its own VR window. Web apps (WhatsApp, YouTube...) show just the site; the browser
+ * adds back/forward, an address box, bookmarks and tabs. Pages are laid out at a desktop-like
+ * width (in CSS pixels) whatever the phone's density, then scaled into the window.
+ */
+class WebWindow(
+    private val sys: StarSystem,
+    startUrl: String,
+    title: String,
+    desktop: Boolean,
+    private val game: Boolean,
+    private val browser: Boolean = false,
+    private val app: WebApp? = null,
+) : TabEvents, TextTarget {
+    private val ctx = sys.ui
+    private val act = sys.activity
+    val window: VrWindow
+    private val frame: WindowFrame
+    private val stage = FrameLayout(ctx)
+    private val scaled = FrameLayout(act)
+    private val noticeBox = FrameLayout(ctx)
+    private val toolbar: LinearLayout?
+    private val address: InputField?
+    private val tabs = ArrayList<WebTab>()
+    private var current: WebTab? = null
+    private var fullscreenView: View? = null
+    private var fullscreenDone: (() -> Unit)? = null
+    var gameMode = false
+        private set
+    private var cinema = false
+    private var desktopMode = desktop
+    private val desktopBtn: FrameLayout
+    private val cinemaBtn: FrameLayout
+
+    val hasEditableFocus get() = current?.hasEditableFocus == true
+    override val hint: String get() = current?.title ?: ""
+
+    init {
+        desktopBtn = ctx.toggleIcon(Glyph.Kind.DESKTOP, ctx.getString(R.string.web_desktop)) { v -> setDesktop(v.isSelected) }
+        desktopBtn.isSelected = desktop
+        cinemaBtn = ctx.toggleIcon(Glyph.Kind.CINEMA, ctx.getString(R.string.web_cinema)) { v -> setCinema(v.isSelected) }
+        val extras = ArrayList<View>()
+        if (!browser) {
+            extras.add(ctx.iconButton(Glyph.Kind.BACK, ctx.getString(R.string.web_back)) { back() })
+            extras.add(ctx.iconButton(Glyph.Kind.RELOAD, ctx.getString(R.string.web_reload)) { current?.web?.reload() })
+        }
+        if (game) extras.add(ctx.iconButton(Glyph.Kind.PLAY, ctx.getString(R.string.web_play)) { setGameMode(true) })
+        extras.add(desktopBtn); extras.add(cinemaBtn)
+        frame = WindowFrame(ctx, title, extra = extras)
+        if (browser) {
+            address = InputField(ctx, sys, ctx.getString(R.string.web_address_hint), onSubmit = { go(it) })
+            toolbar = ctx.hbox(4) {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                addView(ctx.iconButton(Glyph.Kind.BACK, ctx.getString(R.string.web_back)) { back() })
+                addView(ctx.iconButton(Glyph.Kind.FORWARD, ctx.getString(R.string.web_forward)) { current?.web?.let { if (it.canGoForward()) it.goForward() } })
+                addView(ctx.iconButton(Glyph.Kind.RELOAD, ctx.getString(R.string.web_reload)) { current?.web?.reload() })
+                addView(address, lp(0, dp(46), 1f))
+                addView(ctx.iconButton(Glyph.Kind.BOOKMARK, ctx.getString(R.string.web_bookmark)) { toggleBookmark() })
+                addView(ctx.iconButton(Glyph.Kind.TABS, ctx.getString(R.string.web_tabs)) { showTabs() })
+            }
+        } else { address = null; toolbar = null }
+        val body = ctx.vbox {
+            if (toolbar != null) addView(toolbar, lp(Ui.MATCH, ctx.dp(58)))
+            addView(stage, lp(Ui.MATCH, 0, 1f))
+        }
+        frame.content.addView(body)
+        stage.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        stage.addView(scaled, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.LEFT))
+        stage.addView(noticeBox, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP))
+        stage.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob -> if (r - l != or_ - ol || b - t != ob - ot) fit() }
+        val geo = sys.inFront(1.75f, 620f / 960f, 2.1f)
+        window = sys.open(Panel.Kind.WINDOW, frame, 960, 620, geo)
+        window.frame = frame
+        frame.curved = geo.curved
+        frame.actions = window.actions { close() }
+        sys.gl { sys.renderer.input.setFocused(window.panel) }
+        frame.setIcon(null)
+        app?.let { a -> sys.icons.get(a.iconDomain) { b -> frame.setIcon(b) } }
+        if (browser && startUrl.isEmpty()) newTab(null) else newTab(startUrl)
+        if (game) setGameMode(true)
+        app?.note(sys.settings.language)?.let { showNotice(it, seconds = 14f) }
+    }
+
+    // ---------------------------------------------------------------- layout
+    /** Size of the page in CSS pixels: the width a desktop or tablet page expects. */
+    private fun cssWidth() = if (desktopMode || cinema) 1280f else 1024f
+
+    private fun fit() {
+        val w = stage.width; val h = stage.height
+        if (w <= 0 || h <= 0) return
+        val density = sys.deviceDensity
+        val webW = (cssWidth() * density).toInt()
+        val s = w.toFloat() / webW
+        val webH = (h / s).toInt()
+        scaled.layoutParams = FrameLayout.LayoutParams(webW, webH, Gravity.TOP or Gravity.LEFT)
+        scaled.pivotX = 0f; scaled.pivotY = 0f
+        scaled.scaleX = s; scaled.scaleY = s
+    }
+
+    // ---------------------------------------------------------------- tabs
+    private fun newTab(url: String?) {
+        val t = WebTab(act, this, desktopMode)
+        tabs.add(t)
+        select(t)
+        if (url != null) t.load(url) else showStartPage()
+    }
+
+    private var startPage: View? = null
+
+    private fun showStartPage() {
+        val page = ctx.vbox(14) {
+            setPadding(dp(60), dp(40), dp(60), dp(20))
+            background = round(Ui.BG, 0f)
+            addView(ctx.label(ctx.getString(R.string.web_start_title), 26f, bold = true))
+            val bm = sys.settings.bookmarks.lines().filter { it.contains('\t') }
+            if (bm.isNotEmpty()) {
+                addView(ctx.label(ctx.getString(R.string.web_bookmarks), 16f, Ui.TEXT2))
+                addView(ctx.hbox(10) { bm.take(8).forEach { line -> val (n, u) = line.split('\t', limit = 2); addView(ctx.pill(n.take(18)) { go(u) }) } })
+            }
+            val hist = sys.settings.history.lines().filter { it.contains('\t') }.take(8)
+            if (hist.isNotEmpty()) {
+                addView(ctx.label(ctx.getString(R.string.web_history), 16f, Ui.TEXT2))
+                hist.forEach { line -> val (n, u) = line.split('\t', limit = 2)
+                    addView(ctx.label(n.ifBlank { u }, 17f).apply { isClickable = true; background = ctx.pressableRow(); setPadding(dp(12), dp(8), dp(12), dp(8)); setOnClickListener { go(u) } }) }
+            }
+        }
+        startPage?.let { stage.removeView(it) }
+        startPage = page
+        stage.addView(page, 1, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        address?.activate()
+    }
+
+    private fun hideStartPage() { startPage?.let { stage.removeView(it) }; startPage = null }
+
+    private fun select(t: WebTab) {
+        current = t
+        scaled.removeAllViews()
+        scaled.addView(t.web, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        fullscreenView?.let { scaled.addView(it, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) }
+        frame.setTitle(t.title.ifBlank { frameTitle() })
+        address?.set(t.url)
+    }
+
+    private fun frameTitle() = app?.name(sys.settings.language) ?: ctx.getString(R.string.web_browser)
+
+    private fun showTabs() {
+        val list = ctx.vbox(8) {
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = round(0xF2161A22.toInt(), dp(18).toFloat())
+            tabs.forEach { t ->
+                addView(ctx.hbox(6) {
+                    addView(ctx.label(t.title.ifBlank { t.url.ifBlank { ctx.getString(R.string.web_new_tab) } }, 17f).apply {
+                        isClickable = true; background = ctx.pressableRow(); setPadding(dp(12), dp(10), dp(12), dp(10))
+                        setOnClickListener { hideNotice(); hideStartPage(); select(t) }
+                    }, lp(0, Ui.WRAP, 1f))
+                    addView(ctx.iconButton(Glyph.Kind.CLOSE, ctx.getString(R.string.win_close)) { hideNotice(); closeTab(t) })
+                })
+            }
+            addView(ctx.pill(ctx.getString(R.string.web_new_tab), Glyph.Kind.PLUS) { hideNotice(); newTab(null) })
+        }
+        showOverlay(list)
+    }
+
+    private fun closeTab(t: WebTab) {
+        tabs.remove(t); t.destroy()
+        if (tabs.isEmpty()) { close(); return }
+        if (current === t) select(tabs.last())
+    }
+
+    // ---------------------------------------------------------------- browsing
+    fun go(input: String) {
+        val text = input.trim()
+        if (text.isEmpty()) return
+        val url = when {
+            text.startsWith("http://") || text.startsWith("https://") -> text
+            !text.contains(' ') && text.contains('.') -> "https://$text"
+            else -> "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
+        }
+        hideStartPage()
+        val t = current ?: return newTab(url)
+        t.load(url)
+    }
+
+    fun back() {
+        if (fullscreenView != null) { fullscreenDone?.invoke(); return }
+        if (cinema) { setCinema(false); return }
+        val w = current?.web ?: return
+        if (w.canGoBack()) w.goBack()
+    }
+
+    private fun toggleBookmark() {
+        val t = current ?: return
+        val lines = sys.settings.bookmarks.lines().filter { it.contains('\t') }.toMutableList()
+        val existing = lines.indexOfFirst { it.endsWith("\t" + t.url) }
+        if (existing >= 0) { lines.removeAt(existing); sys.toasts.show(ctx.getString(R.string.web_bookmark_removed)) }
+        else { lines.add(0, t.title.replace('\t', ' ').ifBlank { t.url } + "\t" + t.url); sys.toasts.show(ctx.getString(R.string.web_bookmark_added)) }
+        sys.settings.bookmarks = lines.take(50).joinToString("\n")
+    }
+
+    private fun setDesktop(on: Boolean) {
+        desktopMode = on
+        tabs.forEach { it.setDesktop(on) }
+        fit()
+    }
+
+    private fun setCinema(on: Boolean) {
+        if (cinema == on) return
+        cinema = on
+        cinemaBtn.isSelected = on
+        fit()
+        sys.gl {
+            val t = window.panel.target
+            if (on) { t.width *= 1.55f; t.distance += 0.5f; sys.renderer.envDim = 0.12f }
+            else { t.width /= 1.55f; t.distance = (t.distance - 0.5f).coerceAtLeast(0.6f); sys.renderer.envDim = 1f }
+        }
+    }
+
+    private fun setGameMode(on: Boolean) {
+        gameMode = on
+        if (on) {
+            if (!cinema) setCinema(true)
+            showNotice(ctx.getString(R.string.web_game_on), seconds = 5f)
+            current?.web?.requestFocus()
+        } else showNotice(ctx.getString(R.string.web_game_off), seconds = 4f)
+    }
+
+    /** Tap on the phone screen while playing: give the gamepad back to Star OS. */
+    fun pauseGame() { if (gameMode) setGameMode(false) }
+
+    // ---------------------------------------------------------------- gamepad for cloud games
+    private fun fromGamepad(source: Int) = (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+        (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK || (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+
+    fun forwardGameKey(e: KeyEvent): Boolean {
+        if (!gameMode || !fromGamepad(e.source)) return false
+        current?.web?.dispatchKeyEvent(e)
+        return true
+    }
+
+    fun forwardGameMotion(e: MotionEvent): Boolean {
+        if (!gameMode || !fromGamepad(e.source)) return false
+        current?.web?.dispatchGenericMotionEvent(e)
+        return true
+    }
+
+    // ---------------------------------------------------------------- keyboard
+    override fun insert(text: String) { current?.insertText(text) }
+    override fun backspace() { current?.key(KeyEvent.KEYCODE_DEL) }
+    override fun enter() { current?.key(KeyEvent.KEYCODE_ENTER) }
+
+    fun focusTextAndType() {
+        current?.focusFirstField()
+        sys.showKeyboard(this, window.panel)
+    }
+
+    // ---------------------------------------------------------------- tab events
+    override fun onTitle(tab: WebTab, title: String) {
+        if (tab === current) frame.setTitle(title.ifBlank { frameTitle() })
+        if (browser && sys.settings.keepHistory && title.isNotBlank()) remember(tab.url, title)
+    }
+
+    private fun remember(url: String, title: String) {
+        if (url.isBlank()) return
+        val lines = sys.settings.history.lines().filter { it.contains('\t') && !it.endsWith("\t$url") }
+        sys.settings.history = (listOf(title.replace('\t', ' ') + "\t" + url) + lines).take(60).joinToString("\n")
+    }
+
+    override fun onUrl(tab: WebTab, url: String) {
+        if (tab === current && sys.keyboard.target !== address) address?.set(url)
+    }
+
+    private val hideKb = Runnable { if (sys.keyboard.target === this) sys.keyboard.hide() }
+
+    override fun onEditableFocus(tab: WebTab, focused: Boolean, hint: String) {
+        if (tab !== current) return
+        sys.main.removeCallbacks(hideKb)
+        if (focused) sys.showKeyboard(this, window.panel)
+        else sys.main.postDelayed(hideKb, 350)
+    }
+
+    override fun onNotice(tab: WebTab, kind: Notice, detail: String) {
+        val msg = when (kind) {
+            Notice.PERMISSION -> ctx.getString(R.string.web_notice_permission)
+            Notice.DOWNLOAD -> ctx.getString(R.string.web_notice_download)
+            Notice.FILE -> ctx.getString(R.string.web_notice_file)
+            Notice.LOCATION -> ctx.getString(R.string.web_notice_location)
+            Notice.GOOGLE_SIGNIN -> ctx.getString(R.string.web_notice_google)
+            Notice.ERROR -> ctx.getString(R.string.web_notice_error)
+            Notice.POPUP -> ctx.getString(R.string.web_notice_popup)
+        }
+        val offerApp = kind == Notice.GOOGLE_SIGNIN || kind == Notice.ERROR
+        showNotice(msg, if (offerApp) officialAppAction() else null)
+    }
+
+    private fun officialAppAction(): Pair<String, () -> Unit>? {
+        val pkg = app?.appPackage ?: return null
+        if (!sys.apps.isInstalled(pkg)) return null
+        return ctx.getString(R.string.web_open_app) to { openOfficialApp(pkg) }
+    }
+
+    private fun openOfficialApp(pkg: String) {
+        val i = act.packageManager.getLaunchIntentForPackage(pkg) ?: return
+        act.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun onExternal(tab: WebTab, uri: Uri) {
+        val intent = try { if (uri.scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri) }
+            catch (_: Throwable) { null } ?: return
+        intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        intent.component = null; intent.selector = null
+        val fallback = intent.getStringExtra("browser_fallback_url")
+        val canOpen = intent.resolveActivity(act.packageManager) != null
+        if (canOpen) {
+            showNotice(ctx.getString(R.string.web_notice_external), ctx.getString(R.string.web_open_outside) to {
+                try { act.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
+            })
+        } else if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+            tab.load(fallback)
+        }
+    }
+
+    override fun onFullscreen(tab: WebTab, view: View?, done: (() -> Unit)?) {
+        fullscreenView?.let { scaled.removeView(it) }
+        fullscreenView = view; fullscreenDone = done
+        if (view != null) {
+            scaled.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            if (!cinema) setCinema(true)
+            frame.showBar(false)
+        } else {
+            frame.showBar(true)
+            if (cinema && !gameMode) setCinema(false)
+        }
+    }
+
+    override fun onJsDialog(tab: WebTab, kind: String, message: String, default: String?, answer: (Boolean, String?) -> Unit) {
+        var field: InputField? = null
+        val box = ctx.vbox(14) {
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+            background = round(0xF7161A22.toInt(), dp(18).toFloat())
+            addView(ctx.label(message.take(500), 18f, lines = 8))
+            if (kind == "prompt") {
+                field = InputField(ctx, sys, "", onSubmit = {}).also { f -> f.set(default ?: ""); addView(f, lp(Ui.MATCH, dp(50))) }
+            }
+            addView(ctx.hbox(10) {
+                gravity = Gravity.END
+                if (kind != "alert") addView(ctx.pill(ctx.getString(R.string.cancel)) { hideNotice(); answer(false, null) })
+                addView(ctx.pill(ctx.getString(R.string.ok), primary = true) { hideNotice(); answer(true, field?.value) })
+            })
+        }
+        showOverlay(box)
+        field?.activate()
+    }
+
+    override fun onCrashed(tab: WebTab) {
+        val url = tab.url
+        val i = tabs.indexOf(tab)
+        tab.destroy()
+        val fresh = WebTab(act, this, desktopMode)
+        if (i >= 0) tabs[i] = fresh else tabs.add(fresh)
+        select(fresh)
+        if (url.isNotBlank()) fresh.load(url)
+        showNotice(ctx.getString(R.string.web_notice_crash))
+    }
+
+    // ---------------------------------------------------------------- notices
+    private val autoHide = Runnable { hideNotice() }
+
+    fun showNotice(message: String, action: Pair<String, () -> Unit>? = null, seconds: Float = 7f) {
+        val box = ctx.hbox(12) {
+            setPadding(dp(18), dp(12), dp(12), dp(12))
+            background = round(0xF2202734.toInt(), dp(16).toFloat())
+            addView(ctx.glyphViewSmall(Glyph.Kind.INFO))
+            addView(ctx.label(message, 16f, lines = 4), lp(0, Ui.WRAP, 1f))
+            if (action != null) addView(ctx.pill(action.first, primary = true) { hideNotice(); action.second() })
+            addView(ctx.iconButton(Glyph.Kind.CLOSE, ctx.getString(R.string.win_close)) { hideNotice() })
+        }
+        showOverlay(box, top = true)
+        sys.main.removeCallbacks(autoHide)
+        sys.main.postDelayed(autoHide, (seconds * 1000).toLong())
+    }
+
+    private fun showOverlay(v: View, top: Boolean = false) {
+        noticeBox.removeAllViews()
+        val lpn = FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, if (top) Gravity.TOP else Gravity.CENTER)
+        lpn.setMargins(ctx.dp(24), ctx.dp(16), ctx.dp(24), ctx.dp(16))
+        noticeBox.addView(v, lpn)
+        noticeBox.layoutParams = FrameLayout.LayoutParams(Ui.MATCH, if (top) Ui.WRAP else Ui.MATCH)
+        noticeBox.visibility = View.VISIBLE
+    }
+
+    private fun hideNotice() { noticeBox.removeAllViews(); noticeBox.visibility = View.GONE }
+
+    // ---------------------------------------------------------------- lifecycle
+    fun onPause() { tabs.forEach { it.web.onPause() } }
+    fun onResume() { tabs.forEach { it.web.onResume() } }
+
+    fun close() {
+        if (sys.keyboard.target === this) sys.keyboard.hide()
+        if (cinema) sys.gl { sys.renderer.envDim = 1f }
+        destroy()
+        window.close()
+        sys.onWebClosed(this)
+    }
+
+    fun destroy() {
+        tabs.forEach { it.destroy() }
+        tabs.clear()
+    }
+}
+
+private fun android.content.Context.glyphViewSmall(k: Glyph.Kind) =
+    android.widget.ImageView(this).apply { setImageDrawable(Glyph(k, Ui.ACCENT)); layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)) }
+
+fun android.content.Context.pressableRow() = pressable(12f, normal = android.graphics.Color.TRANSPARENT)

@@ -1,0 +1,232 @@
+package com.staros.vr.panel
+
+import android.opengl.GLES30
+import com.staros.vr.gl.Mesh
+import com.staros.vr.gl.Program
+import com.staros.vr.gl.ShaderLib
+import com.staros.vr.vr.Mat4
+import com.staros.vr.vr.Vec3
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** One window in VR. Geometry and animation state belong to the GL thread. */
+class Panel(
+    val id: Int,
+    val kind: Kind,
+    val host: PanelHost,
+    initial: PanelGeometry,
+) {
+    enum class Kind { HOME, DOCK, WINDOW, KEYBOARD, DIALOG, TOAST, BOOT, TUTORIAL, CONTROLS }
+
+    /** What is drawn now. */
+    val geometry = PanelGeometry().also { it.copyFrom(initial); it.fixedPosition = initial.fixedPosition; it.fixedRotation = initial.fixedRotation }
+    /** Where buttons are taking it (eases there). Drags set both. */
+    val target = PanelGeometry().also { it.copyFrom(initial) }
+
+    var texture: PanelTexture? = null
+    internal var next: PanelTexture? = null
+    var visible = true
+    var opacity = 0f
+    var hover = 0f
+    var hoverTarget = 0f
+    var dim = 1f
+    var cornerRadius = 0.022f
+    var grabbable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
+    var resizable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
+    /** Drawn after everything else (keyboard, dialogs, toasts). */
+    var onTop = kind == Kind.KEYBOARD || kind == Kind.DIALOG || kind == Kind.TOAST || kind == Kind.CONTROLS
+    var closing = false
+    internal var scale = 0f
+    internal var pendingScale = 0f
+    internal var pendingSince = 0f
+    /** Set when someone is dragging it, so easing does not fight the hand. */
+    var held = false
+
+    val isShown get() = visible && opacity > 0.01f && texture?.hasContent == true
+}
+
+/**
+ * All the windows in VR and how they are drawn. Everything here runs on the GL thread; the
+ * [post] callback runs a task on the UI thread.
+ */
+class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
+    val panels = ArrayList<Panel>()
+    private val program = lib.program("panel", listOf("panel.vert"), listOf("panel.frag"))
+    private val copy = lib.oesProgram("oes_copy", "oes_copy.vert", "oes_copy.frag")
+    private val grid = Mesh.grid(64)
+    private val tri = Mesh.fullscreen()
+    private val model = FloatArray(16)
+    private val mvp = FloatArray(16)
+    private var aniso = 1f
+    var maxTextureSide = 2048
+    /** Eye pixels per radian at the lens centre; set by the renderer. */
+    var eyePxPerRad = 900f
+    /** 1..3 from the "text sharpness" setting. */
+    var sharpness = 2
+    private var clock = 0f
+
+    init {
+        val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+        if (ext.contains("GL_EXT_texture_filter_anisotropic")) {
+            val m = FloatArray(1)
+            GLES30.glGetFloatv(PanelTexture.GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, m, 0)
+            aniso = min(8f, m[0])
+        }
+        val mx = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mx, 0)
+        maxTextureSide = min(mx[0], 4096)
+    }
+
+    fun byId(id: Int) = panels.firstOrNull { it.id == id }
+
+    fun add(p: Panel) {
+        panels.add(p)
+        chooseScale(p, force = true)
+    }
+
+    /** Starts fading [p] out; it is released once invisible. */
+    fun close(p: Panel) {
+        p.closing = true
+        p.visible = false
+    }
+
+    private fun release(p: Panel) {
+        panels.remove(p)
+        val t = p.texture; val n = p.next
+        p.texture = null; p.next = null
+        post(Runnable {
+            p.host.surface = null
+            (p.host.parent as? android.view.ViewGroup)?.removeView(p.host)
+        })
+        // Released one frame later so the UI thread has stopped drawing into them.
+        deferred.add { t?.release(); n?.release() }
+    }
+
+    private val deferred = ArrayList<() -> Unit>()
+
+    private fun steps(): FloatArray = floatArrayOf(0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+
+    /** Picks a texture size that matches how big the window looks, so text is sharp but cheap. */
+    private fun chooseScale(p: Panel, force: Boolean) {
+        val factor = when (sharpness) { 1 -> 1.0f; 2 -> 1.4f; else -> 2.0f }
+        val need = p.target.angularWidth() * eyePxPerRad * factor
+        var s = need / p.host.logicalW
+        val maxS = min(maxTextureSide.toFloat() / p.host.logicalW, maxTextureSide.toFloat() / p.host.logicalH)
+        s = min(s, maxS)
+        val st = steps()
+        var pick = st[0]
+        for (x in st) if (x <= s * 1.08f) pick = x
+        if (pick > maxS) pick = maxS
+        if (force) { applyScale(p, pick); return }
+        if (abs(pick - p.scale) < 1e-3f) { p.pendingScale = 0f; return }
+        if (abs(pick - p.pendingScale) > 1e-3f) { p.pendingScale = pick; p.pendingSince = clock; return }
+        if (clock - p.pendingSince > 0.5f && !p.held) applyScale(p, pick)
+    }
+
+    private fun applyScale(p: Panel, s: Float) {
+        p.scale = s; p.pendingScale = 0f
+        val w = max(16, (p.host.logicalW * s).toInt())
+        val h = max(16, (p.host.logicalH * s).toInt())
+        val cur = p.next ?: p.texture
+        if (cur != null && cur.width == w && cur.height == h) return
+        val t = PanelTexture(w, h, copy, tri, aniso)
+        p.next?.let { old -> deferred.add { old.release() } }
+        p.next = t
+        post(Runnable { p.host.surface = t.surface })
+    }
+
+    /** Advances animations and pulls new window images. Call once per frame. */
+    fun update(dt: Float) {
+        clock += dt
+        if (deferred.isNotEmpty()) { val d = ArrayList(deferred); deferred.clear(); d.forEach { it() } }
+        val k = 1f - kotlin.math.exp(-dt * 12f)
+        for (p in ArrayList(panels)) {
+            val n = p.next
+            if (n != null) {
+                n.update()
+                if (n.hasContent) {
+                    val old = p.texture
+                    p.texture = n; p.next = null
+                    if (old != null) deferred.add { old.release() }
+                }
+            }
+            p.texture?.update()
+            val want = if (p.visible) 1f else 0f
+            p.opacity += (want - p.opacity) * (1f - kotlin.math.exp(-dt * 10f))
+            if (abs(want - p.opacity) < 0.003f) p.opacity = want
+            p.hover += (p.hoverTarget - p.hover) * (1f - kotlin.math.exp(-dt * 14f))
+            if (p.closing && p.opacity <= 0.01f) { release(p); continue }
+            val paused = !p.visible && p.opacity <= 0.01f
+            if (p.host.paused != paused) {
+                p.host.paused = paused
+                if (!paused) post(Runnable { p.host.invalidate() })
+            }
+            if (!p.held) ease(p.geometry, p.target, k)
+            if (((clock * 2f).toInt() + p.id) % 2 == 0 || p.scale == 0f) chooseScale(p, force = p.scale == 0f)
+        }
+    }
+
+    private fun ease(g: PanelGeometry, t: PanelGeometry, k: Float) {
+        g.yaw += com.staros.vr.vr.VrMath.angleDiff(t.yaw, g.yaw) * k
+        g.pitch += (t.pitch - g.pitch) * k
+        g.distance += (t.distance - g.distance) * k
+        g.width += (t.width - g.width) * k
+        g.aspect = t.aspect
+        g.curved = t.curved
+        g.curvature += (t.curvature - g.curvature) * k
+    }
+
+    /** Nearest window hit by a ray (ignores fading windows). */
+    fun hit(origin: Vec3, dir: Vec3, skip: Panel? = null): Pair<Panel, PanelHit>? {
+        var best: Pair<Panel, PanelHit>? = null
+        // Windows drawn on top win even if slightly behind.
+        for (onTop in listOf(true, false)) {
+            for (p in panels) {
+                if (p === skip || p.onTop != onTop || !p.visible || p.closing || p.texture == null) continue
+                val h = p.geometry.hit(origin, dir) ?: continue
+                if (best == null || h.t < best.second.t) best = p to h
+            }
+            if (best != null) return best
+        }
+        return null
+    }
+
+    /** Draws every window for one eye. Depth is tested against the place but not written. */
+    fun draw(viewProj: FloatArray, eye: Vec3, dim: Float) {
+        val list = panels.filter { it.isShown }
+        if (list.isEmpty()) return
+        val sorted = list.sortedWith(compareBy<Panel> { it.onTop }.thenByDescending { (it.geometry.position - eye).length() })
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        program.use()
+        program.i1("uTex", 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        for (p in sorted) {
+            if (p.onTop) GLES30.glDisable(GLES30.GL_DEPTH_TEST) else GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            val g = p.geometry
+            Mat4.trs(model, g.position, g.rotation)
+            Mat4.mul(mvp, viewProj, model)
+            program.mat4("uMvp", mvp)
+            program.f2("uSize", g.width, g.height)
+            program.f1("uArc", g.arc)
+            program.f1("uRadius", min(p.cornerRadius, min(g.width, g.height) * 0.25f))
+            program.f1("uOpacity", p.opacity)
+            program.f1("uHover", p.hover)
+            program.f1("uDim", dim * p.dim)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, p.texture!!.texture)
+            grid.draw()
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    fun releaseAll() {
+        for (p in panels) { p.texture?.release(); p.next?.release() }
+        deferred.forEach { it() }; deferred.clear()
+        panels.clear()
+        program.release(); copy.release(); grid.release(); tri.release()
+    }
+}

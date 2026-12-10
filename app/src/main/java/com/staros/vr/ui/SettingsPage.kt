@@ -1,0 +1,288 @@
+package com.staros.vr.ui
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.staros.vr.R
+import com.staros.vr.StarSystem
+import com.staros.vr.env.Environments
+import com.staros.vr.vr.ViewerProfile
+import kotlin.math.roundToInt
+
+/** Quality presets for the "performance" section. */
+object PerfPresets {
+    data class Values(val renderScale: Float, val refresh120: Boolean, val sharpness: Int, val msaa: Int, val handRate: Int)
+
+    val BATTERY = Values(0.75f, false, 1, 0, 15)
+    val BALANCED = Values(1.0f, true, 2, 2, 30)
+    val QUALITY = Values(1.25f, true, 3, 4, 30)
+
+    fun of(id: String) = when (id) { "battery" -> BATTERY; "quality" -> QUALITY; else -> BALANCED }
+
+    /** Writes a preset into the settings; returns the preset actually used ("auto" resolves to one). */
+    fun applyTo(s: com.staros.vr.data.Settings, id: String, context: Context, gpu: String): String {
+        val chosen = if (id == "auto") auto(context, gpu) else id
+        val v = of(chosen)
+        s.perfPreset = id
+        s.renderScale = v.renderScale; s.refresh120 = v.refresh120; s.textSharpness = v.sharpness; s.msaa = v.msaa; s.handRate = v.handRate
+        return chosen
+    }
+
+    /** Picks a preset from how strong the phone is (memory and GPU name). */
+    fun auto(context: Context, gpu: String): String {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val gb = mi.totalMem / (1024f * 1024f * 1024f)
+        return autoFor(gb, gpu)
+    }
+
+    fun autoFor(ramGb: Float, gpu: String): String {
+        val g = gpu.lowercase()
+        val adreno = Regex("adreno[^0-9]*([0-9]{3})").find(g)?.groupValues?.get(1)?.toIntOrNull()
+        val mali = Regex("mali-g([0-9]{2,3})").find(g)?.groupValues?.get(1)?.toIntOrNull()
+        val strongGpu = (adreno != null && adreno >= 640) || (mali != null && mali >= 77) || g.contains("xclipse") || g.contains("immortalis")
+        val weakGpu = (adreno != null && adreno < 610) || (mali != null && mali < 57) || g.contains("powervr")
+        return when {
+            ramGb >= 7.5f && strongGpu -> "quality"
+            ramGb < 3.5f || weakGpu -> "battery"
+            else -> "balanced"
+        }
+    }
+}
+
+/** Everything the person can change, grouped in cards. Changes apply at once. */
+class SettingsPage(private val sys: StarSystem) {
+    private val ctx = sys.ui
+    private val s = sys.settings
+    private val col = ctx.vbox(14)
+    val view: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
+    private val live = ctx.label("", 15f, Ui.TEXT2)
+    private var presetChoices: Choices? = null
+    private val manual = ArrayList<() -> Unit>()
+
+    init {
+        col.addView(ctx.label(ctx.getString(R.string.set_title), 24f, bold = true))
+        perfSection()
+        viewerSection()
+        windowsSection()
+        comfortSection()
+        inputSection()
+        generalSection()
+    }
+
+    fun onShown() {}
+
+    init {
+        live.every(1000, sys) {
+            val t = sys.perf.temperatureC
+            text = ctx.getString(R.string.set_live, sys.renderer.fps.roundToInt(), if (t > 0) "${t.roundToInt()}°" else "—")
+            setTextColor(if (sys.perf.hot) Ui.DANGER else Ui.TEXT2)
+        }
+    }
+
+    // ------------------------------------------------------------------ building blocks
+    private fun card(title: Int, block: LinearLayout.() -> Unit) {
+        col.addView(ctx.sectionTitle(ctx.getString(title)))
+        col.addView(ctx.vbox(6) {
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            background = round(Ui.CARD, dp(20).toFloat())
+            block()
+        }, lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    private fun LinearLayout.row(title: Int, sub: Int? = null, control: View) {
+        addView(ctx.hbox(16) {
+            minimumHeight = dp(60)
+            addView(ctx.vbox {
+                addView(ctx.label(ctx.getString(title), 17f))
+                if (sub != null) addView(ctx.label(ctx.getString(sub), 13f, Ui.TEXT2, lines = 2))
+            }, lp(0, Ui.WRAP, 1f))
+            addView(control)
+        }, lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    /** A slider with its value written next to it. */
+    private fun LinearLayout.sliderRow(title: Int, sub: Int?, min: Float, max: Float, step: Float, value: Float,
+                                       fmt: (Float) -> String, onChange: (Float) -> Unit): (Float) -> Unit {
+        val steps = ((max - min) / step).roundToInt()
+        val text = ctx.label(fmt(value), 16f, Ui.ACCENT, gravity = Gravity.CENTER)
+        val bar = ctx.slider(steps, ((value - min) / step).roundToInt().coerceIn(0, steps)) {
+            val v = min + it * step
+            text.text = fmt(v)
+            onChange(v)
+        }
+        addView(ctx.vbox {
+            addView(ctx.hbox(12) {
+                addView(ctx.vbox {
+                    addView(ctx.label(ctx.getString(title), 17f))
+                    if (sub != null) addView(ctx.label(ctx.getString(sub), 13f, Ui.TEXT2, lines = 2))
+                }, lp(0, Ui.WRAP, 1f))
+                addView(text, lp(dp(84), Ui.WRAP))
+            }, lp(Ui.MATCH, Ui.WRAP))
+            addView(bar, lp(Ui.MATCH, Ui.WRAP))
+        }, lp(Ui.MATCH, Ui.WRAP))
+        return { v -> bar.progress = ((v - min) / step).roundToInt().coerceIn(0, steps); text.text = fmt(v) }
+    }
+
+    private fun toggle(on: Boolean, onChange: (Boolean) -> Unit) = Toggle(ctx, on, onChange)
+
+    private fun choices(labels: List<Int>, selected: Int, onPick: (Int) -> Unit) =
+        Choices(ctx, labels.map { ctx.getString(it) }, selected, onPick)
+
+    private fun apply() = sys.applySettingsToRenderer()
+
+    // ------------------------------------------------------------------ performance
+    private fun perfSection() = card(R.string.set_perf) {
+        addView(live, lp(Ui.MATCH, Ui.WRAP))
+        addView(ctx.hbox(12) {
+            addView(ctx.pill(ctx.getString(R.string.set_perf_auto_now), Glyph.Kind.STAR, primary = true) { applyPreset("auto") })
+            addView(ctx.label(ctx.getString(R.string.set_perf_auto_note), 13f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
+        }, lp(Ui.MATCH, ctx.dp(64)))
+        val ids = listOf("auto", "battery", "balanced", "quality", "custom")
+        presetChoices = choices(listOf(R.string.set_perf_p_auto, R.string.set_perf_p_battery, R.string.set_perf_p_balanced,
+            R.string.set_perf_p_quality, R.string.set_perf_p_custom), ids.indexOf(s.perfPreset).coerceAtLeast(0)) {
+            if (ids[it] != "custom") applyPreset(ids[it]) else s.perfPreset = "custom"
+        }
+        row(R.string.set_perf_preset, null, presetChoices!!)
+
+        val scaleSet = sliderRow(R.string.set_render_scale, R.string.set_render_scale_sub, 0.5f, 1.5f, 0.05f, s.renderScale,
+            { "${(it * 100).roundToInt()}%" }) { s.renderScale = it; custom(); apply() }
+        manual.add { scaleSet(s.renderScale) }
+
+        val hz = toggle(s.refresh120) { s.refresh120 = it; custom(); sys.applyRefreshRate() }
+        row(R.string.set_refresh, R.string.set_refresh_sub, hz)
+        manual.add { hz.set(s.refresh120, false) }
+
+        val sharp = choices(listOf(R.string.set_sharp_1, R.string.set_sharp_2, R.string.set_sharp_3), s.textSharpness - 1) {
+            s.textSharpness = it + 1; custom(); apply()
+        }
+        row(R.string.set_sharpness, R.string.set_sharpness_sub, sharp)
+        manual.add { sharp.pick(s.textSharpness - 1, false) }
+
+        val msaaIds = listOf(0, 2, 4)
+        val msaa = choices(listOf(R.string.set_off, R.string.set_msaa_2, R.string.set_msaa_4), msaaIds.indexOf(s.msaa).coerceAtLeast(0)) {
+            s.msaa = msaaIds[it]; custom(); apply()
+        }
+        row(R.string.set_msaa, R.string.set_msaa_sub, msaa)
+        manual.add { msaa.pick(msaaIds.indexOf(s.msaa).coerceAtLeast(0), false) }
+
+        val rates = listOf(15, 30)
+        val hand = choices(listOf(R.string.set_hand_15, R.string.set_hand_30), rates.indexOf(s.handRate).coerceAtLeast(1)) {
+            s.handRate = rates[it]; custom()
+        }
+        row(R.string.set_hand_rate, R.string.set_hand_rate_sub, hand)
+        manual.add { hand.pick(rates.indexOf(s.handRate).coerceAtLeast(1), false) }
+
+        row(R.string.set_throttle, R.string.set_throttle_sub, toggle(s.autoThrottle) { s.autoThrottle = it })
+        row(R.string.set_show_fps, null, toggle(s.showFps) { s.showFps = it; sys.dock.refresh() })
+    }
+
+    private fun custom() {
+        if (s.perfPreset != "custom") { s.perfPreset = "custom"; presetChoices?.pick(4, false) }
+    }
+
+    fun applyPreset(id: String) {
+        val chosen = PerfPresets.applyTo(s, id, sys.activity, sys.renderer.gpuName)
+        apply(); sys.applyRefreshRate()
+        presetChoices?.pick(listOf("auto", "battery", "balanced", "quality", "custom").indexOf(id), false)
+        manual.forEach { it() }
+        if (id == "auto") sys.toasts.show(ctx.getString(R.string.set_perf_auto_done, ctx.getString(when (chosen) {
+            "battery" -> R.string.set_perf_p_battery; "quality" -> R.string.set_perf_p_quality; else -> R.string.set_perf_p_balanced
+        })))
+    }
+
+    // ------------------------------------------------------------------ viewer
+    private fun viewerSection() = card(R.string.set_viewer) {
+        val presets = ViewerProfile.PRESETS
+        val names = listOf(R.string.set_viewer_vrbox, R.string.set_viewer_cardboard)
+        var k1Set: (Float) -> Unit = {}
+        var lensSet: (Float) -> Unit = {}
+        row(R.string.set_viewer_type, null, choices(names, presets.indexOfFirst { it.id == s.viewer }.coerceAtLeast(0)) {
+            s.viewer = presets[it].id; s.resetViewerCalibration(); apply()
+            k1Set(sys.renderSettings.profile.k1); lensSet(sys.renderSettings.profile.screenToLensMm)
+        })
+        sliderRow(R.string.set_ipd, R.string.set_ipd_sub, 52f, 75f, 0.5f, s.ipd, { "%.1f mm".format(java.util.Locale.US, it) }) {
+            s.ipd = it; apply()
+        }
+        val p = sys.renderSettings.profile
+        k1Set = sliderRow(R.string.set_k1, R.string.set_k1_sub, 0f, 0.6f, 0.01f, p.k1, { "%.2f".format(java.util.Locale.US, it) }) {
+            s.k1 = it; apply()
+        }
+        lensSet = sliderRow(R.string.set_lens, R.string.set_lens_sub, 30f, 50f, 0.5f, p.screenToLensMm,
+            { "%.1f mm".format(java.util.Locale.US, it) }) { s.screenToLens = it; apply() }
+        addView(ctx.pill(ctx.getString(R.string.set_viewer_reset), Glyph.Kind.RELOAD) {
+            s.resetViewerCalibration(); apply()
+            k1Set(sys.renderSettings.profile.k1); lensSet(sys.renderSettings.profile.screenToLensMm)
+        })
+    }
+
+    // ------------------------------------------------------------------ windows
+    private fun windowsSection() = card(R.string.set_windows) {
+        row(R.string.set_curved_default, R.string.set_curved_default_sub, toggle(s.curvedByDefault) { s.curvedByDefault = it })
+        sliderRow(R.string.set_curvature, R.string.set_curvature_sub, 0.2f, 1f, 0.05f, s.curvature, { "${(it * 100).roundToInt()}%" }) { c ->
+            s.curvature = c
+            sys.gl { sys.renderer.desktop.panels.filter { it.target.curved }.forEach { it.target.curvature = c } }
+        }
+        addView(ctx.label(ctx.getString(R.string.set_windows_note), 13f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    // ------------------------------------------------------------------ comfort
+    private fun comfortSection() = card(R.string.set_comfort) {
+        val turns = listOf(0, 15, 30, 45)
+        row(R.string.set_snap, R.string.set_snap_sub, choices(listOf(R.string.set_off, R.string.set_snap_15, R.string.set_snap_30, R.string.set_snap_45),
+            turns.indexOf(s.snapTurn).coerceAtLeast(0)) { s.snapTurn = turns[it] })
+        sliderRow(R.string.set_vignette, R.string.set_vignette_sub, 0f, 0.6f, 0.05f, s.vignette, { "${(it * 100).roundToInt()}%" }) { s.vignette = it; apply() }
+        sliderRow(R.string.set_brightness, null, 0.5f, 1.3f, 0.05f, s.brightness, { "${(it * 100).roundToInt()}%" }) { s.brightness = it; apply() }
+        sliderRow(R.string.set_night, R.string.set_night_sub, 0f, 1f, 0.05f, s.nightShift, { "${(it * 100).roundToInt()}%" }) { s.nightShift = it; apply() }
+    }
+
+    // ------------------------------------------------------------------ input
+    private fun inputSection() = card(R.string.set_input) {
+        row(R.string.set_hands, R.string.set_hands_sub, toggle(s.hands) { s.hands = it; sys.applyHands() })
+        row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })
+        val times = listOf(0.8f, 1.3f, 2.0f)
+        row(R.string.set_dwell_time, null, choices(listOf(R.string.set_dwell_fast, R.string.set_dwell_normal, R.string.set_dwell_slow),
+            times.indexOfFirst { kotlin.math.abs(it - s.dwellSeconds) < 0.05f }.let { if (it < 0) 1 else it }) { s.dwellSeconds = times[it] })
+    }
+
+    // ------------------------------------------------------------------ general
+    private fun generalSection() = card(R.string.set_general) {
+        row(R.string.set_language, null, Choices(ctx, listOf("العربية", "English"), if (s.language == "ar") 0 else 1) {
+            val lang = if (it == 0) "ar" else "en"
+            if (lang != s.language) sys.changeLanguage(lang)
+        })
+        row(R.string.set_passthrough, R.string.set_passthrough_sub,
+            ctx.pill(ctx.getString(R.string.env_home), Glyph.Kind.ROOM) { sys.setEnvironment(Environments.HOME.id) })
+        row(R.string.set_keep_history, null, toggle(s.keepHistory) { s.keepHistory = it; if (!it) s.history = "" })
+        row(R.string.set_clear_history, null, ctx.pill(ctx.getString(R.string.set_clear)) {
+            s.history = ""
+            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.WebStorage.getInstance().deleteAllData()
+            sys.toasts.show(ctx.getString(R.string.set_cleared))
+        })
+        row(R.string.set_launcher, R.string.set_launcher_sub, ctx.pill(ctx.getString(R.string.set_open)) {
+            try { sys.activity.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (_: Throwable) { sys.toasts.show(ctx.getString(R.string.set_launcher_missing)) }
+        })
+        row(R.string.set_tutorial, null, ctx.pill(ctx.getString(R.string.set_tutorial_play), Glyph.Kind.PLAY) { sys.startTutorial() })
+    }
+}
+
+/** Live text that keeps itself up to date while visible. */
+internal fun TextView.every(ms: Long, sys: StarSystem, update: TextView.() -> Unit) {
+    val r = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            update(); sys.main.postDelayed(this, ms)
+        }
+    }
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) { sys.main.removeCallbacks(r); sys.main.post(r) }
+        override fun onViewDetachedFromWindow(v: View) { sys.main.removeCallbacks(r) }
+    })
+}

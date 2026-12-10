@@ -11,8 +11,18 @@ android {
         applicationId = "com.staros.vr"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI run number becomes the version so every build installs over the last one.
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = run
+        versionName = "1.0.$run"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     signingConfigs {
@@ -43,8 +53,16 @@ android {
         jvmTarget = "17"
     }
 
+    androidResources {
+        noCompress += listOf("task", "tflite")
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

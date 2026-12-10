@@ -1,0 +1,98 @@
+package com.staros.vr.vr
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+
+/**
+ * 3DoF head orientation from the phone's rotation sensors.
+ * Uses GAME_ROTATION_VECTOR (gyro + accelerometer, no compass jumps), falls back to
+ * ROTATION_VECTOR, then to accelerometer-only tilt for phones without a gyroscope.
+ */
+class HeadTracker(context: Context) : SensorEventListener {
+    enum class Quality { GYRO, COMPASS, TILT_ONLY, NONE }
+
+    private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensor: Sensor?
+    val quality: Quality
+
+    @Volatile var displayRotation: Int = Surface.ROTATION_90
+    @Volatile private var raw = Quat()
+    @Volatile private var yawOffset = 0f
+    /** Extra yaw added by snap turning, radians. */
+    @Volatile var turnYaw = 0f
+    private var thread: HandlerThread? = null
+    private val rIn = FloatArray(9)
+    private val rOut = FloatArray(9)
+    private val grav = FloatArray(3)
+
+    init {
+        val game = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+        val rot = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        when {
+            game != null -> { sensor = game; quality = Quality.GYRO }
+            rot != null -> { sensor = rot; quality = Quality.COMPASS }
+            acc != null -> { sensor = acc; quality = Quality.TILT_ONLY }
+            else -> { sensor = null; quality = Quality.NONE }
+        }
+    }
+
+    fun start() {
+        val s = sensor ?: return
+        if (thread != null) return
+        val t = HandlerThread("head-tracker").also { it.start() }
+        thread = t
+        sm.registerListener(this, s, SensorManager.SENSOR_DELAY_FASTEST, Handler(t.looper))
+    }
+
+    fun stop() {
+        sm.unregisterListener(this)
+        thread?.quitSafely()
+        thread = null
+    }
+
+    /** Head orientation in the GL world, recentered and including snap turns. */
+    fun orientation(): Quat {
+        val q = VrMath.applyRecenter(raw, yawOffset)
+        val t = turnYaw
+        return if (t == 0f) q else (Quat.axisAngle(0f, 1f, 0f, t) * q).normalized()
+    }
+
+    /** Makes the direction the person faces now the new "front". */
+    fun recenter() {
+        yawOffset = raw.yaw()
+        turnYaw = 0f
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        if (e.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+            // Tilt only: build a rotation from gravity, with no heading.
+            val a = 0.8f
+            for (i in 0 until 3) grav[i] = grav[i] * a + e.values[i] * (1 - a)
+            // Pretend "north" is wherever the camera points, so heading stays fixed.
+            if (!SensorManager.getRotationMatrix(rIn, null, grav, FAKE_NORTH)) return
+        } else {
+            SensorManager.getRotationMatrixFromVector(rIn, e.values)
+        }
+        val (ax, ay) = when (displayRotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+        }
+        SensorManager.remapCoordinateSystem(rIn, ax, ay, rOut)
+        raw = VrMath.sensorToGl(rOut)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    private companion object {
+        val FAKE_NORTH = floatArrayOf(0f, 0f, -1f)
+    }
+}

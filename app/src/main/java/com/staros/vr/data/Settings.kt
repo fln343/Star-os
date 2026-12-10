@@ -1,0 +1,83 @@
+package com.staros.vr.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Every setting the person can change, stored on the phone only. */
+class Settings(context: Context) {
+    private val p: SharedPreferences = context.getSharedPreferences("star_settings", Context.MODE_PRIVATE)
+
+    private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
+    private fun f(k: String, d: Float) = p.getFloat(k, d)
+    private fun i(k: String, d: Int) = p.getInt(k, d)
+    private fun s(k: String, d: String) = p.getString(k, d) ?: d
+    private fun put(block: SharedPreferences.Editor.() -> Unit) = p.edit().apply(block).apply()
+
+    var language: String get() = s("language", "ar"); set(v) = put { putString("language", v) }
+    var languageChosen: Boolean get() = b("languageChosen", false); set(v) = put { putBoolean("languageChosen", v) }
+    var onboardingDone: Boolean get() = b("onboardingDone", false); set(v) = put { putBoolean("onboardingDone", v) }
+    var tutorialDone: Boolean get() = b("tutorialDone", false); set(v) = put { putBoolean("tutorialDone", v) }
+
+    // Viewer (headset lenses)
+    var viewer: String get() = s("viewer", "vrbox"); set(v) = put { putString("viewer", v) }
+    var k1: Float get() = f("k1", Float.NaN); set(v) = put { putFloat("k1", v) }
+    var k2: Float get() = f("k2", Float.NaN); set(v) = put { putFloat("k2", v) }
+    var screenToLens: Float get() = f("screenToLens", Float.NaN); set(v) = put { putFloat("screenToLens", v) }
+    var verticalOffset: Float get() = f("verticalOffset", Float.NaN); set(v) = put { putFloat("verticalOffset", v) }
+    var ipd: Float get() = f("ipd", 63f); set(v) = put { putFloat("ipd", v) }
+
+    // Place
+    var environment: String get() = s("environment", "palace"); set(v) = put { putString("environment", v) }
+    var ambienceVolume: Float get() = f("ambienceVolume", 0.6f); set(v) = put { putFloat("ambienceVolume", v) }
+    var boundaryRadius: Float get() = f("boundaryRadius", 1.5f); set(v) = put { putFloat("boundaryRadius", v) }
+    var boundaryOn: Boolean get() = b("boundaryOn", true); set(v) = put { putBoolean("boundaryOn", v) }
+
+    // Performance ("تحسين الأداء")
+    var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }
+    var renderScale: Float get() = f("renderScale", 1f); set(v) = put { putFloat("renderScale", v) }
+    var refresh120: Boolean get() = b("refresh120", true); set(v) = put { putBoolean("refresh120", v) }
+    /** 1 = normal, 2 = sharp, 3 = sharpest (window text supersampling). */
+    var textSharpness: Int get() = i("textSharpness", 2); set(v) = put { putInt("textSharpness", v) }
+    var msaa: Int get() = i("msaa", 2); set(v) = put { putInt("msaa", v) }
+    var handRate: Int get() = i("handRate", 30); set(v) = put { putInt("handRate", v) }
+    var autoThrottle: Boolean get() = b("autoThrottle", true); set(v) = put { putBoolean("autoThrottle", v) }
+    var showFps: Boolean get() = b("showFps", false); set(v) = put { putBoolean("showFps", v) }
+
+    // Comfort
+    var snapTurn: Int get() = i("snapTurn", 30); set(v) = put { putInt("snapTurn", v) }
+    var vignette: Float get() = f("vignette", 0.25f); set(v) = put { putFloat("vignette", v) }
+    var brightness: Float get() = f("brightness", 1f); set(v) = put { putFloat("brightness", v) }
+    var nightShift: Float get() = f("nightShift", 0f); set(v) = put { putFloat("nightShift", v) }
+
+    // Input
+    var dwell: Boolean get() = b("dwell", true); set(v) = put { putBoolean("dwell", v) }
+    var dwellSeconds: Float get() = f("dwellSeconds", 1.3f); set(v) = put { putFloat("dwellSeconds", v) }
+    var hands: Boolean get() = b("hands", true); set(v) = put { putBoolean("hands", v) }
+
+    // Windows
+    var curvedByDefault: Boolean get() = b("curvedByDefault", false); set(v) = put { putBoolean("curvedByDefault", v) }
+    /** 0 = flat .. 1 = wraps around you at its distance. */
+    var curvature: Float get() = f("curvature", 0.75f); set(v) = put { putFloat("curvature", v) }
+
+    // Keyboard pose (yaw rad, pitch rad, distance m, width m); NaN = default
+    var kbYaw: Float get() = f("kbYaw", Float.NaN); set(v) = put { putFloat("kbYaw", v) }
+    var kbPitch: Float get() = f("kbPitch", Float.NaN); set(v) = put { putFloat("kbPitch", v) }
+    var kbDist: Float get() = f("kbDist", Float.NaN); set(v) = put { putFloat("kbDist", v) }
+    var kbWidth: Float get() = f("kbWidth", Float.NaN); set(v) = put { putFloat("kbWidth", v) }
+    var kbLang: String get() = s("kbLang", "ar"); set(v) = put { putString("kbLang", v) }
+
+    // Library
+    var pinned: Set<String> get() = p.getStringSet("pinned", emptySet())!!.toSet(); set(v) = put { putStringSet("pinned", v) }
+    var hidden: Set<String> get() = p.getStringSet("hidden", emptySet())!!.toSet(); set(v) = put { putStringSet("hidden", v) }
+
+    // Browser
+    var bookmarks: String get() = s("bookmarks", ""); set(v) = put { putString("bookmarks", v) }
+    var history: String get() = s("history", ""); set(v) = put { putString("history", v) }
+    var keepHistory: Boolean get() = b("keepHistory", true); set(v) = put { putBoolean("keepHistory", v) }
+    var desktopSites: String get() = s("desktopSites", ""); set(v) = put { putString("desktopSites", v) }
+
+    // PC streaming (Phase 5)
+    var pcAddress: String get() = s("pcAddress", ""); set(v) = put { putString("pcAddress", v) }
+
+    fun resetViewerCalibration() = put { remove("k1"); remove("k2"); remove("screenToLens"); remove("verticalOffset") }
+}

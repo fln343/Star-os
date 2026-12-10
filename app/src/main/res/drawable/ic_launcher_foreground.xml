@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Star OS's own mark: a four-point star over a headset visor. -->
+<!-- Star OS launcher mark: a plain white star on black. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,12 +7,8 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFF"
-        android:fillAlpha="0.18"
-        android:pathData="M30,52 h48 a8,8 0 0 1 8,8 v6 a8,8 0 0 1 -8,8 h-14 l-5,-5 h-10 l-5,5 h-14 a8,8 0 0 1 -8,-8 v-6 a8,8 0 0 1 8,-8 z" />
-    <path
-        android:fillColor="#FFD36E"
-        android:pathData="M54,26 C55.5,38 58,41 70,43 C58,45 55.5,48 54,60 C52.5,48 50,45 38,43 C50,41 52.5,38 54,26 Z" />
-    <path
-        android:fillColor="#7FB2FF"
-        android:pathData="M74,30 C74.6,34 75.5,35 79,35.5 C75.5,36 74.6,37 74,41 C73.4,37 72.5,36 69,35.5 C72.5,35 73.4,34 74,30 Z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.6"
+        android:pathData="M54.00,33.00 L59.41,47.56 L74.92,48.20 L62.75,57.84 L66.93,72.80 L54.00,64.20 L41.07,72.80 L45.25,57.84 L33.08,48.20 L48.59,47.56 Z" />
 </vector>
