@@ -20,7 +20,9 @@ class ChessGame(
 ) {
     var position: Position = Position.fromFen(startFen)
         private set
-    private var startFen = startFen
+    /** Where the game began (FEN). */
+    var startFen = startFen
+        private set
     private val played = ArrayList<String>()
     var result: GameResult? = null
         private set

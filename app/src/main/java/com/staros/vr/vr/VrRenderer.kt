@@ -549,6 +549,8 @@ class VrRenderer(
         ready = false
         ambience.stop()
         desktop.releaseAll(); env.release()
+        for (l in layers) l.glRelease()
+        layers.clear()
         for (e in 0..1) { meshes[e]?.release(); eyes[e]?.release() }
         reticle.release(); distortion.release(); solid.release(); quad.release(); box.release()
         passProg?.release(); passProg = null

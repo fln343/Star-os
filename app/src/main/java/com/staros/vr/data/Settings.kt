@@ -66,6 +66,21 @@ class Settings(context: Context) {
     /** How your hands look: 0 ghost, 1 solid, 2 robot. */
     var handStyle: Int get() = i("handStyle", 0); set(v) = put { putInt("handStyle", v) }
 
+    // Chess ("شطرنج 3D")
+    /** wood or marble. */
+    var chessTheme: String get() = s("chessTheme", "wood"); set(v) = put { putString("chessTheme", v) }
+    /** Two players on one phone: the board turns to whoever moves. */
+    var chessAutoFlip: Boolean get() = b("chessAutoFlip", true); set(v) = put { putBoolean("chessAutoFlip", v) }
+    /** The computer's strength, 1..8. */
+    var chessLevel: Int get() = i("chessLevel", 3); set(v) = put { putInt("chessLevel", v) }
+    /** 0 white, 1 black, 2 either. */
+    var chessColor: Int get() = i("chessColor", 0); set(v) = put { putInt("chessColor", v) }
+    /** Index into the chess window's time choices. */
+    var chessTime: Int get() = i("chessTime", 0); set(v) = put { putInt("chessTime", v) }
+    var chessOnlineTime: Int get() = i("chessOnlineTime", 0); set(v) = put { putInt("chessOnlineTime", v) }
+    var chessRated: Boolean get() = b("chessRated", false); set(v) = put { putBoolean("chessRated", v) }
+    var chessFriend: String get() = s("chessFriend", ""); set(v) = put { putString("chessFriend", v) }
+
     // Windows
     /** Window size multiplier; 0 = automatic from the screen's sharpness. */
     var uiScale: Float get() = f("uiScale", 0f); set(v) = put { putFloat("uiScale", v) }

@@ -127,6 +127,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** SteamVR streamed from the person's own PC (ALVR). */
     val steamVr = com.staros.vr.stream.SteamVr(this)
     private var steamVrWindow: com.staros.vr.ui.SteamVrWindow? = null
+    /** 3D chess: made the first time it opens, kept while Star OS runs (read on the GL thread too). */
+    @Volatile private var chess: com.staros.vr.chess.ChessController? = null
+    private var chessWindow: com.staros.vr.ui.ChessWindow? = null
     private val backSensor = com.staros.vr.vr.CameraFeed.backSensorOrientation(activity)
     /** Hand tracking wants camera pictures. */
     @Volatile var handsWantCamera = false
@@ -496,6 +499,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         // Head-locked boot logo.
         boot?.follow(renderer.headPose)
         tutorial?.glFrame(dt)
+        chess?.glFrame(dt)
         // Gamepad: left stick scrolls whatever you look at.
         val sy = stickY; val sx = stickX
         if (abs(sy) > 0.22f || abs(sx) > 0.22f) {
@@ -731,6 +735,20 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (!steamVr.active) steamVr.start()
     }
 
+    /** 3D chess: the board on a table in front of you and its window above it. */
+    fun openChess() {
+        stepHomeAside()
+        val open = chessWindow?.takeIf { it.window.isOpen }
+        if (open != null) { open.bringToFront(); return }
+        val c = chess ?: com.staros.vr.chess.ChessController(this).also { chess = it }
+        chessWindow = com.staros.vr.ui.ChessWindow(this, c)
+    }
+
+    internal fun onChessClosed(w: com.staros.vr.ui.ChessWindow) {
+        if (chessWindow === w) chessWindow = null
+        if (webWindows.isEmpty() && ::home.isInitialized && tutorial == null && boot == null) home.window.setVisible(true)
+    }
+
     /** SteamVR started, stopped, or its menu opened or closed (UI thread). */
     internal fun onSteamVrChanged() {
         val game = steamVr.isStreaming && !steamVr.showWindows
@@ -782,6 +800,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.ambience.start()
         webWindows.forEach { it.onResume() }
         steamVr.onResume()
+        chess?.resume()
         main.removeCallbacks(panTick); main.post(panTick)
         perf.start()
         apps.start()
@@ -796,6 +815,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.ambience.stop()
         webWindows.forEach { it.onPause() }
         steamVr.onPause()
+        chess?.pause()
         main.removeCallbacks(panTick)
         glView.onPause()
         perf.stop()
@@ -809,6 +829,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         ar.close()
         hands.stop()
         steamVr.onDestroy()
+        chess?.release(); chess = null
         com.staros.vr.panel.PanelHost.onTap = null
         sounds.release()
         gl { renderer.release() }

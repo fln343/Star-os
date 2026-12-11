@@ -16,7 +16,7 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
     enum class Kind {
         HOME, GRID, GLOBE, LANDSCAPE, GEAR, INFO, CLOSE, MINUS, PLUS, NEAR, FAR, CURVE, FLAT, BACK, FORWARD,
         RELOAD, SEARCH, KEYBOARD, CAMERA, RECENTER, WIFI, GAMEPAD, STAR, ROOM, DESKTOP, CINEMA, CHECK,
-        PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC
+        PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC, KNIGHT
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -80,6 +80,14 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
             Kind.VOLUME -> { p.moveTo(4f, 9.5f); p.lineTo(8f, 9.5f); p.lineTo(13f, 5f); p.lineTo(13f, 19f); p.lineTo(8f, 14.5f); p.lineTo(4f, 14.5f); p.close(); r.set(11f, 8f, 18f, 16f); p.addArc(r, -55f, 110f); r.set(11f, 4.5f, 21.5f, 19.5f); p.addArc(r, -55f, 110f) }
             Kind.BOOKMARK -> { p.moveTo(6.5f, 3.5f); p.lineTo(17.5f, 3.5f); p.lineTo(17.5f, 20.5f); p.lineTo(12f, 16f); p.lineTo(6.5f, 20.5f); p.close() }
             Kind.TABS -> { r.set(3.5f, 7.5f, 16.5f, 20.5f); p.addRoundRect(r, 2f, 2f, Path.Direction.CW); p.moveTo(7.5f, 7.5f); p.lineTo(7.5f, 3.5f); p.lineTo(20.5f, 3.5f); p.lineTo(20.5f, 16.5f); p.lineTo(16.5f, 16.5f) }
+            // A chess knight (our own drawing): base, chest, muzzle, ear, mane.
+            Kind.KNIGHT -> {
+                p.moveTo(6.5f, 20.5f); p.lineTo(18f, 20.5f)
+                p.moveTo(8.5f, 20.5f); p.quadTo(8.6f, 16.8f, 11.6f, 13.6f); p.lineTo(8.6f, 13.9f); p.lineTo(5.6f, 12.9f)
+                p.quadTo(4.6f, 11.6f, 5.4f, 10.6f); p.lineTo(8f, 7.3f); p.lineTo(10.2f, 5.6f); p.lineTo(11f, 3.4f); p.lineTo(12.6f, 5f)
+                p.quadTo(16.2f, 6f, 17.4f, 10.6f); p.quadTo(18.2f, 15.5f, 16.8f, 20.5f)
+                p.moveTo(9.4f, 8.7f); p.lineTo(9.5f, 8.7f)
+            }
             Kind.PC -> { r.set(3f, 4f, 21f, 15f); p.addRoundRect(r, 1.5f, 1.5f, Path.Direction.CW); p.moveTo(8f, 20f); p.lineTo(16f, 20f); p.moveTo(12f, 15f); p.lineTo(12f, 20f); p.moveTo(8.5f, 9.5f); p.lineTo(10.5f, 11.5f); p.lineTo(15.5f, 7.5f) }
         }
         canvas.drawPath(p, paint)

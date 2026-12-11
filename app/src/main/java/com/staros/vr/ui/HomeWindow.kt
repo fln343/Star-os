@@ -125,7 +125,7 @@ class HomeWindow(private val sys: StarSystem) {
             webGrid.addView(t)
             sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
         }
-        // VR games: SteamVR and Roblox VR from the PC, Xbox in a cinema window. Their real icons.
+        // VR games: SteamVR and Roblox VR from the PC, Xbox in a cinema window (their real icons), and 3D chess.
         val gameGrid = TileGrid(ctx, 6, 10, 132)
         val steam = ctx.tile(ctx.getString(R.string.steamvr_tile), null, 64) { sys.openSteamVr(roblox = false) }
         val roblox = ctx.tile(ctx.getString(R.string.roblox_tile), null, 64) { sys.openSteamVr(roblox = true) }
@@ -137,6 +137,8 @@ class HomeWindow(private val sys: StarSystem) {
             gameGrid.addView(t)
             sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
         }
+        // 3D chess is Star OS's own: its icon is ours (a knight).
+        gameGrid.addView(ctx.tile(ctx.getString(R.string.chess_tile), ChessWindow.icon(ctx, ctx.dp(64)), 64) { sys.openChess() })
         val actions = ctx.hbox(10) {
             addView(ctx.pill(ctx.getString(R.string.env_home), Glyph.Kind.ROOM) { sys.setEnvironment(Environments.HOME.id) })
             addView(ctx.pill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE) { sys.openBrowser() })

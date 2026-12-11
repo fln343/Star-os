@@ -73,15 +73,15 @@ class ChessScene(
     private var quad: Mesh? = null
     private var topTex = 0
     private var marksTex = 0
-    @Volatile private var pendingArt: Bitmap? = null
+    private val pendingArt = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
 
     /** A new position (UI thread). */
     fun show(s: BoardSnapshot) { incoming = s }
 
-    /** The board's picture, made off the GL thread; uploaded at the next frame. */
-    fun setArt(b: Bitmap) { pendingArt?.recycle(); pendingArt = b }
+    /** The board's picture, made off the GL thread; uploaded at the next frame (any thread). */
+    fun setArt(b: Bitmap) { pendingArt.getAndSet(b)?.recycle() }
 
     // ================================================================ per frame (input)
 
@@ -551,8 +551,7 @@ class ChessScene(
     }
 
     private fun uploadArt() {
-        val b = pendingArt ?: return
-        pendingArt = null
+        val b = pendingArt.getAndSet(null) ?: return
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, topTex)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
@@ -594,7 +593,7 @@ class ChessScene(
         tableMesh?.release(); tableMesh = null; slab?.release(); slab = null; quad?.release(); quad = null
         if (topTex != 0) GLES30.glDeleteTextures(2, intArrayOf(topTex, marksTex), 0)
         topTex = 0; marksTex = 0
-        pendingArt?.recycle(); pendingArt = null
+        pendingArt.getAndSet(null)?.recycle()
         ready = false
     }
 

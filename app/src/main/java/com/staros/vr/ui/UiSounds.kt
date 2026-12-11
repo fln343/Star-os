@@ -13,13 +13,13 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Star OS's own interface sounds: a soft tick for clicks and two short chimes for windows opening
- * and closing. Made here from sine waves (no sound files from anyone), written once to the app's
+ * Star OS's own interface sounds: a soft tick for clicks, two short chimes for windows opening
+ * and closing, and the chess board's knocks and chimes. Made here from sine waves (no sound files from anyone), written once to the app's
  * cache as WAV for SoundPool.
  */
 class UiSounds(context: Context) {
     private val pool = SoundPool.Builder()
-        .setMaxStreams(3)
+        .setMaxStreams(4)
         .setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -28,6 +28,11 @@ class UiSounds(context: Context) {
     private val click: Int
     private val open: Int
     private val close: Int
+    private val chessMove: Int
+    private val chessCapture: Int
+    private val chessCheck: Int
+    private val chessEnd: Int
+    private val chessNo: Int
     @Volatile var enabled = true
 
     init {
@@ -36,11 +41,23 @@ class UiSounds(context: Context) {
         click = load(dir, "click_v1", tone(listOf(Note(2100f, 0f, 0.028f, 0.5f), Note(1050f, 0f, 0.028f, 0.25f))))
         open = load(dir, "open_v1", tone(listOf(Note(880f, 0f, 0.09f, 0.35f), Note(1320f, 0.045f, 0.11f, 0.35f))))
         close = load(dir, "close_v1", tone(listOf(Note(1320f, 0f, 0.08f, 0.3f), Note(880f, 0.04f, 0.10f, 0.3f))))
+        // A piece set down: a short low knock with a little wood in it; a capture knocks twice.
+        chessMove = load(dir, "chess_move_v1", tone(listOf(Note(310f, 0f, 0.06f, 0.55f), Note(620f, 0f, 0.035f, 0.3f), Note(1900f, 0f, 0.01f, 0.12f))))
+        chessCapture = load(dir, "chess_capture_v1", tone(listOf(Note(290f, 0f, 0.06f, 0.5f), Note(580f, 0f, 0.03f, 0.25f),
+            Note(350f, 0.07f, 0.07f, 0.55f), Note(700f, 0.07f, 0.035f, 0.3f))))
+        chessCheck = load(dir, "chess_check_v1", tone(listOf(Note(988f, 0f, 0.12f, 0.28f), Note(1480f, 0.06f, 0.16f, 0.28f))))
+        chessEnd = load(dir, "chess_end_v1", tone(listOf(Note(523f, 0f, 0.25f, 0.28f), Note(659f, 0.12f, 0.25f, 0.28f), Note(784f, 0.24f, 0.4f, 0.28f))))
+        chessNo = load(dir, "chess_no_v1", tone(listOf(Note(220f, 0f, 0.09f, 0.35f), Note(196f, 0.08f, 0.12f, 0.35f))))
     }
 
     fun click() = play(click, 0.35f)
     fun open() = play(open, 0.3f)
     fun close() = play(close, 0.25f)
+    fun chessMove() = play(chessMove, 0.6f)
+    fun chessCapture() = play(chessCapture, 0.6f)
+    fun chessCheck() = play(chessCheck, 0.4f)
+    fun chessEnd() = play(chessEnd, 0.4f)
+    fun chessIllegal() = play(chessNo, 0.35f)
 
     fun release() = pool.release()
 
