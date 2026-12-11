@@ -43,6 +43,8 @@ class HomeWindow(private val sys: StarSystem) {
     enum class Page { HOME, LIBRARY, WEB, PLACES, SETTINGS, ABOUT }
 
     // Declared before init: Kotlin initialises properties in source order, and init already uses these.
+    private val pinnedGrid by lazy { TileGrid(ctx, 6, 10, 132) }
+    private val pinnedTitle by lazy { ctx.sectionTitle(ctx.getString(R.string.home_pinned)) }
     private val clock = ctx.label("", 54f, bold = false)
     private val greeting = ctx.label("", 20f, Ui.TEXT2)
     private var overlay: View? = null
@@ -114,8 +116,6 @@ class HomeWindow(private val sys: StarSystem) {
     private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
 
     // ---------------------------------------------------------------- home page
-    private val pinnedGrid by lazy { TileGrid(ctx, 6, 10, 132) }
-    private val pinnedTitle by lazy { ctx.sectionTitle(ctx.getString(R.string.home_pinned)) }
 
     private fun buildHome(): View {
         val quick = WebCatalog.all.filter { it.id in listOf("youtube", "whatsapp", "netflix", "shahid", "spotify", "google") }

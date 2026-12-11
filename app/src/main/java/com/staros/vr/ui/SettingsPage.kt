@@ -224,6 +224,9 @@ class SettingsPage(private val sys: StarSystem) {
 
     // ------------------------------------------------------------------ windows
     private fun windowsSection() = card(R.string.set_windows) {
+        val sizes = listOf(0f, 1f, 1.2f, 1.4f)
+        row(R.string.set_ui_size, R.string.set_ui_size_sub, choices(listOf(R.string.set_ui_auto, R.string.set_ui_normal, R.string.set_ui_large, R.string.set_ui_larger),
+            sizes.indexOf(s.uiScale).coerceAtLeast(0)) { sys.setUiScale(sizes[it]) })
         row(R.string.set_curved_default, R.string.set_curved_default_sub, toggle(s.curvedByDefault) { s.curvedByDefault = it })
         sliderRow(R.string.set_curvature, R.string.set_curvature_sub, 0.2f, 1f, 0.05f, s.curvature, { "${(it * 100).roundToInt()}%" }) { c ->
             s.curvature = c

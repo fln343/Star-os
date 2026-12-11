@@ -56,7 +56,7 @@ class KeyboardWindow(private val sys: StarSystem) {
         keys.layoutDirection = View.LAYOUT_DIRECTION_LTR
         frame.content.addView(root)
         window = sys.open(Panel.Kind.KEYBOARD, frame, 900, 400,
-            PanelGeometry(distance = 0.95f, width = 0.72f, aspect = 400f / 900f, pitch = -0.5f), visible = false)
+            PanelGeometry(distance = 0.95f, width = 0.72f * sys.uiScale, aspect = 400f / 900f, pitch = -0.5f), visible = false)
         window.frame = frame
         // Closing the keyboard only hides it.
         frame.actions = window.actions { hide() }
@@ -145,7 +145,7 @@ class KeyboardWindow(private val sys: StarSystem) {
                 g.yaw = baseYaw + (s.kbYaw.takeUnless { it.isNaN() } ?: 0f)
                 g.pitch = s.kbPitch.takeUnless { it.isNaN() } ?: -0.52f
                 g.distance = s.kbDist.takeUnless { it.isNaN() } ?: 0.95f
-                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: 0.72f
+                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: (0.72f * sys.uiScale)
                 if (!wasShowing) p.geometry.copyFrom(g)
             }
             p.visible = true

@@ -142,6 +142,12 @@
     <string name="set_windows">Windows</string>
     <string name="set_curved_default">New windows are curved</string>
     <string name="set_curved_default_sub">Wrap around you like )</string>
+    <string name="set_ui_size">Window and text size</string>
+    <string name="set_ui_size_sub">Auto makes them bigger on lower-resolution phones so text stays readable</string>
+    <string name="set_ui_auto">Auto</string>
+    <string name="set_ui_normal">Normal</string>
+    <string name="set_ui_large">Large</string>
+    <string name="set_ui_larger">Larger</string>
     <string name="set_curvature">Curvature</string>
     <string name="set_curvature_sub" formatted="false">100% = every point is the same distance from you</string>
     <string name="set_windows_note">Every window has buttons on top: curved/flat, smaller, bigger, closer, farther. With your hands: hold the bar to move it, use two hands to resize, push or pull to change distance.</string>
@@ -201,7 +207,7 @@
     <string name="tut_done_title">Done!</string>
     <string name="tut_done_body">That\'s the basics. You can play this again from Settings.</string>
     <string name="tut_btn_done">Finish</string>
-    <string name="cam_why">\"My room\" needs the camera to show what is in front of you. Pictures stay on your phone, never saved or sent. A request will appear on the screen; please allow it.</string>
+    <string name="cam_why">\"My room\" needs the camera to show what is in front of you. Pictures stay on your phone, never saved or sent. Take the phone out of the headset, allow the request on the screen, then put it back.</string>
     <string name="cam_denied">Camera not allowed, so your room can\'t be shown. You can allow it in the phone\'s settings.</string>
     <string name="set_room">Walking and the room</string>
     <string name="set_6dof">Real walking (6DoF)</string>
@@ -218,9 +224,9 @@
     <string name="set_boundary_size">Play area size (radius)</string>
     <string name="set_metres">%1$s m</string>
     <string name="ar_failed">Real walking did not start; back to head turning (3DoF).</string>
-    <string name="ar_why">Real walking needs the camera to track your steps. Pictures stay on your phone and are never saved or sent. Please allow the request.</string>
+    <string name="ar_why">Real walking needs the camera to track your steps. Pictures stay on your phone and are never saved or sent. Take the phone out of the headset, allow the request on the screen, then put it back.</string>
     <string name="ar_look_around">Look around and at the floor for a moment so it learns the room.</string>
-    <string name="hands_why">Hand tracking needs the camera to see your hands. Pictures stay on your phone and are never saved or sent. Please allow the request.</string>
+    <string name="hands_why">Hand tracking needs the camera to see your hands. Pictures stay on your phone and are never saved or sent. Take the phone out of the headset, allow the request on the screen, then put it back.</string>
     <string name="hands_denied">Camera not allowed, so hands will not work. You can use gaze, touch or a gamepad.</string>
     <string name="hands_state_off">Off: using gaze, touch and the gamepad.</string>
     <string name="hands_state_no_camera">Needs the camera permission. Turn the switch on and it will ask.</string>

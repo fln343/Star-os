@@ -145,6 +145,12 @@
     <string name="set_windows">الشاشات</string>
     <string name="set_curved_default">الشاشات الجديدة منحنية</string>
     <string name="set_curved_default_sub">تلف حولك مثل )</string>
+    <string name="set_ui_size">حجم الشاشات والكلام</string>
+    <string name="set_ui_size_sub">تلقائي يكبرها على الجوالات اللي دقتها أقل عشان الكلام ينقرا</string>
+    <string name="set_ui_auto">تلقائي</string>
+    <string name="set_ui_normal">عادي</string>
+    <string name="set_ui_large">كبير</string>
+    <string name="set_ui_larger">أكبر</string>
     <string name="set_curvature">قوة الانحناء</string>
     <string name="set_curvature_sub">١٠٠٪ = كل نقطة فيها على نفس البعد منك</string>
     <string name="set_windows_note">كل شاشة فيها أزرار فوق: منحنية/مسطحة، أصغر، أكبر، أقرب، أبعد. وبيدك: امسك الشريط وحركها، وبيدينك الثنتين كبّرها وصغّرها، وادفها أو اسحبها عشان تبعد وتقرب.</string>
@@ -204,7 +210,7 @@
     <string name="tut_done_title">انتهيت!</string>
     <string name="tut_done_body">كذا تعرف الأساسيات. تقدر تعيد التجربة من الإعدادات.</string>
     <string name="tut_btn_done">انتهيت</string>
-    <string name="cam_why">«بيتي» يحتاج الكاميرا عشان تشوف اللي قدامك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. بيطلع لك طلب على الشاشة، وافق عليه.</string>
+    <string name="cam_why">«بيتي» يحتاج الكاميرا عشان تشوف اللي قدامك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. طلّع الجوال من النظارة، وافق على الطلب اللي على الشاشة، وبعدين رجّعه.</string>
     <string name="cam_denied">ما سمحت بالكاميرا، فما أقدر أوريك اللي قدامك. تقدر تسمح لها من إعدادات الجوال.</string>
     <string name="set_room">المشي والغرفة</string>
     <string name="set_6dof">المشي الحقيقي (6DoF)</string>
@@ -221,9 +227,9 @@
     <string name="set_boundary_size">حجم المساحة (نص القطر)</string>
     <string name="set_metres">%1$s م</string>
     <string name="ar_failed">المشي الحقيقي ما اشتغل، رجعنا للف الراس (3DoF).</string>
-    <string name="ar_why">المشي الحقيقي يحتاج الكاميرا عشان يحسب خطواتك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. وافق على الطلب.</string>
+    <string name="ar_why">المشي الحقيقي يحتاج الكاميرا عشان يحسب خطواتك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. طلّع الجوال من النظارة، وافق على الطلب اللي على الشاشة، وبعدين رجّعه.</string>
     <string name="ar_look_around">طالع حولك والأرض شوي عشان يتعرف على الغرفة.</string>
-    <string name="hands_why">تتبّع اليدين يحتاج الكاميرا عشان يشوف يدينك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. وافق على الطلب.</string>
+    <string name="hands_why">تتبّع اليدين يحتاج الكاميرا عشان يشوف يدينك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. طلّع الجوال من النظارة، وافق على الطلب اللي على الشاشة، وبعدين رجّعه.</string>
     <string name="hands_denied">ما سمحت بالكاميرا، فاليدين ما راح تشتغل. تقدر تستخدم النظرة أو اللمس أو يد التحكم.</string>
     <string name="hands_state_off">مطفّى: تستخدم النظرة واللمس ويد التحكم.</string>
     <string name="hands_state_no_camera">يحتاج إذن الكاميرا. شغّل المفتاح وبيطلب منك.</string>

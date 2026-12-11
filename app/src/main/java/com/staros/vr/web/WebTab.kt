@@ -154,8 +154,12 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
             if(e){e.focus();}})()""", null)
     }
 
+    /** Cloud-game windows: label Android gamepads "standard" (see assets/web/gamepad_standard.js). */
+    var gamepadShim = false
+
     private fun inject() {
         web.evaluateJavascript(BRIDGE_JS, null)
+        if (gamepadShim) padJs(web.context)?.let { web.evaluateJavascript(it, null) }
     }
 
     inner class Bridge {
@@ -266,6 +270,11 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
     }
 
     companion object {
+        @Volatile private var padJsCache: String? = null
+        private fun padJs(c: Context): String? = padJsCache ?: runCatching {
+            c.assets.open("web/gamepad_standard.js").bufferedReader().use { it.readText() }
+        }.getOrNull()?.also { padJsCache = it }
+
         /** Reports focus/blur of text fields and swaps <select> popups for an in-page list. */
         val BRIDGE_JS = """(function(){
  if (window.__starOS) return; window.__starOS = 1;

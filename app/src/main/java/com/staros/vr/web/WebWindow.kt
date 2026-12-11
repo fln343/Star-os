@@ -136,7 +136,7 @@ class WebWindow(
 
     // ---------------------------------------------------------------- tabs
     private fun newTab(url: String?) {
-        val t = WebTab(act, this, desktopMode)
+        val t = WebTab(act, this, desktopMode).also { it.gamepadShim = game }
         tabs.add(t)
         select(t)
         if (url != null) t.load(url) else showStartPage()
@@ -390,7 +390,7 @@ class WebWindow(
         val url = tab.url
         val i = tabs.indexOf(tab)
         tab.destroy()
-        val fresh = WebTab(act, this, desktopMode)
+        val fresh = WebTab(act, this, desktopMode).also { it.gamepadShim = game }
         if (i >= 0) tabs[i] = fresh else tabs.add(fresh)
         select(fresh)
         if (url.isNotBlank()) fresh.load(url)

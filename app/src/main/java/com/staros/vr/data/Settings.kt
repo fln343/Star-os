@@ -59,6 +59,8 @@ class Settings(context: Context) {
     var handStyle: Int get() = i("handStyle", 0); set(v) = put { putInt("handStyle", v) }
 
     // Windows
+    /** Window size multiplier; 0 = automatic from the screen's sharpness. */
+    var uiScale: Float get() = f("uiScale", 0f); set(v) = put { putFloat("uiScale", v) }
     var curvedByDefault: Boolean get() = b("curvedByDefault", false); set(v) = put { putBoolean("curvedByDefault", v) }
     /** 0 = flat .. 1 = wraps around you at its distance. */
     var curvature: Float get() = f("curvature", 0.75f); set(v) = put { putFloat("curvature", v) }

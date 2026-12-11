@@ -64,12 +64,16 @@ jobs:
             --notes "حمّل ملف StarOS.apk وثبّته على جوالك. هذي النسخة مبنية من الكود رقم $GITHUB_SHA" \
             --target "$GITHUB_SHA"
 
+      # Convenience copy only (the release is what people install). The account's artifact
+      # storage can be full; that must not fail a good build. Kept 3 days to use less of it.
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: StarOS-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: ignore
+          retention-days: 3
 
       - name: Fail if the build failed
         run: test "$(cat build-status.txt)" = "0"

@@ -21,7 +21,7 @@ import android.widget.TextView
 
 /** Colours and small builders for Star OS's own screens (dark glass, white text, one soft accent). */
 object Ui {
-    const val BG = 0xEB0C0F14.toInt()
+    const val BG = 0xF50C0F14.toInt()
     const val BAR = 0xF2141820.toInt()
     const val CARD = 0x14FFFFFF
     const val CARD_HOVER = 0x29FFFFFF

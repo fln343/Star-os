@@ -375,6 +375,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             @Suppress("DEPRECATION") val r = activity.windowManager.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_90
             renderer.displayDegrees = when (r) { android.view.Surface.ROTATION_0 -> 0; android.view.Surface.ROTATION_180 -> 180
                 android.view.Surface.ROTATION_270 -> 270; else -> 90 }
+            // The phone can sit either way round in the headset; the sensors must be read the same way.
+            if (tracker.displayRotation != r) {
+                tracker.displayRotation = r
+                // Quietly face forward again (no toast: this can happen before any window exists).
+                main.postDelayed({ tracker.recenter(); renderer.recenterPosition() }, 300)
+            }
         }
         read()
         dm.registerDisplayListener(object : android.hardware.display.DisplayManager.DisplayListener {
@@ -384,8 +390,26 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }, main)
     }
 
+    /**
+     * Windows open this much bigger than their designed size so text stays readable on phones with
+     * fewer pixels per degree (a 720p phone has about half the S20 Ultra's).
+     */
+    val uiScale: Float get() = settings.uiScale.takeIf { it > 0f } ?: autoUiScale(renderer.screen.heightPx)
+
+    /** Changes [Settings.uiScale] and resizes the open windows to match. */
+    fun setUiScale(value: Float) {
+        val before = uiScale
+        settings.uiScale = value
+        val ratio = uiScale / before
+        if (ratio == 1f) return
+        gl { renderer.desktop.panels.forEach { it.target.width *= ratio } }
+        main.postDelayed({ if (::keyboard.isInitialized) keyboard.rememberPose() }, 100)
+    }
+
     /** Opens a window. Sizes are in dp of the 2x UI context (1 dp = 2 logical px). */
     fun open(kind: Panel.Kind, content: View, widthDp: Int, heightDp: Int, geometry: PanelGeometry, visible: Boolean = true): VrWindow {
+        // The keyboard keeps the size the person gave it; it applies the scale only to its default.
+        if (kind != Panel.Kind.KEYBOARD) geometry.width *= uiScale
         val w = widthDp * 2; val h = heightDp * 2
         val host = PanelHost(ui, w, h)
         host.addView(content, FrameLayout.LayoutParams(w, h))
@@ -681,6 +705,13 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             conf.setLayoutDirection(loc)
             conf.fontScale = 1f
             return ContextThemeWrapper(base.createConfigurationContext(conf), R.style.StarTheme)
+        }
+
+        /** Window scale for a phone whose short side has [shortSidePx] pixels. */
+        fun autoUiScale(shortSidePx: Int): Float = when {
+            shortSidePx >= 1300 -> 1f      // 1440p (S20 Ultra and the like)
+            shortSidePx >= 1000 -> 1.15f   // 1080p
+            else -> 1.3f                   // 720p budget phones
         }
 
         fun screenGeometry(m: android.util.DisplayMetrics): com.staros.vr.vr.ScreenGeometry {
