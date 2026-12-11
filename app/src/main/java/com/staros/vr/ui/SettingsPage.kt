@@ -61,7 +61,7 @@ class SettingsPage(private val sys: StarSystem) {
     private val s = sys.settings
     private val col = ctx.vbox(14)
     val view: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
-    private val live = ctx.label("", 15f, Ui.TEXT2)
+    private val live = ctx.label("", 16f, Ui.TEXT2)
     private var presetChoices: Choices? = null
     private val manual = ArrayList<() -> Unit>()
 
@@ -101,7 +101,7 @@ class SettingsPage(private val sys: StarSystem) {
             minimumHeight = dp(60)
             addView(ctx.vbox {
                 addView(ctx.label(ctx.getString(title), 17f))
-                if (sub != null) addView(ctx.label(ctx.getString(sub), 13f, Ui.TEXT2, lines = 2))
+                if (sub != null) addView(ctx.label(ctx.getString(sub), 15f, Ui.TEXT2, lines = 2))
             }, lp(0, Ui.WRAP, 1f))
             addView(control)
         }, lp(Ui.MATCH, Ui.WRAP))
@@ -121,7 +121,7 @@ class SettingsPage(private val sys: StarSystem) {
             addView(ctx.hbox(12) {
                 addView(ctx.vbox {
                     addView(ctx.label(ctx.getString(title), 17f))
-                    if (sub != null) addView(ctx.label(ctx.getString(sub), 13f, Ui.TEXT2, lines = 2))
+                    if (sub != null) addView(ctx.label(ctx.getString(sub), 15f, Ui.TEXT2, lines = 2))
                 }, lp(0, Ui.WRAP, 1f))
                 addView(text, lp(dp(84), Ui.WRAP))
             }, lp(Ui.MATCH, Ui.WRAP))
@@ -142,7 +142,7 @@ class SettingsPage(private val sys: StarSystem) {
         addView(live, lp(Ui.MATCH, Ui.WRAP))
         addView(ctx.hbox(12) {
             addView(ctx.pill(ctx.getString(R.string.set_perf_auto_now), Glyph.Kind.STAR, primary = true) { applyPreset("auto") })
-            addView(ctx.label(ctx.getString(R.string.set_perf_auto_note), 13f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
+            addView(ctx.label(ctx.getString(R.string.set_perf_auto_note), 15f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
         }, lp(Ui.MATCH, ctx.dp(64)))
         val ids = listOf("auto", "battery", "balanced", "quality", "custom")
         presetChoices = choices(listOf(R.string.set_perf_p_auto, R.string.set_perf_p_battery, R.string.set_perf_p_balanced,
@@ -224,7 +224,7 @@ class SettingsPage(private val sys: StarSystem) {
 
     // ------------------------------------------------------------------ windows
     private fun windowsSection() = card(R.string.set_windows) {
-        val sizes = listOf(0f, 1f, 1.2f, 1.4f)
+        val sizes = listOf(0f, 1f, 1.3f, 1.6f)
         row(R.string.set_ui_size, R.string.set_ui_size_sub, choices(listOf(R.string.set_ui_auto, R.string.set_ui_normal, R.string.set_ui_large, R.string.set_ui_larger),
             sizes.indexOf(s.uiScale).coerceAtLeast(0)) { sys.setUiScale(sizes[it]) })
         row(R.string.set_curved_default, R.string.set_curved_default_sub, toggle(s.curvedByDefault) { s.curvedByDefault = it })
@@ -232,7 +232,7 @@ class SettingsPage(private val sys: StarSystem) {
             s.curvature = c
             sys.gl { sys.renderer.desktop.panels.filter { it.target.curved }.forEach { it.target.curvature = c } }
         }
-        addView(ctx.label(ctx.getString(R.string.set_windows_note), 13f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
+        addView(ctx.label(ctx.getString(R.string.set_windows_note), 15f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
     }
 
     // ------------------------------------------------------------------ comfort
@@ -249,7 +249,7 @@ class SettingsPage(private val sys: StarSystem) {
     private fun roomSection() = card(R.string.set_room) {
         val walk = toggle(s.sixDof) { on -> sys.setSixDof(on) }
         row(R.string.set_6dof, R.string.set_6dof_sub, walk)
-        val status = ctx.label("", 13f, Ui.TEXT2, lines = 3)
+        val status = ctx.label("", 15f, Ui.TEXT2, lines = 3)
         addView(status, lp(Ui.MATCH, Ui.WRAP))
         val install = ctx.pill(ctx.getString(R.string.set_ar_install), Glyph.Kind.PLUS) { sys.installAr() }
         addView(install)
@@ -277,7 +277,7 @@ class SettingsPage(private val sys: StarSystem) {
     private fun inputSection() = card(R.string.set_input) {
         val handsToggle = toggle(s.hands) { s.hands = it; sys.applyHands() }
         row(R.string.set_hands, R.string.set_hands_sub, handsToggle)
-        val handState = ctx.label("", 13f, Ui.TEXT2, lines = 2)
+        val handState = ctx.label("", 15f, Ui.TEXT2, lines = 2)
         addView(handState, lp(Ui.MATCH, Ui.WRAP))
         handState.every(1500, sys) {
             text = ctx.getString(when {

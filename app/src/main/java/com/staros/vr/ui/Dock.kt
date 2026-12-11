@@ -24,8 +24,8 @@ class Dock(private val sys: StarSystem) {
     private val ctx = sys.ui
     val window: VrWindow
     private val time = ctx.label("", 20f, bold = true)
-    private val battery = ctx.label("", 15f, Ui.TEXT2)
-    private val fps = ctx.label("", 15f, Ui.ACCENT)
+    private val battery = ctx.label("", 16f, Ui.TEXT2)
+    private val fps = ctx.label("", 16f, Ui.ACCENT)
     private val wifi = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.WIFI)) }
     private val pad = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GAMEPAD)) }
     private val room: View

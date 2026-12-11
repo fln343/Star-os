@@ -199,9 +199,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (want && !camera.hasPermission()) {
             handsWantCamera = false
             if (ask) {
-                pendingCameraEnv = "hands"
-                toasts.show(ui.getString(R.string.hands_why), 6f)
-                activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+                askCamera("hands", R.string.hands_why)
             }
         } else handsWantCamera = want
         camera.wantImages = handsWantCamera
@@ -242,6 +240,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     private fun onGlReady() {
+        DevHooks.install(this)
         // "Auto" quality follows the phone; the GPU name is known only now.
         if (settings.perfPreset == "auto") {
             com.staros.vr.ui.PerfPresets.applyTo(settings, "auto", activity, renderer.gpuName)
@@ -288,9 +287,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         val def = Environments.byId(id)
         if (def.kind == EnvKind.CAMERA && !camera.hasPermission()) {
             // Ask only now, when the person turns "بيتي" on.
-            pendingCameraEnv = if (save) "save" else "nosave"
-            toasts.show(ui.getString(R.string.cam_why), 6f)
-            activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+            askCamera(if (save) "save" else "nosave", R.string.cam_why)
             return
         }
         if (save) settings.environment = def.id
@@ -335,12 +332,28 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (wantCam && !camera.running) gl { camera.glInit(); camera.start() }
     }
 
+    private var cameraAskAt = 0L
+
+    /**
+     * Shows why the camera is needed in VR first, then asks. Android's own question is flat on the
+     * phone screen and covers the middle of both eyes, so the reason must be readable before it comes.
+     */
+    private fun askCamera(pending: String, reason: Int) {
+        pendingCameraEnv = pending
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - cameraAskAt < 8000) return // already on its way
+        cameraAskAt = now
+        toasts.show(ui.getString(reason), 7f)
+        main.postDelayed({
+            if (!activity.isFinishing && !camera.hasPermission())
+                activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+        }, ASK_DELAY_MS)
+    }
+
     /** Walking on/off from settings. Needs the camera permission (asked now, with the reason). */
     fun setSixDof(on: Boolean) {
         if (on && !camera.hasPermission()) {
-            pendingCameraEnv = "ar"
-            toasts.show(ui.getString(R.string.ar_why), 6f)
-            activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQ_CAMERA)
+            askCamera("ar", R.string.ar_why)
             return
         }
         settings.sixDof = on
@@ -358,6 +371,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun onPermissionResult(requestCode: Int, granted: Boolean) {
         if (requestCode != REQ_CAMERA) return
+        cameraAskAt = 0L
         val p = pendingCameraEnv ?: return
         pendingCameraEnv = null
         if (!granted) {
@@ -402,7 +416,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         settings.uiScale = value
         val ratio = uiScale / before
         if (ratio == 1f) return
-        gl { renderer.desktop.panels.forEach { it.target.width *= ratio } }
+        // The keyboard follows too, but only up to its own cap.
+        val kbRatio = minOf(uiScale, KEYBOARD_MAX_SCALE) / minOf(before, KEYBOARD_MAX_SCALE)
+        gl { renderer.desktop.panels.forEach { it.target.width *= if (it.kind == Panel.Kind.KEYBOARD) kbRatio else ratio } }
         main.postDelayed({ if (::keyboard.isInitialized) keyboard.rememberPose() }, 100)
     }
 
@@ -686,6 +702,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     companion object {
         const val REQ_CAMERA = 41
+        /** Time to read the reason in VR before Android's permission question covers it. */
+        const val ASK_DELAY_MS = 3500L
 
         /** The phone's own density, with the chosen language and direction (2D screens). */
         fun localeContext(base: Context, lang: String): Context {
@@ -708,11 +726,20 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
 
         /** Window scale for a phone whose short side has [shortSidePx] pixels. */
+        /**
+         * How much bigger than designed windows open, by the phone's short side. In a VR Box one eye
+         * gets half the screen over about 90 degrees, so a 720p phone has about half the pixels per
+         * degree of a 1440p one. Windows are designed at about 22 dp per degree; these factors keep
+         * 18 sp text at roughly 14 px (1440p, 1080p) and 11 px (720p) in the eye.
+         */
         fun autoUiScale(shortSidePx: Int): Float = when {
-            shortSidePx >= 1300 -> 1f      // 1440p (S20 Ultra and the like)
-            shortSidePx >= 1000 -> 1.15f   // 1080p
-            else -> 1.3f                   // 720p budget phones
+            shortSidePx >= 1300 -> 1.1f    // 1440p (S20 Ultra at WQHD+)
+            shortSidePx >= 1000 -> 1.35f   // 1080p (S20 Ultra's default FHD+)
+            else -> 1.6f                   // 720p budget phones
         }
+
+        /** The keyboard sits close; past this it no longer fits under the hands. */
+        const val KEYBOARD_MAX_SCALE = 1.3f
 
         fun screenGeometry(m: android.util.DisplayMetrics): com.staros.vr.vr.ScreenGeometry {
             val w = maxOf(m.widthPixels, m.heightPixels); val h = minOf(m.widthPixels, m.heightPixels)

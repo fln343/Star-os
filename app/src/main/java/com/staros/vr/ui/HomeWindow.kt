@@ -175,7 +175,7 @@ class HomeWindow(private val sys: StarSystem) {
                 addView(tabs)
                 addView(search, lp(0, dp(48), 1f))
             })
-            addView(ctx.label(ctx.getString(R.string.lib_note), 14f, Ui.TEXT2, lines = 2))
+            addView(ctx.label(ctx.getString(R.string.lib_note), 16f, Ui.TEXT2, lines = 2))
             addView(grid, lp(Ui.MATCH, Ui.WRAP))
         }
         fillLibrary()
@@ -212,7 +212,7 @@ class HomeWindow(private val sys: StarSystem) {
                 addView(ImageView(ctx).apply { setImageDrawable(BitmapDrawable(resources, a.icon)) }, lp(dp(64), dp(64)))
                 addView(ctx.label(a.label, 22f, bold = true), lp(0, Ui.WRAP, 1f))
             })
-            addView(ctx.label(ctx.getString(R.string.lib_open_note), 15f, Ui.TEXT2, lines = 3))
+            addView(ctx.label(ctx.getString(R.string.lib_open_note), 16f, Ui.TEXT2, lines = 3))
             addView(ctx.hbox(10) {
                 addView(ctx.pill(ctx.getString(R.string.lib_open), Glyph.Kind.PLAY, primary = true) { closeOverlay(); sys.apps.launch(a) })
                 addView(ctx.pill(ctx.getString(if (pinned) R.string.lib_unpin else R.string.lib_pin), Glyph.Kind.PIN) {
@@ -250,7 +250,7 @@ class HomeWindow(private val sys: StarSystem) {
         val col = ctx.vbox {
             addView(ctx.hbox(12) {
                 addView(ctx.pill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE, primary = true) { sys.openBrowser() })
-                addView(ctx.label(ctx.getString(R.string.web_note), 14f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
+                addView(ctx.label(ctx.getString(R.string.web_note), 16f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
             })
             for (cat in WebCatalog.categories) {
                 addView(ctx.sectionTitle(cat.name(lang)))
@@ -300,12 +300,12 @@ class HomeWindow(private val sys: StarSystem) {
         }
         val col = ctx.vbox {
             addView(ctx.label(ctx.getString(R.string.places_title), 24f, bold = true))
-            addView(ctx.label(ctx.getString(R.string.places_note), 14f, Ui.TEXT2, lines = 3))
+            addView(ctx.label(ctx.getString(R.string.places_note), 16f, Ui.TEXT2, lines = 3))
             addView(View(ctx), lp(1, ctx.dp(14)))
             addView(grid, lp(Ui.MATCH, Ui.WRAP))
             addView(ctx.sectionTitle(ctx.getString(R.string.places_sound)))
             addView(vol, lp(Ui.MATCH, Ui.WRAP))
-            addView(ctx.label(ctx.getString(R.string.places_credit), 13f, Ui.TEXT2, lines = 3).apply { setPadding(0, dp(16), 0, 0) })
+            addView(ctx.label(ctx.getString(R.string.places_credit), 15f, Ui.TEXT2, lines = 3).apply { setPadding(0, dp(16), 0, 0) })
         }
         return pagePadding(col)
     }
@@ -330,7 +330,7 @@ class HomeWindow(private val sys: StarSystem) {
                 addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(56), dp(56)))
                 addView(ctx.vbox {
                     addView(ctx.label("Star OS", 28f, bold = true))
-                    addView(ctx.label(ctx.getString(R.string.about_version, BuildConfig.VERSION_NAME), 15f, Ui.TEXT2))
+                    addView(ctx.label(ctx.getString(R.string.about_version, BuildConfig.VERSION_NAME), 16f, Ui.TEXT2))
                 })
             })
             addView(ctx.sectionTitle(ctx.getString(R.string.about_privacy_title)))
@@ -339,7 +339,7 @@ class HomeWindow(private val sys: StarSystem) {
             for (f in licenses) {
                 val text = try { ctx.assets.open("licenses/$f").bufferedReader().use { it.readText() } } catch (_: Throwable) { "" }
                 addView(ctx.label(f.removeSuffix(".txt"), 17f, bold = true))
-                addView(ctx.label(text.trim(), 13f, Ui.TEXT2, lines = 0).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
+                addView(ctx.label(text.trim(), 15f, Ui.TEXT2, lines = 0).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
             }
         }
         return pagePadding(col)

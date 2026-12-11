@@ -24,7 +24,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     private val ctx = sys.ui
     private val window: VrWindow
     private val title = ctx.label("", 30f, bold = true, lines = 2, gravity = Gravity.CENTER)
-    private val body = ctx.label("", 18f, Ui.TEXT2, lines = 6, gravity = Gravity.CENTER)
+    private val body = ctx.label("", 20f, Ui.TEXT2, lines = 6, gravity = Gravity.CENTER)
     private val dots = ctx.hbox(10) { gravity = Gravity.CENTER }
     private val actions = ctx.hbox(12) { gravity = Gravity.CENTER }
     @Volatile private var step = Step.WELCOME
@@ -55,7 +55,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             addView(title, lp(Ui.MATCH, Ui.WRAP))
             addView(body, lp(Ui.MATCH, Ui.WRAP))
             addView(View(ctx), lp(1, 0, 1f))
-            addView(actions, lp(Ui.MATCH, dp(56)))
+            addView(actions, lp(Ui.MATCH, dp(62)))
             addView(dots, lp(Ui.MATCH, dp(20)))
         }
         val root = FrameLayout(ctx).apply {
@@ -70,7 +70,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         val q = sys.renderer.headPose
         boardYaw = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f))).first
         window = sys.open(Panel.Kind.TUTORIAL, root, 900, 560,
-            PanelGeometry(yaw = boardYaw, pitch = 0.16f, distance = 2.1f, width = 1.25f, aspect = 560f / 900f))
+            PanelGeometry(yaw = boardYaw, pitch = 0.16f, distance = 2.1f, width = 1.45f, aspect = 560f / 900f))
         show(Step.WELCOME)
     }
 

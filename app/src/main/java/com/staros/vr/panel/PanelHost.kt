@@ -32,6 +32,9 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
 
     @Volatile var lastDrawError: String? = null
 
+    /** How many times this window was drawn (debug builds report it; costs nothing). */
+    @Volatile var draws = 0
+
     init {
         clipChildren = true
         // Keeps descendants' invalidations flowing to us even though we draw elsewhere.
@@ -46,6 +49,7 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
         } catch (t: Throwable) {
             try { s.lockCanvas(null) } catch (t2: Throwable) { lastDrawError = t2.toString(); return }
         }
+        draws++
         try {
             c.drawColor(0, PorterDuff.Mode.CLEAR)
             val save = c.save()

@@ -98,15 +98,15 @@ fun Context.pill(text: String, kind: Glyph.Kind? = null, primary: Boolean = fals
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
-        setPadding(dp(18), 0, dp(18), 0)
-        background = if (primary) pressable(24f, normal = Ui.TEXT, hover = 0xFFFFFFFF.toInt(), pressed = 0xFFD5DCE3.toInt())
-            else pressable(24f)
+        setPadding(dp(22), 0, dp(22), 0)
+        background = if (primary) pressable(27f, normal = Ui.TEXT, hover = 0xFFFFFFFF.toInt(), pressed = 0xFFD5DCE3.toInt())
+            else pressable(27f)
         isClickable = true; isFocusable = true
         val fg = if (primary) 0xFF0C0F14.toInt() else Ui.TEXT
         if (kind != null) addView(ImageView(context).apply { setImageDrawable(Glyph(kind, fg)) },
-            LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
-        addView(label(text, 16f, fg, bold = primary))
-        layoutParams = LinearLayout.LayoutParams(Ui.WRAP, dp(48))
+            LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
+        addView(label(text, 18f, fg, bold = primary))
+        layoutParams = LinearLayout.LayoutParams(Ui.WRAP, dp(54))
         setOnClickListener { onClick() }
     }
 
@@ -215,7 +215,7 @@ class Choices(context: Context, private val labels: List<String>, selected: Int,
         background = round(0x14FFFFFF, dp(22).toFloat())
         setPadding(dp(4), dp(4), dp(4), dp(4))
         labels.forEachIndexed { i, s ->
-            val t = context.label(s, 15f, gravity = Gravity.CENTER).apply {
+            val t = context.label(s, 16f, gravity = Gravity.CENTER).apply {
                 setPadding(dp(14), 0, dp(14), 0)
                 background = context.pressable(18f, normal = Color.TRANSPARENT, selected = Ui.TEXT)
                 isClickable = true; isFocusable = true

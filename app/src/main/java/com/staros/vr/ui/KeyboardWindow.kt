@@ -36,7 +36,7 @@ class KeyboardWindow(private val sys: StarSystem) {
     var isShowing = false
         private set
     private val keys = LinearLayout(ctx)
-    private val hintView = ctx.label("", 15f, Ui.TEXT2)
+    private val hintView = ctx.label("", 16f, Ui.TEXT2)
     private var lang = if (sys.settings.kbLang == "en") "en" else "ar"
     private var page = Page.LETTERS
     private var shift = false
@@ -56,15 +56,18 @@ class KeyboardWindow(private val sys: StarSystem) {
         keys.layoutDirection = View.LAYOUT_DIRECTION_LTR
         frame.content.addView(root)
         window = sys.open(Panel.Kind.KEYBOARD, frame, 900, 400,
-            PanelGeometry(distance = 0.95f, width = 0.72f * sys.uiScale, aspect = 400f / 900f, pitch = -0.5f), visible = false)
+            PanelGeometry(distance = 0.95f, width = 0.72f * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE), aspect = 400f / 900f, pitch = -0.5f), visible = false)
         window.frame = frame
         // Closing the keyboard only hides it.
         frame.actions = window.actions { hide() }
         sys.gl { window.panel.cornerRadius = 0.02f }
-        build()
+        // The keys are made on first use: building them costs startup time for a hidden window.
     }
 
+    private var built = false
+
     private fun build() {
+        built = true
         keys.removeAllViews()
         val rows: List<List<String>> = when {
             page == Page.SYMBOLS -> listOf(
@@ -131,6 +134,7 @@ class KeyboardWindow(private val sys: StarSystem) {
 
     fun show(t: TextTarget, near: Panel?) {
         target = t
+        if (!built) build()
         hintView.text = t.hint
         val wasShowing = isShowing
         isShowing = true
@@ -145,7 +149,7 @@ class KeyboardWindow(private val sys: StarSystem) {
                 g.yaw = baseYaw + (s.kbYaw.takeUnless { it.isNaN() } ?: 0f)
                 g.pitch = s.kbPitch.takeUnless { it.isNaN() } ?: -0.52f
                 g.distance = s.kbDist.takeUnless { it.isNaN() } ?: 0.95f
-                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: (0.72f * sys.uiScale)
+                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: (0.72f * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE))
                 if (!wasShowing) p.geometry.copyFrom(g)
             }
             p.visible = true

@@ -41,7 +41,7 @@ class TileGrid(context: Context, private val columns: Int, private val gapDp: In
 fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> Unit): LinearLayout {
     val iv = ImageView(this).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        if (icon != null) setImageDrawable(BitmapDrawable(resources, icon))
+        if (icon != null) setImageDrawable(BitmapDrawable(resources, icon)) else placeholder(this)
     }
     val holder = FrameLayout(this).apply {
         background = round(0x14FFFFFF, dp(22).toFloat())
@@ -55,7 +55,7 @@ fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> U
         isClickable = true; isFocusable = true
         contentDescription = name
         addView(holder, LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)))
-        addView(label(name, 15f, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+        addView(label(name, 16f, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
         setOnClickListener { onClick() }
         tag = iv
     }
@@ -63,7 +63,17 @@ fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> U
 
 fun LinearLayout.setTileIcon(b: Bitmap?) {
     val iv = tag as? ImageView ?: return
-    if (b != null) iv.setImageDrawable(BitmapDrawable(resources, b))
+    if (b != null) { iv.setPadding(0, 0, 0, 0); iv.setImageDrawable(BitmapDrawable(resources, b)) }
+}
+
+/**
+ * Until a site's real icon has downloaded (or with no internet): a plain, faint globe. It is the
+ * same for every site, so it never stands in for anyone's logo.
+ */
+private fun placeholder(iv: ImageView) {
+    val pad = iv.context.dp(14)
+    iv.setPadding(pad, pad, pad, pad)
+    iv.setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF))
 }
 
 fun Context.sectionTitle(text: String) = label(text, 18f, Ui.TEXT2, bold = true).apply { setPadding(dp(4), dp(18), dp(4), dp(10)) }
