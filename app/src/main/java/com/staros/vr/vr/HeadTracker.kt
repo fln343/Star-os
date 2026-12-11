@@ -28,6 +28,8 @@ class HeadTracker(context: Context) : SensorEventListener {
     @Volatile var turnYaw = 0f
     /** Debug builds only: extra head pitch, for driving VR from adb on an emulator. */
     @Volatile var devPitch = 0f
+    /** Debug builds (adb hook) only: the whole head orientation, replacing the sensors. */
+    @Volatile var devLook: Quat? = null
     private var thread: HandlerThread? = null
     private val rIn = FloatArray(9)
     private val rOut = FloatArray(9)
@@ -61,6 +63,7 @@ class HeadTracker(context: Context) : SensorEventListener {
 
     /** Head orientation in the GL world, recentered and including snap turns. */
     fun orientation(): Quat {
+        devLook?.let { return it }
         val q = VrMath.applyRecenter(raw, yawOffset)
         val t = turnYaw
         val turned = if (t == 0f) q else (Quat.axisAngle(0f, 1f, 0f, t) * q).normalized()

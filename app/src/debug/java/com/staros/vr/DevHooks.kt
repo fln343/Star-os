@@ -13,6 +13,11 @@ import android.content.IntentFilter
  *   adb shell am broadcast -a com.staros.vr.DEV --ef yaw 10 --ef pitch -5 --ez press true
  *   adb shell am broadcast -a com.staros.vr.DEV --ez stats true   (window redraw counts in logcat)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez alvrtest true (ALVR draws its waiting room into the eyes)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez chess true   (opens 3D chess)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ef lookYaw -4 --ef lookPitch -48 (the whole head, in degrees,
+ *     instead of the emulator's sensors; --ez lookOff true gives the sensors back)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez chessHere true  (board in front again)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez chessState true (the position and moves in logcat, tag StarDev)
  *   adb shell am broadcast -a com.staros.vr.DEV --ei bootframes 30 (the start-up animation, frame by frame,
  *     as PNGs in the app's external files folder "boot", drawn by BootView itself)
  */
@@ -34,6 +39,20 @@ object DevHooks {
                     val on = i.getBooleanExtra("alvrtest", false)
                     sys.steamVr.selfTest = on
                     sys.renderer.stream = if (on) sys.steamVr else null
+                }
+            if (i.getBooleanExtra("chess", false)) sys.openChess()
+            if (i.hasExtra("lookYaw") || i.hasExtra("lookPitch")) {
+                    val ly = Math.toRadians(i.getFloatExtra("lookYaw", 0f).toDouble()).toFloat()
+                    val lp = Math.toRadians(i.getFloatExtra("lookPitch", 0f).toDouble()).toFloat()
+                    sys.tracker.devLook = (com.staros.vr.vr.Quat.axisAngle(0f, 1f, 0f, ly) *
+                        com.staros.vr.vr.Quat.axisAngle(1f, 0f, 0f, lp)).normalized()
+                }
+            if (i.getBooleanExtra("lookOff", false)) sys.tracker.devLook = null
+            if (i.getBooleanExtra("chessHere", false)) sys.chess?.recenter()
+            if (i.getBooleanExtra("chessState", false)) sys.chess?.let { ch ->
+                    android.util.Log.i("StarDev", "chess mode=${ch.mode} whiteNear=${ch.whiteNear} fen=${ch.game.position.fen()} " +
+                        "result=${ch.game.result} moves=${ch.game.moveList().joinToString(" ")} " +
+                        "hover=${ch.scene.hover.let { if (it < 0) "-" else com.staros.vr.chess.Position.squareName(it) }}")
                 }
             val fps = i.getIntExtra("bootframes", 0)
             if (fps > 0) Thread { bootFrames(sys.activity, fps) }.start()

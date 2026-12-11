@@ -109,7 +109,7 @@ class VrRenderer(
     /** Play-area edge: past it the real room shows through (6DoF only). */
     @Volatile var boundaryOn = true
     @Volatile var boundaryRadius = 1.5f
-    /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot. */
+    /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 black shadow. */
     @Volatile var hands: com.staros.vr.input.HandTracker? = null
     @Volatile var handStyle = 0
     lateinit var handInput: com.staros.vr.input.HandInput
@@ -459,6 +459,7 @@ class VrRenderer(
         if (list.isEmpty()) return
         val style = handStyle
         val ghost = style == 0
+        val shadow = style == 3
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -468,10 +469,13 @@ class VrRenderer(
         for (h in list) {
             val pts = h.points
             val pressed = (if (h.right) input.right else input.left).pressed
-            val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; else -> HAND_GHOST }
-            val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; else -> HAND_GHOST_JOINT }
+            val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; 3 -> HAND_SHADOW; else -> HAND_GHOST }
+            val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; 3 -> HAND_SHADOW; else -> HAND_GHOST_JOINT }
             val bones = com.staros.vr.input.HandMath.BONES
-            solid.f1("uRim", if (ghost) 1.1f else 0.3f)
+            // The shadow hand is a plain dark silhouette, a little fuller than the others, with only a faint edge
+            // so it still reads against the night and space places.
+            val fat = if (shadow) 1.25f else 1f
+            solid.f1("uRim", if (ghost) 1.1f else if (shadow) 0.12f else 0.3f)
             solid.f4("uColor", bone[0] * dim * handLight[0], bone[1] * dim * handLight[1], bone[2] * dim * handLight[2], bone[3])
             var i = 0
             while (i < bones.size) {
@@ -479,7 +483,7 @@ class VrRenderer(
                 val d = b - a
                 val len = d.length()
                 if (len > 1e-4f) {
-                    val w = if (bones[i] == 0 || bones[i + 1] == 0) 0.016f else 0.012f
+                    val w = (if (bones[i] == 0 || bones[i + 1] == 0) 0.016f else 0.012f) * fat
                     Mat4.trs(model, a, Quat.fromTo(up, d), w, len, w)
                     Mat4.mul(mvp, viewProj, model)
                     solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
@@ -490,9 +494,9 @@ class VrRenderer(
             for (k in pts.indices) {
                 val tipPinch = pressed && (k == com.staros.vr.input.HandMath.THUMB_TIP || k == com.staros.vr.input.HandMath.INDEX_TIP)
                 val c = if (tipPinch) HAND_PINCH else joint
-                val s = if (k % 4 == 0 && k > 0) 0.016f else 0.014f
+                val s = (if (k % 4 == 0 && k > 0) 0.016f else 0.014f) * fat
                 solid.f4("uColor", c[0] * dim * handLight[0], c[1] * dim * handLight[1], c[2] * dim * handLight[2], c[3])
-                solid.f1("uRim", if (ghost || tipPinch) 1.2f else 0.4f)
+                solid.f1("uRim", if (ghost || tipPinch) 1.2f else if (shadow) 0.12f else 0.4f)
                 Mat4.trs(model, pts[k] + Vec3(0f, -s / 2f, 0f), Quat(), s, s, s)
                 Mat4.mul(mvp, viewProj, model)
                 solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
@@ -571,5 +575,6 @@ class VrRenderer(
         private val HAND_METAL = floatArrayOf(0.2f, 0.22f, 0.27f, 1f)
         private val HAND_CYAN = floatArrayOf(0.2f, 0.85f, 1f, 1f)
         private val HAND_PINCH = floatArrayOf(0.45f, 0.75f, 1f, 1f)
+        private val HAND_SHADOW = floatArrayOf(0.03f, 0.03f, 0.04f, 1f)
     }
 }

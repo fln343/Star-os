@@ -128,7 +128,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     val steamVr = com.staros.vr.stream.SteamVr(this)
     private var steamVrWindow: com.staros.vr.ui.SteamVrWindow? = null
     /** 3D chess: made the first time it opens, kept while Star OS runs (read on the GL thread too). */
-    @Volatile private var chess: com.staros.vr.chess.ChessController? = null
+    @Volatile var chess: com.staros.vr.chess.ChessController? = null; private set
     private var chessWindow: com.staros.vr.ui.ChessWindow? = null
     private val backSensor = com.staros.vr.vr.CameraFeed.backSensorOrientation(activity)
     /** Hand tracking wants camera pictures. */

@@ -257,6 +257,7 @@
     <string name="set_hand_ghost">شفافة</string>
     <string name="set_hand_solid">عادية</string>
     <string name="set_hand_robot">روبوت</string>
+    <string name="set_hand_shadow">ظل أسود</string>
     <string name="tut_btn_hands">استخدم يديك</string>
     <!-- SteamVR from the PC (ALVR) -->
     <string name="steamvr_title">SteamVR من الكمبيوتر</string>

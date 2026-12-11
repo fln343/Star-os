@@ -52,7 +52,8 @@ class ChessScene(
     private var held: Shown? = null
     private var heldX = 0f; private var heldY = 0f; private var heldZ = 0f
     private var pendingFrom = -1; private var pendingTo = -1; private var pendingTime = 0f
-    private var hover = -1
+    /** The square under a pointer this frame, or -1 (GL thread; read anywhere). */
+    @Volatile var hover = -1; private set
     private var holder = -1   // which pointer holds the piece
     private var near = false  // held by hand closeness (not by ray)
     private val wasPressed = BooleanArray(3)
@@ -86,24 +87,28 @@ class ChessScene(
     // ================================================================ per frame (input)
 
     /** Once a frame on the GL thread, before drawing. [floorY] is the floor's height in the world. */
-    fun glFrame(dt: Float, input: InputRouter, dwellOn: Boolean, dwellSeconds: Float, floorY: Float) {
+    fun glFrame(dt: Float, input: InputRouter, dwellOn: Boolean, dwellSeconds: Float, floorY: Float) =
+        glFrame(dt, input.pointers, input.handsActive, dwellOn, dwellSeconds, floorY)
+
+    /** The same, from the pointers themselves (gaze first, then the hands). */
+    fun glFrame(dt: Float, pointers: List<Pointer>, handsActive: Boolean, dwellOn: Boolean, dwellSeconds: Float, floorY: Float) {
         time += dt
         takeSnapshot()
         for (s in shown) if (s.animT < 1f) s.animT = (s.animT + dt / ANIM).coerceAtMost(1f)
         ghosts.removeAll { it.alpha -= dt / 0.3f; it.alpha <= 0f }
         if (pendingTo >= 0) { pendingTime += dt; if (pendingTime > 3f) cancelPending() }
         ensureTable(floorY)
-        if (!visible) { clearPointers(input); return }
+        if (!visible) { clearPointers(pointers); return }
 
         var newHover = -1
         val promo = interaction.promotion
-        for ((i, p) in input.pointers.withIndex()) {
+        for ((i, p) in pointers.withIndex()) {
             val edge = p.pressed && !wasPressed[i]
             val up = !p.pressed && wasPressed[i]
             wasPressed[i] = p.pressed
             p.sceneT = 0f
             if (!p.active) { if (holder == i) drop(-1); continue }
-            if (p.kind == Pointer.Kind.GAZE && input.handsActive) continue
+            if (p.kind == Pointer.Kind.GAZE && handsActive) continue
             val mine = holder == i
             if (p.hoverPanel != null && !mine) continue // a window in front takes it
 
@@ -137,7 +142,7 @@ class ChessScene(
             // Pointing: at a piece or at the board.
             val hit = aim(p)
             if (hit == null) {
-                if (mine && up) drop(-1)
+                if (mine && up) drop(if (onHome(p, Float.MAX_VALUE)) interaction.selected else -1)
                 continue
             }
             p.sceneT = hit.second
@@ -146,7 +151,9 @@ class ChessScene(
             if (mine) {
                 val l = layout.rayHit(p.origin, p.dir)
                 if (l != null) { heldX = l.x; heldZ = l.z; heldY = 0.7f }
-                if (up) drop(sq)
+                // Let go while still on the piece where it stood: that was a click on it, not a carry to the
+                // square behind it (the lifted piece is out of the way of the ray, the spot it left is not).
+                if (up) drop(if (onHome(p, hit.second)) interaction.selected else sq)
                 continue
             }
             if (edge && holder < 0) {
@@ -157,8 +164,8 @@ class ChessScene(
         }
 
         // Look and wait (no hands, no buttons): a click on the square under the gaze.
-        val g = input.gaze
-        val gazeSq = if (dwellOn && !input.handsActive && holder < 0 && g.hoverPanel == null && interaction.promotion == null)
+        val g = pointers.first { it.kind == Pointer.Kind.GAZE }
+        val gazeSq = if (dwellOn && !handsActive && holder < 0 && g.hoverPanel == null && interaction.promotion == null)
             aim(g)?.first ?: -1 else -1
         val clickable = gazeSq >= 0 && (snap?.rules?.canPick(gazeSq) == true || interaction.targets.contains(gazeSq))
         if (clickable && gazeSq == dwellSquare) {
@@ -174,8 +181,8 @@ class ChessScene(
         if (newHover != hover) hover = newHover
     }
 
-    private fun clearPointers(input: InputRouter) {
-        for ((i, p) in input.pointers.withIndex()) { p.sceneT = 0f; wasPressed[i] = p.pressed }
+    private fun clearPointers(pointers: List<Pointer>) {
+        for ((i, p) in pointers.withIndex()) { p.sceneT = 0f; wasPressed[i] = p.pressed }
         if (holder >= 0) drop(-1)
         dwellProgress = 0f
     }
@@ -289,7 +296,7 @@ class ChessScene(
         var best = -1; var bestT = Float.MAX_VALUE
         for (s in shown) {
             if (s === held) continue
-            val t = cylinder(o, d, s.x, s.z, 0.38f, ChessMeshes.height(abs(s.piece)))
+            val t = PieceHit.enter(o, d, s.x, s.z, abs(s.piece))
             if (t != null && t < bestT) { bestT = t; best = s.square }
         }
         val plane = layout.rayDistance(p.origin, p.dir)
@@ -299,6 +306,14 @@ class ChessScene(
             return null
         }
         return if (best >= 0) best to bestT else null
+    }
+
+    /** Does the ray meet the held piece, as it stood on its own square, before [limit] along the ray? */
+    private fun onHome(p: Pointer, limit: Float): Boolean {
+        val h = held ?: return false
+        val home = h.square
+        val t = PieceHit.enter(layout.toLocal(p.origin), localDir(p.dir), layout.localX(home), layout.localZ(home), abs(h.piece))
+        return t != null && t <= limit
     }
 
     private fun isOnBoard(p: Pointer): Boolean {
@@ -313,29 +328,6 @@ class ChessScene(
         val a = layout.toLocal(layout.center + d)
         val b = layout.toLocal(layout.center)
         return a - b
-    }
-
-    /** Where a ray enters an upright cylinder (board units), as metres along the ray. */
-    private fun cylinder(o: Vec3, d: Vec3, cx: Float, cz: Float, r: Float, h: Float): Float? {
-        val ox = o.x - cx; val oz = o.z - cz
-        val a = d.x * d.x + d.z * d.z
-        if (a < 1e-9f) return null
-        val b = 2 * (ox * d.x + oz * d.z)
-        val c = ox * ox + oz * oz - r * r
-        val disc = b * b - 4 * a * c
-        if (disc < 0) return null
-        val sq = sqrt(disc)
-        for (t in floatArrayOf((-b - sq) / (2 * a), (-b + sq) / (2 * a))) {
-            if (t <= 0f) continue
-            val y = o.y + d.y * t
-            if (y in 0f..h) return t
-        }
-        // From above: the top.
-        if (abs(d.y) > 1e-6f) {
-            val t = (h - o.y) / d.y
-            if (t > 0f) { val x = ox + d.x * t; val z = oz + d.z * t; if (x * x + z * z <= r * r) return t }
-        }
-        return null
     }
 
     /** A piece the person may take within a hand's reach of board-local [l], or -1. */
