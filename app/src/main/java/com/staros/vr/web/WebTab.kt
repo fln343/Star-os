@@ -79,7 +79,7 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
         s.allowContentAccess = false
         s.setGeolocationEnabled(false)
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        if (android.os.Build.VERSION.SDK_INT >= 26) s.safeBrowsingEnabled = false
+        s.safeBrowsingEnabled = false
         applyUa()
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -156,15 +156,26 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
 
     /** Cloud-game windows: label Android gamepads "standard" (see assets/web/gamepad_standard.js). */
     var gamepadShim = false
+    /** Video sound follows the window left/right (see assets/web/spatial_audio.js). */
+    var spatialAudio = false
+    private var pan = 0f
 
     private fun inject() {
         web.evaluateJavascript(BRIDGE_JS, null)
         if (gamepadShim) padJs(web.context)?.let { web.evaluateJavascript(it, null) }
+        if (spatialAudio) asset(web.context, "web/spatial_audio.js")?.let { web.evaluateJavascript(it, null); setPan(pan, force = true) }
+    }
+
+    /** -1 = all left, 1 = all right. */
+    fun setPan(v: Float, force: Boolean = false) {
+        if (!spatialAudio || (!force && kotlin.math.abs(v - pan) < 0.02f)) return
+        pan = v
+        web.evaluateJavascript("window.__starPan&&window.__starPan(${"%.3f".format(java.util.Locale.US, v)})", null)
     }
 
     inner class Bridge {
         @JavascriptInterface fun focus(type: String?, hint: String?) {
-            main.post { hasEditableFocus = true; events.onEditableFocus(this@WebTab, true, hint ?: "") }
+            main.post { hasEditableFocus = true; events.onEditableFocus(this@WebTab, true, hint?.take(80) ?: "") }
         }
         @JavascriptInterface fun blur() {
             main.post { hasEditableFocus = false; events.onEditableFocus(this@WebTab, false, "") }
@@ -271,9 +282,12 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
 
     companion object {
         @Volatile private var padJsCache: String? = null
-        private fun padJs(c: Context): String? = padJsCache ?: runCatching {
-            c.assets.open("web/gamepad_standard.js").bufferedReader().use { it.readText() }
-        }.getOrNull()?.also { padJsCache = it }
+        private fun padJs(c: Context): String? = padJsCache ?: asset(c, "web/gamepad_standard.js")?.also { padJsCache = it }
+
+        private val assetCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private fun asset(c: Context, path: String): String? = assetCache[path] ?: runCatching {
+            c.assets.open(path).bufferedReader().use { it.readText() }
+        }.getOrNull()?.also { assetCache[path] = it }
 
         /** Reports focus/blur of text fields and swaps <select> popups for an in-page list. */
         val BRIDGE_JS = """(function(){

@@ -12,6 +12,7 @@ import android.content.IntentFilter
  *
  *   adb shell am broadcast -a com.staros.vr.DEV --ef yaw 10 --ef pitch -5 --ez press true
  *   adb shell am broadcast -a com.staros.vr.DEV --ez stats true   (window redraw counts in logcat)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez alvrtest true (ALVR draws its waiting room into the eyes)
  */
 object DevHooks {
     private const val ACTION = "com.staros.vr.DEV"
@@ -27,6 +28,11 @@ object DevHooks {
                 for (p in sys.renderer.desktop.panels) android.util.Log.i("StarDev",
                     "${p.kind} draws=${p.host.draws} tex=${p.texture?.width}x${p.texture?.height} scale=${p.scale} visible=${p.visible}")
             }
+            if (i.hasExtra("alvrtest")) {
+                    val on = i.getBooleanExtra("alvrtest", false)
+                    sys.steamVr.selfTest = on
+                    sys.renderer.stream = if (on) sys.steamVr else null
+                }
             if (i.getBooleanExtra("press", false)) {
                     sys.gl { sys.renderer.input.gaze.pressed = true }
                     sys.main.postDelayed({ sys.gl { sys.renderer.input.gaze.pressed = false } }, 150)

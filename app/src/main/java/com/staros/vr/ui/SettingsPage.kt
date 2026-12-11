@@ -232,6 +232,7 @@ class SettingsPage(private val sys: StarSystem) {
             s.curvature = c
             sys.gl { sys.renderer.desktop.panels.filter { it.target.curved }.forEach { it.target.curvature = c } }
         }
+        row(R.string.set_spatial, R.string.set_spatial_sub, toggle(s.spatialAudio) { s.spatialAudio = it })
         addView(ctx.label(ctx.getString(R.string.set_windows_note), 15f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
     }
 
@@ -243,6 +244,7 @@ class SettingsPage(private val sys: StarSystem) {
         sliderRow(R.string.set_vignette, R.string.set_vignette_sub, 0f, 0.6f, 0.05f, s.vignette, { "${(it * 100).roundToInt()}%" }) { s.vignette = it; apply() }
         sliderRow(R.string.set_brightness, null, 0.5f, 1.3f, 0.05f, s.brightness, { "${(it * 100).roundToInt()}%" }) { s.brightness = it; apply() }
         sliderRow(R.string.set_night, R.string.set_night_sub, 0f, 1f, 0.05f, s.nightShift, { "${(it * 100).roundToInt()}%" }) { s.nightShift = it; apply() }
+        row(R.string.set_env_light, R.string.set_env_light_sub, toggle(s.envLight) { s.envLight = it; apply() })
     }
 
     // ------------------------------------------------------------------ walking and the real room
@@ -291,6 +293,8 @@ class SettingsPage(private val sys: StarSystem) {
         row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot),
             s.handStyle.coerceIn(0, 2)) { s.handStyle = it; sys.renderer.handStyle = it })
         row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })
+        row(R.string.set_sounds, null, toggle(s.uiSounds) { s.uiSounds = it; sys.sounds.enabled = it })
+        row(R.string.set_rumble, R.string.set_rumble_sub, toggle(s.padRumble) { s.padRumble = it })
         val times = listOf(0.8f, 1.3f, 2.0f)
         row(R.string.set_dwell_time, null, choices(listOf(R.string.set_dwell_fast, R.string.set_dwell_normal, R.string.set_dwell_slow),
             times.indexOfFirst { kotlin.math.abs(it - s.dwellSeconds) < 0.05f }.let { if (it < 0) 1 else it }) { s.dwellSeconds = times[it] })

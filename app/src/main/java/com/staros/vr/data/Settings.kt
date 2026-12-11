@@ -55,6 +55,14 @@ class Settings(context: Context) {
     var dwell: Boolean get() = b("dwell", true); set(v) = put { putBoolean("dwell", v) }
     var dwellSeconds: Float get() = f("dwellSeconds", 1.3f); set(v) = put { putFloat("dwellSeconds", v) }
     var hands: Boolean get() = b("hands", true); set(v) = put { putBoolean("hands", v) }
+    /** Windows and hands take a little of the place's colour. */
+    var envLight: Boolean get() = b("envLight", true); set(v) = put { putBoolean("envLight", v) }
+    /** Web video sound comes from the window's side. */
+    var spatialAudio: Boolean get() = b("spatialAudio", true); set(v) = put { putBoolean("spatialAudio", v) }
+    var uiSounds: Boolean get() = b("uiSounds", true); set(v) = put { putBoolean("uiSounds", v) }
+    var padRumble: Boolean get() = b("padRumble", true); set(v) = put { putBoolean("padRumble", v) }
+    /** SteamVR: tracked hands act as the controllers (off = gamepad only). */
+    var steamVrHands: Boolean get() = b("steamVrHands", true); set(v) = put { putBoolean("steamVrHands", v) }
     /** How your hands look: 0 ghost, 1 solid, 2 robot. */
     var handStyle: Int get() = i("handStyle", 0); set(v) = put { putInt("handStyle", v) }
 

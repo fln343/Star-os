@@ -51,6 +51,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
     fun gl(block: (Panel) -> Unit) = system.gl { block(panel) }
 
     fun close() {
+        system.sounds.close()
         system.windows.remove(this)
         system.gl { system.renderer.input.forget(panel); system.renderer.desktop.close(panel) }
         onClosed?.invoke()
@@ -101,6 +102,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     val webWindows = ArrayList<WebWindow>()
     val apps = AppRepository(activity)
     val icons = IconCache(activity)
+    val sounds = com.staros.vr.ui.UiSounds(activity).also { it.enabled = settings.uiSounds }
+    val rumble = com.staros.vr.input.GamepadRumble()
+    /** When a gamepad was last used: clicks tick on the gamepad only while it is in use. */
+    private var padUsedAt = 0L
     var tutorial: Tutorial? = null
     private var boot: BootWindow? = null
     var onPassthroughChanged: ((Boolean) -> Unit)? = null
@@ -119,6 +124,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         val h = renderer.headPose; q.x = h.x; q.y = h.y; q.z = h.z; q.w = h.w
         p.set(renderer.headPosition)
     }
+    /** SteamVR streamed from the person's own PC (ALVR). */
+    val steamVr = com.staros.vr.stream.SteamVr(this)
+    private var steamVrWindow: com.staros.vr.ui.SteamVrWindow? = null
     private val backSensor = com.staros.vr.vr.CameraFeed.backSensorOrientation(activity)
     /** Hand tracking wants camera pictures. */
     @Volatile var handsWantCamera = false
@@ -138,6 +146,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         private set
 
     init {
+        com.staros.vr.panel.PanelHost.onTap = {
+            sounds.click()
+            if (settings.padRumble && SystemClock.uptimeMillis() - padUsedAt < PAD_FRESH_MS) rumble.pulse(18, 0.3f)
+        }
         applySettingsToRenderer()
         applyRefreshRate()
         renderer.ambience.volume = settings.ambienceVolume
@@ -216,6 +228,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** Palm up: bring the menu (home and dock) in front of you. */
     private fun onPalmUp() {
         if (tutorial != null || boot != null) return
+        if (steamVr.isStreaming && !steamVr.showWindows) { steamVr.setMenu(true); return }
         bringHome()
     }
     fun ui(block: () -> Unit) { main.post(block) }
@@ -235,6 +248,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderSettings.msaa = s.msaa
         renderSettings.brightness = s.brightness
         renderSettings.nightShift = s.nightShift
+        renderSettings.envLight = s.envLight
         renderSettings.vignette = s.vignette
         renderSettings.sharpness = s.textSharpness
     }
@@ -434,6 +448,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         panel.visible = visible
         val win = VrWindow(this, panel, host)
         windows.add(win)
+        if (kind == Panel.Kind.WINDOW && visible && uiReady) sounds.open()
         gl { renderer.desktop.add(panel) }
         return win
     }
@@ -498,6 +513,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     // ---------------------------------------------------------------- phone screen + gamepad
     fun onScreenTouch(e: MotionEvent) {
         if (!uiReady) return
+        // A tap during SteamVR brings Star OS over the game.
+        if (steamVr.isStreaming && !steamVr.showWindows) { if (e.actionMasked == MotionEvent.ACTION_DOWN) steamVr.setMenu(true); return }
         val playing = webWindows.firstOrNull { it.gameMode }
         if (playing != null) { if (e.actionMasked == MotionEvent.ACTION_DOWN) playing.pauseGame(); return }
         when (e.actionMasked) {
@@ -512,6 +529,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** Returns true when Star OS used the key. */
     fun onKey(e: KeyEvent): Boolean {
         if (!uiReady) return false
+        if (isGamepad(e)) { padUsedAt = SystemClock.uptimeMillis(); rumble.deviceId = e.deviceId }
+        // SteamVR playing: the gamepad is the game's controllers.
+        if (steamVr.onKey(e)) return true
         // A web game in play mode gets the whole gamepad (Xbox cloud gaming etc.).
         webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameKey(e)) return true }
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -559,6 +579,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun onGenericMotion(e: MotionEvent): Boolean {
         if (!uiReady) return false
+        if ((e.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) { padUsedAt = SystemClock.uptimeMillis(); rumble.deviceId = e.deviceId }
+        if (steamVr.onMotion(e)) return true
         webWindows.firstOrNull { it.gameMode }?.let { w -> if (w.forwardGameMotion(e)) return true }
         if ((e.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && e.action == MotionEvent.ACTION_MOVE) {
             stickX = dead(e.getAxisValue(MotionEvent.AXIS_X))
@@ -641,6 +663,85 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         return w
     }
 
+    /** Web video sound follows each window's side, a few times a second (UI thread). */
+    private val panTick = object : Runnable {
+        override fun run() {
+            if (settings.spatialAudio && webWindows.isNotEmpty()) {
+                val (headYaw, _) = PanelGeometry.yawPitchOf(renderer.headPose.rotate(Vec3(0f, 0f, -1f)))
+                for (w in webWindows) {
+                    // Yaw grows to the left; pan -1 is left.
+                    val d = wrapAngle(w.window.panel.geometry.yaw - headYaw)
+                    w.setPan((-kotlin.math.sin(d) * 0.85f).coerceIn(-0.85f, 0.85f))
+                }
+            }
+            main.postDelayed(this, PAN_EVERY_MS)
+        }
+    }
+
+    private var layout: com.staros.vr.panel.WindowLayouts.Preset? = null
+
+    /** Dock button: arranges the open windows; each press tries the next layout. */
+    fun arrangeWindows() {
+        val preset = layout?.let { com.staros.vr.panel.WindowLayouts.next(it) } ?: com.staros.vr.panel.WindowLayouts.Preset.SIDE
+        val (headYaw, _) = PanelGeometry.yawPitchOf(renderer.headPose.rotate(Vec3(0f, 0f, -1f)))
+        gl {
+            val ps = renderer.desktop.panels.filter { it.kind == Panel.Kind.WINDOW && it.visible && !it.closing }
+                .sortedByDescending { wrapAngle(it.target.yaw - headYaw) }
+            if (ps.isEmpty()) { main.post { toasts.show(ui.getString(R.string.layout_none)) }; return@gl }
+            val focus = ps.indexOf(renderer.input.focused)
+            val slots = com.staros.vr.panel.WindowLayouts.place(preset, headYaw,
+                ps.map { com.staros.vr.panel.WindowLayouts.Window(it.target.width, it.target.aspect) }, focus)
+            for ((p, s) in ps.zip(slots)) {
+                // The same direction, but the turn nearest to where the window is (no spinning around you).
+                p.target.yaw = p.target.yaw + wrapAngle(s.yaw - p.target.yaw)
+                p.target.pitch = s.pitch; p.target.distance = s.distance; p.target.width = s.width
+            }
+            main.post {
+                layout = preset
+                stepHomeAside()
+                toasts.show(ui.getString(when (preset) {
+                    com.staros.vr.panel.WindowLayouts.Preset.SIDE -> R.string.layout_side
+                    com.staros.vr.panel.WindowLayouts.Preset.CINEMA -> R.string.layout_cinema
+                    com.staros.vr.panel.WindowLayouts.Preset.GRID -> R.string.layout_grid
+                }))
+            }
+        }
+    }
+
+    private fun wrapAngle(a: Float): Float {
+        var x = a
+        while (x > Math.PI) x -= (2 * Math.PI).toFloat()
+        while (x <= -Math.PI) x += (2 * Math.PI).toFloat()
+        return x
+    }
+
+    /** The SteamVR window (from the SteamVR or Roblox VR tile); starts looking for the PC. */
+    fun openSteamVr(roblox: Boolean = false) {
+        stepHomeAside()
+        val open = steamVrWindow?.takeIf { it.window.isOpen }
+        if (open != null && open.roblox == roblox) open.bringToFront()
+        else {
+            open?.window?.close()
+            steamVrWindow = com.staros.vr.ui.SteamVrWindow(this, roblox)
+        }
+        if (!steamVr.active) steamVr.start()
+    }
+
+    /** SteamVR started, stopped, or its menu opened or closed (UI thread). */
+    internal fun onSteamVrChanged() {
+        val game = steamVr.isStreaming && !steamVr.showWindows
+        // The game brings its own sound.
+        renderer.ambience.volume = if (game) 0f else settings.ambienceVolume
+        val menu = steamVr.isStreaming && steamVr.showWindows
+        if (menu && !steamMenuShown) {
+            // Star OS over the game: the SteamVR window in front, with "back to the game".
+            val w = steamVrWindow?.takeIf { it.window.isOpen }
+            if (w != null) w.bringToFront() else steamVrWindow = com.staros.vr.ui.SteamVrWindow(this, roblox = false)
+        }
+        steamMenuShown = menu
+    }
+    private var steamMenuShown = false
+
     fun openBrowser(url: String = ""): WebWindow {
         stepHomeAside()
         val w = WebWindow(this, url, ui.getString(R.string.web_browser), desktop = false, game = false, browser = true)
@@ -676,6 +777,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         glView.onResume()
         renderer.ambience.start()
         webWindows.forEach { it.onResume() }
+        steamVr.onResume()
+        main.removeCallbacks(panTick); main.post(panTick)
         perf.start()
         apps.start()
     }
@@ -688,6 +791,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         tracker.stop()
         renderer.ambience.stop()
         webWindows.forEach { it.onPause() }
+        steamVr.onPause()
+        main.removeCallbacks(panTick)
         glView.onPause()
         perf.stop()
         apps.stop()
@@ -697,11 +802,16 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         webWindows.toList().forEach { it.destroy() }
         ar.close()
         hands.stop()
+        steamVr.onDestroy()
+        com.staros.vr.panel.PanelHost.onTap = null
+        sounds.release()
         gl { renderer.release() }
     }
 
     companion object {
         const val REQ_CAMERA = 41
+        const val PAD_FRESH_MS = 5000L
+        const val PAN_EVERY_MS = 120L
         /** Time to read the reason in VR before Android's permission question covers it. */
         const val ASK_DELAY_MS = 3500L
 

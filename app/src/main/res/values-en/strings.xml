@@ -23,10 +23,16 @@
     <string name="home_evening">Good evening</string>
     <string name="home_quick">Quick</string>
     <string name="home_sites">Your sites</string>
+    <string name="home_games">VR games</string>
     <string name="home_pinned">Pinned</string>
     <string name="dock_home">Home</string>
     <string name="dock_room">My room</string>
     <string name="dock_keyboard">Keyboard</string>
+    <string name="dock_arrange">Arrange windows</string>
+    <string name="layout_side">Windows side by side</string>
+    <string name="layout_cinema">Cinema: the window you\'re using, big in the middle</string>
+    <string name="layout_grid">Windows in two rows</string>
+    <string name="layout_none">No open windows to arrange</string>
     <string name="dock_recenter">Recenter</string>
     <string name="dock_screenshot">Screenshot</string>
     <string name="kb_title">Keyboard</string>
@@ -52,6 +58,9 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_privacy_title">Privacy</string>
     <string name="about_privacy">Star OS has no ads, no tracking and no crash reports. It only goes online for websites you open, website icons, your own PC on your home network for SteamVR, and Google\'s AR services if you installed them. Camera images never leave your phone. Real walking runs on Google Play Services for AR (ARCore), provided by Google LLC and governed by the Google Privacy Policy.</string>
+    <string name="about_prev">Previous</string>
+    <string name="about_next">Next</string>
+    <string name="about_page">Page %1$d of %2$d</string>
     <string name="about_licenses">Licenses</string>
     <string name="cancel">Cancel</string>
     <string name="ok">OK</string>
@@ -167,6 +176,13 @@
     <string name="set_hands_sub">Uses the phone camera; needs light and your hands in view</string>
     <string name="set_dwell">Look to click</string>
     <string name="set_dwell_sub">Look at a button for a moment to press it</string>
+    <string name="set_spatial">Video sound from the window\'s side</string>
+    <string name="set_spatial_sub">A window on your left sounds from the left. For pages opened after turning it on (protected movies stay normal)</string>
+    <string name="set_env_light">Light from the place</string>
+    <string name="set_env_light_sub">Windows and your hands take a little of the place\'s colour (warm in the palace, green in the forest)</string>
+    <string name="set_sounds">Interface sounds</string>
+    <string name="set_rumble">Gamepad vibration</string>
+    <string name="set_rumble_sub">A light tick on each click, and SteamVR games\' rumble</string>
     <string name="set_dwell_time">Look time</string>
     <string name="set_dwell_fast">Fast</string>
     <string name="set_dwell_normal">Normal</string>
@@ -238,4 +254,44 @@
     <string name="set_hand_solid">Solid</string>
     <string name="set_hand_robot">Robot</string>
     <string name="tut_btn_hands">Use your hands</string>
+    <!-- SteamVR from the PC (ALVR) -->
+    <string name="steamvr_title">SteamVR from your PC</string>
+    <string name="steamvr_tile">SteamVR</string>
+    <string name="roblox_tile">Roblox VR</string>
+    <string name="steamvr_start">Connect</string>
+    <string name="steamvr_stop">Stop</string>
+    <string name="steamvr_resume_game">Back to the game</string>
+    <string name="steamvr_state_off">Not connected</string>
+    <string name="steamvr_state_starting">Getting ready…</string>
+    <string name="steamvr_state_error">Didn\'t start</string>
+    <string name="steamvr_status_searching">Looking for your PC…</string>
+    <string name="steamvr_status_connected">Connected to the PC. Press Launch SteamVR in ALVR.</string>
+    <string name="steamvr_status_starting">Starting the stream…</string>
+    <string name="steamvr_status_streaming">Streaming</string>
+    <string name="steamvr_status_restarting">The PC is restarting the stream…</string>
+    <string name="steamvr_status_disconnected">Connection lost. Trying again…</string>
+    <string name="steamvr_status_timeout">The PC didn\'t answer. Trying again…</string>
+    <string name="steamvr_status_network">The phone isn\'t on Wi-Fi. Join the same network as the PC.</string>
+    <string name="steamvr_status_error">Error from the PC: %1$s</string>
+    <string name="steamvr_name">Phone name in ALVR: %1$s</string>
+    <string name="steamvr_ip">Phone address: %1$s</string>
+    <string name="steamvr_steps_title">Steps (first time only)</string>
+    <string name="steamvr_step1">1. On the PC: install Steam and SteamVR, and install ALVR Streamer version %1$s exactly, from ALVR\'s official GitHub page. The versions must match or they won\'t connect.</string>
+    <string name="steamvr_step2">2. Put the PC on the router with a cable and the phone on 5 GHz Wi-Fi from the same router. Or connect the phone to the PC with a USB cable and turn on USB tethering.</string>
+    <string name="steamvr_step3">3. Press Connect here. In ALVR on the PC a device called %1$s shows up: press Trust.</string>
+    <string name="steamvr_step4">4. Not there? In ALVR press Add device manually and enter the name above and the address %1$s.</string>
+    <string name="steamvr_step5">5. Keep ALVR\'s settings as they are: Controllers → Emulation mode on Quest 2 Touch, video H264 at 30 Mbps. If the picture stutters lower it to 15; on a strong network raise it to 50. Keep the microphone off.</string>
+    <string name="steamvr_step6">6. Press Launch SteamVR in ALVR. When the stream starts the picture fills your eyes. If it is tilted, press Recenter.</string>
+    <string name="steamvr_controls_title">Controls</string>
+    <string name="steamvr_controls">Hands: pinch = trigger, fist = grip. Gamepad: A, B, X, Y as they are, LB and RB grip, LT and RT trigger, sticks as sticks. Select (or Back): tap = SteamVR menu, hold = back to Star OS, and another press returns to the game. A tap on the phone screen, or an open palm held up for a second and a half, also brings Star OS back.</string>
+    <string name="steamvr_hands">Hands as controllers</string>
+    <string name="steamvr_hands_sub">Off = gamepad only (better for gorilla games)</string>
+    <string name="steamvr_roblox_title">Roblox VR</string>
+    <string name="steamvr_roblox">1. Keep the stream running. 2. On the PC start Roblox and join any game. 3. Open the Roblox menu → Settings → VR and set it On; the picture moves to the headset. In gorilla games (you move by swinging your arms) movement is lost when your hands leave the camera\'s view: turn off \"Hands as controllers\" and walk with the gamepad stick if the game allows it.</string>
+    <string name="steamvr_limits">Limits: game sound reaches the phone, but the microphone is not sent. The stream stays on your home network and never goes to the internet.</string>
+    <string name="steamvr_unsupported">SteamVR can\'t run on this phone.</string>
+    <string name="steamvr_failed">Couldn\'t start the connection. Check that Wi-Fi is on and try again.</string>
+    <string name="steamvr_gles">SteamVR needs a phone with OpenGL ES 3.1 or newer; this phone has %1$s. The rest of Star OS works as usual.</string>
+    <string name="steamvr_gpu">The phone\'s graphics couldn\'t show the SteamVR stream.</string>
+    <string name="steamvr_codec">The phone can\'t decode %1$s video. In ALVR on the PC set Video → Preferred codec to H264 and try again.</string>
 </resources>

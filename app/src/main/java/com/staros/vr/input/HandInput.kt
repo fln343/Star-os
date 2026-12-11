@@ -16,6 +16,8 @@ import com.staros.vr.vr.Vec3
  */
 class HandInput(private val router: InputRouter, private val desktop: Desktop) {
     var onPalmUp: (() -> Unit)? = null
+    /** How long the palm stays up before [onPalmUp]. */
+    var palmMs = PALM_MS
 
     private class Side(val pointer: Pointer, val right: Boolean) {
         val aim = OneEuro3(1.0f, 0.03f)
@@ -77,7 +79,7 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         val nowMs = SystemClock.uptimeMillis()
         if (palmUp) {
             if (s.palmSince == 0L) s.palmSince = nowMs
-            if (!s.palmFired && nowMs - s.palmSince > PALM_MS) { s.palmFired = true; onPalmUp?.invoke() }
+            if (!s.palmFired && nowMs - s.palmSince > palmMs) { s.palmFired = true; onPalmUp?.invoke() }
             ptr.active = false; ptr.pressed = false
             return
         }

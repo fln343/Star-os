@@ -1,0 +1,32 @@
+[package]
+name = "star_alvr"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Star OS bridge to the ALVR client (SteamVR streaming)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# ALVR v20.14.1 (MIT). The PC streamer must be the same version.
+alvr_client_core = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_common = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_graphics = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_packets = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_session = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+glow = "0.16"
+jni = "0.21"
+ndk-context = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+# ALVR's audio part without rodio's sound-file decoders (they pulled in an MPL-2.0 crate).
+[patch."https://github.com/alvr-org/ALVR"]
+alvr_audio = { path = "patches/alvr_audio" }

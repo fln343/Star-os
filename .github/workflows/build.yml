@@ -25,11 +25,31 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            native/alvr/target
+          key: alvr-${{ runner.os }}-1.97.0-${{ hashFiles('native/alvr/Cargo.lock', 'native/alvr/Cargo.toml', 'native/alvr/patches/**') }}
+          restore-keys: alvr-${{ runner.os }}-1.97.0-
+
+      # SteamVR bridge (native/alvr, Rust): the same compiler and NDK as on the developer's machine.
+      - name: Rust, cargo-ndk and the NDK
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal \
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          rustup default 1.97.0
+          cargo ndk --version 2>/dev/null | grep -q "4.1.2" || cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" > /dev/null
+
       - name: Build APK
         run: |
           set +e
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug lintDebug --stacktrace --no-daemon > build.log 2>&1
+          # The release app (R8, ARM phones) is what people install; the debug app is for the emulator.
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease lintDebug --stacktrace --no-daemon > build.log 2>&1
           echo $? > build-status.txt
           cp -r app/build/test-results/testDebugUnitTest test-results 2>/dev/null || true
           cp app/build/reports/lint-results-debug.txt lint.txt 2>/dev/null || true
@@ -57,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$(cat build-status.txt)" != "0" ]; then echo "Build failed, nothing to publish"; exit 0; fi
-          cp app/build/outputs/apk/debug/app-debug.apk StarOS.apk
+          cp app/build/outputs/apk/release/app-release.apk StarOS.apk
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest StarOS.apk \
             --title "Star OS (آخر نسخة)" \
@@ -71,7 +91,7 @@ jobs:
         continue-on-error: true
         with:
           name: StarOS-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: ignore
           retention-days: 3
 

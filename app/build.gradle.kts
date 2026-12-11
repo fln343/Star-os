@@ -19,12 +19,16 @@ android {
         val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionCode = run
         versionName = "1.0.$run"
-        // Phones are ARM; x86_64 only so the app also runs in the Android emulator.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Used to build the SteamVR bridge (native/alvr); CI installs this exact version.
+    ndkVersion = "26.1.10909125"
+
     sourceSets {
-        getByName("main") { assets.srcDir(layout.buildDirectory.dir("generated/handModel")) }
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/handModel"))
+            jniLibs.srcDir(layout.buildDirectory.dir("generated/alvrJni"))
+        }
     }
 
     buildFeatures {
@@ -47,10 +51,20 @@ android {
     buildTypes {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
+            // x86_64 so the debug app also runs in the Android emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the same key as the debug build, so either installs over the other.
             signingConfig = signingConfigs.getByName("debug")
+            // Phones are ARM. -Pstar.emulator=true adds x86_64 to test the release app in the emulator.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                if (providers.gradleProperty("star.emulator").orNull == "true") abiFilters += "x86_64"
+            }
         }
     }
 
@@ -97,6 +111,30 @@ val fetchHandModel by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(fetchHandModel) }
 
+// SteamVR: our Rust bridge to the ALVR client (MIT), native/alvr, built for each ABI with cargo-ndk
+// (Rust + cargo-ndk + the NDK above). Cargo.lock pins every crate; --locked refuses any other.
+val alvrDir: File = rootProject.file("native/alvr")
+val alvrOut = layout.buildDirectory.dir("generated/alvrJni")
+val alvrAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val buildAlvr by tasks.registering(Exec::class) {
+    description = "Builds libstar_alvr.so (native/alvr) for every ABI."
+    workingDir = alvrDir
+    inputs.dir(File(alvrDir, "src"))
+    inputs.dir(File(alvrDir, "patches"))
+    inputs.files(File(alvrDir, "Cargo.toml"), File(alvrDir, "Cargo.lock"))
+    outputs.dir(alvrOut)
+    val out = alvrOut.get().asFile
+    commandLine(listOf("cargo", "ndk") + alvrAbis.flatMap { listOf("-t", it) } +
+        listOf("-P", "26", "-o", out.absolutePath, "build", "--release", "--locked"))
+    doFirst {
+        out.deleteRecursively()
+        environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+    }
+    // cargo-ndk copies every library cargo made; ALVR's own C library is not used (ours links what it needs).
+    doLast { out.walk().filter { it.isFile && it.name != "libstar_alvr.so" }.forEach { it.delete() } }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildAlvr) }
+
 dependencies {
     // ARCore (optional at run time): walking in VR. Reviewed: talks only to Google Play Services for AR,
     // which the person installs. Terms: ARCore Additional Terms of Service (disclosed in About).
@@ -108,6 +146,9 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:1.2.3") {
         exclude(group = "com.google.android.datatransport")
         exclude(group = "com.google.ai.edge.litertlm")
+        // Checker Framework annotations (GPL-2.0 with classpath exception): compile-time only, and
+        // not a licence the owner allows. Android ignores annotations whose classes are missing.
+        exclude(group = "org.checkerframework")
     }
     testImplementation("junit:junit:4.13.2")
 }

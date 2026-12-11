@@ -32,6 +32,8 @@ class RenderSettings {
     @Volatile var vignette = 0.25f
     @Volatile var sharpness = 2
     @Volatile var throttle = 1f
+    /** Windows and hands take a little of the place's colour (EnvLight). */
+    @Volatile var envLight = true
 }
 
 /** A simple shaded box in the scene (tutorial cube, buttons). */
@@ -39,6 +41,16 @@ class SolidObject(var position: Vec3, var size: Float, var color: FloatArray) {
     var rotation = Quat()
     var visible = true
     var glow = 0f
+}
+
+/** A full-view picture shown instead of the place (SteamVR streaming). Called on the GL thread. */
+interface StreamLayer {
+    /** Once a frame before the eyes are drawn: the two eye textures to show, or null for the normal scene. */
+    fun glFrame(head: Quat, position: Vec3, floorY: Float, fovs: Array<EyeFov?>, ipdMm: Float): IntArray?
+    /** Star OS windows are drawn over the picture (its menu is open). */
+    val showWindows: Boolean
+    /** The picture's first row is its top (flip when sampling). */
+    val flipV: Boolean
 }
 
 /**
@@ -103,10 +115,18 @@ class VrRenderer(
     /** True once something (ARCore) tracks walking; otherwise the head only turns. */
     @Volatile var positionTracked = false
     /** The GPU's name, for choosing a quality preset. */
+    private val panelLight = floatArrayOf(1f, 1f, 1f)
+    private val handLight = floatArrayOf(1f, 1f, 1f)
     @Volatile var gpuName = ""
+    /** OpenGL ES version (32 = 3.2), 0 until the GL thread has started. */
+    @Volatile var glEs = 0
     @Volatile var reticleActive = false
 
     private lateinit var reticle: Program
+    private lateinit var streamProg: Program
+    /** SteamVR streaming, when on. */
+    @Volatile var stream: StreamLayer? = null
+    private var streamTex: IntArray? = null
     private lateinit var distortion: Program
     private lateinit var solid: Program
     private lateinit var quad: Mesh
@@ -152,6 +172,7 @@ class VrRenderer(
         lib = ShaderLib(context)
         reticle = lib.program("reticle", listOf("reticle.vert"), listOf("reticle.frag"))
         distortion = lib.program("distortion", listOf("distortion.vert"), listOf("distortion.frag"))
+        streamProg = lib.program("stream", listOf("stream.vert"), listOf("stream.frag"))
         solid = lib.program("solid", listOf("solid.vert"), listOf("solid.frag"))
         quad = Mesh.quad()
         box = Mesh.towerBox()
@@ -168,7 +189,9 @@ class VrRenderer(
         fpsStart = lastNs
         ready = true
         gpuName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
-        Log.i(TAG, "GL $gpuName ${GLES30.glGetString(GLES30.GL_VERSION)}")
+        val version = GLES30.glGetString(GLES30.GL_VERSION)
+        glEs = com.staros.vr.gl.GlInfo.esVersion(version)
+        Log.i(TAG, "GL $gpuName $version")
         onReady?.invoke()
         val early = ArrayList(deferred); deferred.clear()
         for (b in early) b()
@@ -225,10 +248,28 @@ class VrRenderer(
         input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
         onFrame?.invoke(dt)
         env.update(dt)
+        val avg = env.average
+        val streamOn = streamTex != null
+        if (settings.envLight && !streamOn) {
+            com.staros.vr.env.EnvLight.ease(panelLight, com.staros.vr.env.EnvLight.panels(avg[0], avg[1], avg[2]), dt)
+            com.staros.vr.env.EnvLight.ease(handLight, com.staros.vr.env.EnvLight.hands(avg[0], avg[1], avg[2]), dt)
+        } else {
+            com.staros.vr.env.EnvLight.ease(panelLight, WHITE, dt)
+            com.staros.vr.env.EnvLight.ease(handLight, WHITE, dt)
+        }
         if (env.current.kind == EnvKind.CAMERA || camera?.running == true) camera?.glUpdate()
         desktop.update(dt)
+        // The SteamVR picture covers the windows: hands and gaze go to the game, not to hidden windows.
+        // An open palm held longer than usual still brings Star OS back.
+        val covering = streamTex != null && stream?.showWindows != true
+        handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
-        input.update()
+        if (!covering) input.update()
+        streamTex = try {
+            stream?.glFrame(q, headPosition, floorY, fovs, settings.ipdMm)
+        } catch (t: Throwable) {
+            Log.w(TAG, "stream frame failed", t); null
+        }
 
         val flash = ambience.flash
         for (e in 0..1) drawEye(e, q, flash)
@@ -295,6 +336,17 @@ class VrRenderer(
         Mat4.frustumTan(proj, fov.left, fov.right, fov.down, fov.up, 0.05f, 2000f)
         Mat4.mul(viewProj, proj, view)
         val dim = fade
+        val st = streamTex
+        if (st != null) {
+            drawStream(st[e], dim)
+            if (stream?.showWindows == true) {
+                desktop.draw(viewProj, eye, dim, panelLight)
+                drawHands(eye, dim)
+                drawPointers(eye)
+            }
+            fbo.finish()
+            return
+        }
         val def: EnvDef = env.current
         if (def.kind == EnvKind.CAMERA) drawPassthrough(e, dim * envDimNow, 1f)
         else {
@@ -304,10 +356,24 @@ class VrRenderer(
             if (b > 0.01f) drawPassthrough(e, dim, b)
         }
         drawSolids(eye, dim)
-        desktop.draw(viewProj, eye, dim)
+        desktop.draw(viewProj, eye, dim, panelLight)
         drawHands(eye, dim)
         drawPointers(eye)
         fbo.finish()
+    }
+
+    /** The SteamVR picture for one eye, filling the view. */
+    private fun drawStream(texture: Int, bright: Float) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        streamProg.use()
+        streamProg.f1("uFlipV", if (stream?.flipV == true) 1f else 0f)
+        streamProg.f1("uFade", bright)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+        streamProg.i1("uTex", 0)
+        quad.draw()
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /** The camera to show: ARCore's picture while it runs (it owns the camera), else the plain camera. */
@@ -394,7 +460,7 @@ class VrRenderer(
             val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; else -> HAND_GHOST_JOINT }
             val bones = com.staros.vr.input.HandMath.BONES
             solid.f1("uRim", if (ghost) 1.1f else 0.3f)
-            solid.f4("uColor", bone[0] * dim, bone[1] * dim, bone[2] * dim, bone[3])
+            solid.f4("uColor", bone[0] * dim * handLight[0], bone[1] * dim * handLight[1], bone[2] * dim * handLight[2], bone[3])
             var i = 0
             while (i < bones.size) {
                 val a = pts[bones[i]]; val b = pts[bones[i + 1]]
@@ -413,7 +479,7 @@ class VrRenderer(
                 val tipPinch = pressed && (k == com.staros.vr.input.HandMath.THUMB_TIP || k == com.staros.vr.input.HandMath.INDEX_TIP)
                 val c = if (tipPinch) HAND_PINCH else joint
                 val s = if (k % 4 == 0 && k > 0) 0.016f else 0.014f
-                solid.f4("uColor", c[0] * dim, c[1] * dim, c[2] * dim, c[3])
+                solid.f4("uColor", c[0] * dim * handLight[0], c[1] * dim * handLight[1], c[2] * dim * handLight[2], c[3])
                 solid.f1("uRim", if (ghost || tipPinch) 1.2f else 0.4f)
                 Mat4.trs(model, pts[k] + Vec3(0f, -s / 2f, 0f), Quat(), s, s, s)
                 Mat4.mul(mvp, viewProj, model)
@@ -478,8 +544,11 @@ class VrRenderer(
     }
 
     companion object {
+        private val WHITE = floatArrayOf(1f, 1f, 1f)
         const val TAG = "StarVR"
         const val DEFAULT_FLOOR_Y = -1.6f
+        /** While the SteamVR picture covers everything, an open palm must be held this long to bring Star OS back. */
+        const val PALM_STREAM_MS = 1500L
         private val HAND_GHOST = floatArrayOf(0.75f, 0.85f, 1f, 0.16f)
         private val HAND_GHOST_JOINT = floatArrayOf(0.9f, 0.95f, 1f, 0.3f)
         private val HAND_SKIN = floatArrayOf(0.86f, 0.68f, 0.56f, 1f)

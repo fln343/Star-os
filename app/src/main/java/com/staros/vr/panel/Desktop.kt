@@ -193,7 +193,7 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     }
 
     /** Draws every window for one eye. Depth is tested against the place but not written. */
-    fun draw(viewProj: FloatArray, eye: Vec3, dim: Float) {
+    fun draw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray) {
         val list = panels.filter { it.isShown }
         if (list.isEmpty()) return
         val sorted = list.sortedWith(compareBy<Panel> { it.onTop }.thenByDescending { (it.geometry.position - eye).length() })
@@ -202,6 +202,7 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         GLES30.glDepthMask(false)
         program.use()
         program.i1("uTex", 0)
+        program.f3("uLight", light[0], light[1], light[2])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         for (p in sorted) {
             if (p.onTop) GLES30.glDisable(GLES30.GL_DEPTH_TEST) else GLES30.glEnable(GLES30.GL_DEPTH_TEST)

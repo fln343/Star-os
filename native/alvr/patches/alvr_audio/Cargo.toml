@@ -1,0 +1,34 @@
+# ALVR's alvr_audio v20.14.1 (MIT, see LICENSE), unchanged except for this file:
+# rodio without its default sound-file decoders. ALVR only plays the streamed sound, and those
+# decoders brought in symphonia (MPL-2.0), which is outside Star OS's allowed licenses.
+[package]
+name = "alvr_audio"
+version = "20.14.1"
+edition = "2021"
+rust-version = "1.82"
+authors = ["alvr-org"]
+license = "MIT"
+
+[dependencies]
+alvr_common = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_session = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+alvr_sockets = { git = "https://github.com/alvr-org/ALVR", tag = "v20.14.1" }
+
+cpal = "0.15"
+rodio = { version = "0.20", default-features = false }
+serde = "1"
+
+[target.'cfg(windows)'.dependencies]
+widestring = "1"
+windows = { version = "0.60", features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pipewire = { version = "0.8.0", features = ["v0_3_49"] }
+libspa-sys = "0.8.0"

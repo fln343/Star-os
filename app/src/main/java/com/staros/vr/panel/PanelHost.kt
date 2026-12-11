@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RectF
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
@@ -75,6 +76,25 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
         return super.invalidateChildInParent(location, dirty)
     }
 
+    private var downOn: View? = null
+    private var downX = 0f
+    private var downY = 0f
+
+    /** Notices taps on our own buttons (not on web pages) for the click sound and gamepad tick. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downOn = clickableAt(e.x, e.y); downX = e.x; downY = e.y }
+            MotionEvent.ACTION_UP -> {
+                val v = downOn
+                downOn = null
+                val still = kotlin.math.abs(e.x - downX) < TAP_SLOP && kotlin.math.abs(e.y - downY) < TAP_SLOP
+                if (v != null && still && v === clickableAt(e.x, e.y)) onTap?.invoke()
+            }
+            MotionEvent.ACTION_CANCEL -> downOn = null
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
     /** True when (x, y) lands on something that reacts to a click (for gaze "look to click"). */
     fun clickableAt(x: Float, y: Float): View? = find(this, x, y)
 
@@ -107,5 +127,12 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
             out.add(RectF(r))
         }
         grabZones = out
+    }
+
+    companion object {
+        /** UI thread: a tap landed on a button of some window. */
+        var onTap: (() -> Unit)? = null
+        /** Logical px a press may move and still be a tap. */
+        const val TAP_SLOP = 14f
     }
 }

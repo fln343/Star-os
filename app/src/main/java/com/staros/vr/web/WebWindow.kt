@@ -136,7 +136,7 @@ class WebWindow(
 
     // ---------------------------------------------------------------- tabs
     private fun newTab(url: String?) {
-        val t = WebTab(act, this, desktopMode).also { it.gamepadShim = game }
+        val t = WebTab(act, this, desktopMode).also { it.gamepadShim = game; it.spatialAudio = sys.settings.spatialAudio }
         tabs.add(t)
         select(t)
         if (url != null) t.load(url) else showStartPage()
@@ -346,6 +346,8 @@ class WebWindow(
             catch (_: Throwable) { null } ?: return
         intent.addCategory(Intent.CATEGORY_BROWSABLE)
         intent.component = null; intent.selector = null
+        // A page may not hand our URI grants to another app.
+        intent.flags = 0
         val fallback = intent.getStringExtra("browser_fallback_url")
         val canOpen = intent.resolveActivity(act.packageManager) != null
         if (canOpen) {
@@ -393,7 +395,7 @@ class WebWindow(
         val url = tab.url
         val i = tabs.indexOf(tab)
         tab.destroy()
-        val fresh = WebTab(act, this, desktopMode).also { it.gamepadShim = game }
+        val fresh = WebTab(act, this, desktopMode).also { it.gamepadShim = game; it.spatialAudio = sys.settings.spatialAudio }
         if (i >= 0) tabs[i] = fresh else tabs.add(fresh)
         select(fresh)
         if (url.isNotBlank()) fresh.load(url)
@@ -429,6 +431,9 @@ class WebWindow(
 
     // ---------------------------------------------------------------- lifecycle
     fun onPause() { tabs.forEach { it.web.onPause() } }
+
+    /** Where this window is, left (-1) to right (1) of where you look: its video's sound follows. */
+    fun setPan(v: Float) { tabs.forEach { it.setPan(v) } }
     fun onResume() { tabs.forEach { it.web.onResume() } }
 
     fun close() {

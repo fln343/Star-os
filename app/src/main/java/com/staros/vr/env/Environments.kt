@@ -161,7 +161,30 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
         if (target == null && bakeFace < 0 && fade < 1f) fade = (fade + dt * 2f).coerceAtMost(1f)
     }
 
+    /** The place's average colour (0..1), for [EnvLight]. Neutral for the real room and the void. */
+    @Volatile var average = floatArrayOf(0.5f, 0.5f, 0.5f)
+        private set
+
+    private fun averageOf(def: EnvDef, photo: Bitmap?): FloatArray {
+        if (photo != null) {
+            val small = Bitmap.createScaledBitmap(photo, 32, 16, true)
+            val px = IntArray(32 * 16)
+            small.getPixels(px, 0, 32, 0, 0, 32, 16)
+            if (small !== photo) small.recycle()
+            var r = 0f; var g = 0f; var b = 0f
+            for (c in px) { r += (c shr 16 and 255); g += (c shr 8 and 255); b += (c and 255) }
+            val n = px.size * 255f
+            return floatArrayOf(r / n, g / n, b / n)
+        }
+        if (def.kind == EnvKind.DRAWN) {
+            val t = def.tint
+            return floatArrayOf((t shr 16 and 255) / 255f, (t shr 8 and 255) / 255f, (t and 255) / 255f)
+        }
+        return floatArrayOf(0.5f, 0.5f, 0.5f)
+    }
+
     private fun startBake(def: EnvDef, photo: Bitmap?) {
+        average = averageOf(def, photo)
         val shader = if (def.kind == EnvKind.PHOTO) "photo" else def.source.ifEmpty { "void" }
         bakeProgram?.release()
         bakeProgram = lib.program("bake_$shader", listOf("sky_bake.vert"),

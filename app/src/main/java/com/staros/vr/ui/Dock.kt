@@ -39,6 +39,7 @@ class Dock(private val sys: StarSystem) {
             addView(room, lp(dp(64), dp(64)))
             addView(ctx.iconButton(Glyph.Kind.GLOBE, ctx.getString(R.string.web_browser), 64, 30) { sys.openBrowser() })
             addView(ctx.iconButton(Glyph.Kind.KEYBOARD, ctx.getString(R.string.dock_keyboard), 64, 30) { sys.toggleKeyboard() })
+            addView(ctx.iconButton(Glyph.Kind.GRID, ctx.getString(R.string.dock_arrange), 64, 30) { sys.arrangeWindows() })
             addView(ctx.iconButton(Glyph.Kind.RECENTER, ctx.getString(R.string.dock_recenter), 64, 30) { sys.recenter() })
             addView(ctx.iconButton(Glyph.Kind.CAMERA, ctx.getString(R.string.dock_screenshot), 64, 30) { sys.screenshot() })
             addView(View(ctx), lp(0, 1, 1f))

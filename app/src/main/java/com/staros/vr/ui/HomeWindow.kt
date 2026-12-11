@@ -125,6 +125,18 @@ class HomeWindow(private val sys: StarSystem) {
             webGrid.addView(t)
             sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
         }
+        // VR games: SteamVR and Roblox VR from the PC, Xbox in a cinema window. Their real icons.
+        val gameGrid = TileGrid(ctx, 6, 10, 132)
+        val steam = ctx.tile(ctx.getString(R.string.steamvr_tile), null, 64) { sys.openSteamVr(roblox = false) }
+        val roblox = ctx.tile(ctx.getString(R.string.roblox_tile), null, 64) { sys.openSteamVr(roblox = true) }
+        gameGrid.addView(steam); gameGrid.addView(roblox)
+        sys.icons.get("store.steampowered.com") { b -> steam.setTileIcon(b) }
+        sys.icons.get("roblox.com") { b -> roblox.setTileIcon(b) }
+        WebCatalog.all.firstOrNull { it.id == "xbox" }?.let { a ->
+            val t = ctx.tile(a.name(lang), null, 64) { sys.openWebApp(a) }
+            gameGrid.addView(t)
+            sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
+        }
         val actions = ctx.hbox(10) {
             addView(ctx.pill(ctx.getString(R.string.env_home), Glyph.Kind.ROOM) { sys.setEnvironment(Environments.HOME.id) })
             addView(ctx.pill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE) { sys.openBrowser() })
@@ -138,6 +150,8 @@ class HomeWindow(private val sys: StarSystem) {
             addView(actions)
             addView(ctx.sectionTitle(ctx.getString(R.string.home_sites)))
             addView(webGrid, lp(Ui.MATCH, Ui.WRAP))
+            addView(ctx.sectionTitle(ctx.getString(R.string.home_games)))
+            addView(gameGrid, lp(Ui.MATCH, Ui.WRAP))
             addView(pinnedTitle)
             addView(pinnedGrid, lp(Ui.MATCH, Ui.WRAP))
         }
@@ -324,7 +338,7 @@ class HomeWindow(private val sys: StarSystem) {
 
     // ---------------------------------------------------------------- about
     private fun buildAbout(): View {
-        val licenses = try { ctx.assets.list("licenses")?.sorted() ?: emptyList() } catch (_: Throwable) { emptyList() }
+        val licenses = try { ctx.assets.list("licenses")?.filter { it.endsWith(".txt") }?.sorted() ?: emptyList() } catch (_: Throwable) { emptyList() }
         val col = ctx.vbox(10) {
             addView(ctx.hbox(16) {
                 addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(56), dp(56)))
@@ -336,10 +350,35 @@ class HomeWindow(private val sys: StarSystem) {
             addView(ctx.sectionTitle(ctx.getString(R.string.about_privacy_title)))
             addView(ctx.label(ctx.getString(R.string.about_privacy), 16f, lines = 12))
             addView(ctx.sectionTitle(ctx.getString(R.string.about_licenses)))
+            // Each notice opens on a tap, a page at a time (some are long: MediaPipe's is ~0.5 MB).
             for (f in licenses) {
-                val text = try { ctx.assets.open("licenses/$f").bufferedReader().use { it.readText() } } catch (_: Throwable) { "" }
-                addView(ctx.label(f.removeSuffix(".txt"), 17f, bold = true))
-                addView(ctx.label(text.trim(), 15f, Ui.TEXT2, lines = 0).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
+                val body = ctx.label("", 15f, Ui.TEXT2, lines = 0).apply {
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR
+                }
+                var pages = emptyList<String>()
+                var at = 0
+                val where = ctx.label("", 15f, Ui.TEXT2)
+                lateinit var nav: View
+                fun show() {
+                    body.text = pages.getOrElse(at) { "" }
+                    where.text = ctx.getString(R.string.about_page, at + 1, pages.size)
+                    nav.visibility = if (pages.size > 1) View.VISIBLE else View.GONE
+                }
+                nav = ctx.hbox(10) {
+                    addView(ctx.pill(ctx.getString(R.string.about_prev), Glyph.Kind.BACK) { if (at > 0) { at--; show() } })
+                    addView(where)
+                    addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.FORWARD) { if (at < pages.size - 1) { at++; show() } })
+                }
+                val box = ctx.vbox(8) { addView(body); addView(nav) }.apply { visibility = View.GONE }
+                val head = ctx.pill(f.removeSuffix(".txt"), Glyph.Kind.CHEVRON) {
+                    if (box.visibility == View.VISIBLE) { box.visibility = View.GONE; pages = emptyList(); body.text = ""; return@pill }
+                    val text = try { ctx.assets.open("licenses/$f").bufferedReader().use { it.readText() }.trim() } catch (_: Throwable) { "" }
+                    pages = TextPages.split(text); at = 0
+                    show()
+                    box.visibility = View.VISIBLE
+                }
+                addView(head)
+                addView(box)
             }
         }
         return pagePadding(col)
