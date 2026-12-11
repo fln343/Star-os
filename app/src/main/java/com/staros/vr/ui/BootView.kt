@@ -47,6 +47,14 @@ class BootView(context: Context, private val solidBackground: Boolean, private v
 
     override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
 
+    /** One frame at [seconds] into the animation, drawn off screen (debug previews of the animation). */
+    fun drawFrame(c: Canvas, seconds: Float) {
+        t = seconds.coerceIn(0f, total)
+        draw(c)
+    }
+
+    val seconds get() = total
+
     override fun onDraw(c: Canvas) {
         if (solidBackground) c.drawColor(Color.BLACK)
         val w = width.toFloat(); val h = height.toFloat()

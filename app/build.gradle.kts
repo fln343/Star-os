@@ -151,4 +151,6 @@ dependencies {
         exclude(group = "org.checkerframework")
     }
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in local unit tests; the real one (public domain) reads the Lichess samples.
+    testImplementation("org.json:json:20240303")
 }
