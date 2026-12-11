@@ -43,6 +43,13 @@ class SolidObject(var position: Vec3, var size: Float, var color: FloatArray) {
     var glow = 0f
 }
 
+/** Something 3D drawn into the scene after the place and before the windows (the chess table). GL thread. */
+interface SceneLayer {
+    fun glDraw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray)
+    /** Frees its GL objects (it was taken out of the scene). */
+    fun glRelease()
+}
+
 /** A full-view picture shown instead of the place (SteamVR streaming). Called on the GL thread. */
 interface StreamLayer {
     /** Once a frame before the eyes are drawn: the two eye textures to show, or null for the normal scene. */
@@ -76,6 +83,8 @@ class VrRenderer(
     /** Runs every frame on the GL thread with dt in seconds. */
     var onFrame: ((Float) -> Unit)? = null
     val solids = ArrayList<SolidObject>()
+    /** GL thread only: add and remove with [gl]-posted blocks. */
+    val layers = ArrayList<SceneLayer>()
 
     var screen = ScreenGeometry(2400, 1080, 150f, 68f)
     @Volatile var fps = 0f
@@ -112,6 +121,8 @@ class VrRenderer(
     @Volatile var displayDegrees = 90
     private var passProg: Program? = null
     @Volatile var dwellProgress = 0f
+    /** Look-to-click on a 3D object (the chess board); GL thread. */
+    var sceneDwellProgress = 0f
     /** True once something (ARCore) tracks walking; otherwise the head only turns. */
     @Volatile var positionTracked = false
     /** The GPU's name, for choosing a quality preset. */
@@ -356,6 +367,7 @@ class VrRenderer(
             if (b > 0.01f) drawPassthrough(e, dim, b)
         }
         drawSolids(eye, dim)
+        for (l in layers) l.glDraw(viewProj, eye, dim, panelLight)
         desktop.draw(viewProj, eye, dim, panelLight)
         drawHands(eye, dim)
         drawPointers(eye)
@@ -499,15 +511,16 @@ class VrRenderer(
         for (p in input.pointers) {
             if (!p.active) continue
             if (p.kind == Pointer.Kind.GAZE && input.handsActive) continue
-            val t = if (p.hoverPanel != null) p.hitT else 2.5f
+            val scene = p.sceneT
+            val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
             val size = 0.022f * t
             Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
             Mat4.mul(mvp, viewProj, model)
             reticle.mat4("uMvp", mvp)
             val gaze = p.kind == Pointer.Kind.GAZE
-            reticle.f1("uProgress", if (gaze) dwellProgress else 0f)
-            reticle.f1("uActive", if (p.hoverPanel != null && (reticleActive || !gaze)) 1f else 0f)
+            reticle.f1("uProgress", if (gaze) maxOf(dwellProgress, sceneDwellProgress) else 0f)
+            reticle.f1("uActive", if ((p.hoverPanel != null || scene > 0f) && (reticleActive || !gaze)) 1f else 0f)
             reticle.f1("uPressed", if (p.pressed) 1f else 0f)
             reticle.f3("uColor", 1f, 1f, 1f)
             quad.draw()

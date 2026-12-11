@@ -29,6 +29,8 @@ class Pointer(val kind: Kind) {
     var hoverU = 0f
     var hoverV = 0f
     var hitT = 2f
+    /** A 3D object (not a window) under the pointer at this distance, or 0: set by that object each frame. */
+    var sceneT = 0f
     var mode = Mode.NONE
         internal set
 

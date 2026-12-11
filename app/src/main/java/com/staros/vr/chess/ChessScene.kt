@@ -1,0 +1,615 @@
+package com.staros.vr.chess
+
+import android.graphics.Bitmap
+import android.opengl.GLES30
+import android.opengl.GLUtils
+import com.staros.vr.gl.Mesh
+import com.staros.vr.gl.Program
+import com.staros.vr.gl.ShaderLib
+import com.staros.vr.input.InputRouter
+import com.staros.vr.input.Pointer
+import com.staros.vr.vr.Mat4
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.SceneLayer
+import com.staros.vr.vr.Vec3
+import java.nio.ByteBuffer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * The chess table in the scene: board, pieces, shadows and the move marks, and playing on it with
+ * hands, gaze or a tap. Everything here runs on the GL thread; the game itself lives on the UI
+ * thread and talks to this through [show] (a new [BoardSnapshot]) and the callbacks.
+ */
+class ChessScene(
+    private val lib: () -> ShaderLib,
+    /** Runs a block on the UI thread. */
+    private val post: (() -> Unit) -> Unit,
+) : SceneLayer {
+    val layout = BoardLayout()
+    @Volatile var visible = true
+    @Volatile var theme = ChessTheme.WOOD
+    /** The person put a piece down: the move (UCI) and the snapshot it was made on. UI thread. */
+    var onMove: ((String, Int) -> Unit)? = null
+    /** Sounds and small events. UI thread. */
+    var onEvent: ((Event) -> Unit)? = null
+    enum class Event { PICKED, ILLEGAL, PROMOTION }
+
+    @Volatile private var incoming: BoardSnapshot? = null
+    private var snap: BoardSnapshot? = null
+    private val interaction = BoardInteraction(NoRules)
+
+    // ---- what is drawn
+    private class Shown(var square: Int, var piece: Int) {
+        var x = 0f; var y = 0f; var z = 0f
+        var alpha = 1f
+        var fromX = 0f; var fromZ = 0f; var animT = 1f; var hop = 0f
+    }
+    private val shown = ArrayList<Shown>()
+    private val ghosts = ArrayList<Shown>() // taken pieces fading out
+    private var held: Shown? = null
+    private var heldX = 0f; private var heldY = 0f; private var heldZ = 0f
+    private var pendingFrom = -1; private var pendingTo = -1; private var pendingTime = 0f
+    private var hover = -1
+    private var holder = -1   // which pointer holds the piece
+    private var near = false  // held by hand closeness (not by ray)
+    private val wasPressed = BooleanArray(3)
+    private var dwellSquare = -1; private var dwellTime = 0f
+    var dwellProgress = 0f; private set
+    private var time = 0f
+    private var marksDirty = true
+
+    // ---- GL objects
+    private var ready = false
+    private var prog: Program? = null
+    private var boardProg: Program? = null
+    private var shadowProg: Program? = null
+    private val pieces = arrayOfNulls<Mesh>(7)
+    private var tableMesh: Mesh? = null
+    private var tableHeight = -1f
+    private var slab: Mesh? = null
+    private var quad: Mesh? = null
+    private var topTex = 0
+    private var marksTex = 0
+    @Volatile private var pendingArt: Bitmap? = null
+    private val model = FloatArray(16)
+    private val mvp = FloatArray(16)
+
+    /** A new position (UI thread). */
+    fun show(s: BoardSnapshot) { incoming = s }
+
+    /** The board's picture, made off the GL thread; uploaded at the next frame. */
+    fun setArt(b: Bitmap) { pendingArt?.recycle(); pendingArt = b }
+
+    // ================================================================ per frame (input)
+
+    /** Once a frame on the GL thread, before drawing. [floorY] is the floor's height in the world. */
+    fun glFrame(dt: Float, input: InputRouter, dwellOn: Boolean, dwellSeconds: Float, floorY: Float) {
+        time += dt
+        takeSnapshot()
+        for (s in shown) if (s.animT < 1f) s.animT = (s.animT + dt / ANIM).coerceAtMost(1f)
+        ghosts.removeAll { it.alpha -= dt / 0.3f; it.alpha <= 0f }
+        if (pendingTo >= 0) { pendingTime += dt; if (pendingTime > 3f) cancelPending() }
+        ensureTable(floorY)
+        if (!visible) { clearPointers(input); return }
+
+        var newHover = -1
+        val promo = interaction.promotion
+        for ((i, p) in input.pointers.withIndex()) {
+            val edge = p.pressed && !wasPressed[i]
+            val up = !p.pressed && wasPressed[i]
+            wasPressed[i] = p.pressed
+            p.sceneT = 0f
+            if (!p.active) { if (holder == i) drop(-1); continue }
+            if (p.kind == Pointer.Kind.GAZE && input.handsActive) continue
+            val mine = holder == i
+            if (p.hoverPanel != null && !mine) continue // a window in front takes it
+
+            if (promo != null) {
+                val (pick, t) = promotionAt(p)
+                p.sceneT = if (pick != 0) t else if (isOnBoard(p)) rayT(p) ?: 0f else 0f
+                // A press on a choice takes it; a press on the board elsewhere puts the pawn back.
+                if (edge && (pick != 0 || isOnBoard(p))) handle(interaction.choosePromotion(if (pick != 0) pick else null))
+                continue
+            }
+
+            // A hand close to a piece takes it directly.
+            val pinch = p.pinchPoint
+            if (edge && holder < 0 && p.kind != Pointer.Kind.GAZE && pinch != null) {
+                val l = layout.toLocal(pinch)
+                val sq = pieceNear(l)
+                if (sq >= 0) {
+                    handle(interaction.press(sq))
+                    if (interaction.holding) { holder = i; near = true; startHold(sq) }
+                    continue
+                }
+            }
+            if (mine && near && pinch != null) {
+                val l = layout.toLocal(pinch)
+                heldX = l.x; heldZ = l.z; heldY = (l.y - 0.4f).coerceIn(0.15f, 3f)
+                newHover = layout.squareAt(l.x, l.z)
+                if (up) drop(newHover)
+                continue
+            }
+
+            // Pointing: at a piece or at the board.
+            val hit = aim(p)
+            if (hit == null) {
+                if (mine && up) drop(-1)
+                continue
+            }
+            p.sceneT = hit.second
+            val sq = hit.first
+            newHover = sq
+            if (mine) {
+                val l = layout.rayHit(p.origin, p.dir)
+                if (l != null) { heldX = l.x; heldZ = l.z; heldY = 0.7f }
+                if (up) drop(sq)
+                continue
+            }
+            if (edge && holder < 0) {
+                val e = interaction.press(sq)
+                handle(e)
+                if (interaction.holding) { holder = i; near = false; startHold(interaction.selected) }
+            }
+        }
+
+        // Look and wait (no hands, no buttons): a click on the square under the gaze.
+        val g = input.gaze
+        val gazeSq = if (dwellOn && !input.handsActive && holder < 0 && g.hoverPanel == null && interaction.promotion == null)
+            aim(g)?.first ?: -1 else -1
+        val clickable = gazeSq >= 0 && (snap?.rules?.canPick(gazeSq) == true || interaction.targets.contains(gazeSq))
+        if (clickable && gazeSq == dwellSquare) {
+            dwellTime += dt
+            if (dwellTime >= dwellSeconds) {
+                dwellTime = 0f
+                handle(interaction.press(gazeSq))
+                if (interaction.holding) handle(interaction.release(gazeSq))
+            }
+        } else { dwellSquare = if (clickable) gazeSq else -1; dwellTime = 0f }
+        dwellProgress = if (dwellSquare >= 0) (dwellTime / dwellSeconds).coerceIn(0f, 1f) else 0f
+
+        if (newHover != hover) hover = newHover
+    }
+
+    private fun clearPointers(input: InputRouter) {
+        for ((i, p) in input.pointers.withIndex()) { p.sceneT = 0f; wasPressed[i] = p.pressed }
+        if (holder >= 0) drop(-1)
+        dwellProgress = 0f
+    }
+
+    private fun startHold(sq: Int) {
+        held = shown.firstOrNull { it.square == sq }
+        heldX = layout.localX(sq); heldZ = layout.localZ(sq); heldY = 0.7f
+        marksDirty = true
+        post { onEvent?.invoke(Event.PICKED) }
+    }
+
+    private fun drop(sq: Int) {
+        holder = -1
+        handle(interaction.release(sq))
+        held = null
+        marksDirty = true
+    }
+
+    private fun handle(e: BoardInteraction.Effect?) {
+        when (e) {
+            null -> {}
+            is BoardInteraction.Effect.Move -> {
+                val s = snap
+                val from = Position.square(e.uci.substring(0, 2)); val to = Position.square(e.uci.substring(2, 4))
+                if (from == pendingFrom && to == pendingTo) {
+                    // The promotion was chosen: the pawn already stands there and becomes the new piece.
+                    val type = Piece.type(e.uci[4])
+                    shown.firstOrNull { it.square == to }?.let { if (type != 0) it.piece = if (it.piece > 0) type else -type }
+                    pendingTime = 0f
+                    marksDirty = true
+                } else {
+                    pendingFrom = from; pendingTo = to; pendingTime = 0f
+                    applyPending()
+                }
+                val seq = s?.seq ?: -1
+                post { onMove?.invoke(e.uci, seq) }
+            }
+            BoardInteraction.Effect.Illegal -> post { onEvent?.invoke(Event.ILLEGAL) }
+            is BoardInteraction.Effect.AskPromotion -> {
+                // The pawn waits on its new square while the person chooses.
+                pendingFrom = e.from; pendingTo = e.to; pendingTime = -60f
+                applyPending()
+                post { onEvent?.invoke(Event.PROMOTION) }
+            }
+            is BoardInteraction.Effect.Picked, BoardInteraction.Effect.Cleared -> {
+                if (e == BoardInteraction.Effect.Cleared && pendingTo >= 0 && interaction.promotion == null) cancelPending()
+            }
+        }
+        held = if (interaction.holding) shown.firstOrNull { it.square == interaction.selected } else null
+        marksDirty = true
+    }
+
+    /** Shows the person's move at once, before the game confirms it. */
+    private fun applyPending() {
+        shown.removeAll { it.square == pendingTo }
+        shown.firstOrNull { it.square == pendingFrom }?.let { it.square = pendingTo; it.animT = 1f; place(it) }
+        marksDirty = true
+    }
+
+    private fun cancelPending() {
+        pendingFrom = -1; pendingTo = -1
+        snap?.let { rebuild(it, null) }
+    }
+
+    private fun takeSnapshot() {
+        val s = incoming ?: return
+        incoming = null
+        val old = snap
+        snap = s
+        pendingFrom = -1; pendingTo = -1
+        val flipped = old != null && old.whiteNear != s.whiteNear
+        layout.whiteNear = s.whiteNear
+        interaction.rules = s.rules ?: NoRules
+        interaction.clear()
+        if (holder >= 0) holder = -1
+        held = null
+        // The next move in this game: it slides there (a move made by hand is already there, but
+        // its rook still slides when castling), and a taken piece fades.
+        val m = s.move
+        val next = old != null && !flipped && s.seq == old.seq + 1 && m != null
+        rebuild(s, if (next) m else null)
+        if (next && m!!.captured != 0 && (!m.byHand || m.capturedSquare != m.to)) {
+            ghosts.add(Shown(m.capturedSquare, m.captured).also { place(it); it.alpha = 0.999f })
+        }
+        marksDirty = true
+    }
+
+    private fun rebuild(s: BoardSnapshot, move: MoveInfo?) {
+        shown.clear()
+        for (sq in 0 until 64) {
+            val p = s.board[sq]
+            if (p == 0) continue
+            val sh = Shown(sq, p); place(sh)
+            if (move != null && ((sq == move.to && !move.byHand) || (sq == move.rookTo && move.rookFrom >= 0))) {
+                val from = if (sq == move.to) move.from else move.rookFrom
+                sh.fromX = layout.localX(from); sh.fromZ = layout.localZ(from); sh.animT = 0f
+                sh.hop = if (abs(p) == Piece.KNIGHT) 1.2f else 0.35f
+            }
+            shown.add(sh)
+        }
+    }
+
+    private fun place(s: Shown) { s.x = layout.localX(s.square); s.z = layout.localZ(s.square); s.y = 0f }
+
+    // ================================================================ aiming
+
+    /** The square a pointer aims at (a piece standing on it, or the board under it) and the distance in metres. */
+    private fun aim(p: Pointer): Pair<Int, Float>? {
+        val o = layout.toLocal(p.origin)
+        val d = localDir(p.dir)
+        var best = -1; var bestT = Float.MAX_VALUE
+        for (s in shown) {
+            if (s === held) continue
+            val t = cylinder(o, d, s.x, s.z, 0.38f, ChessMeshes.height(abs(s.piece)))
+            if (t != null && t < bestT) { bestT = t; best = s.square }
+        }
+        val plane = layout.rayDistance(p.origin, p.dir)
+        if (plane != null && plane < bestT) {
+            val l = layout.rayHit(p.origin, p.dir)!!
+            if (layout.onBoard(l.x, l.z)) { val sq = layout.squareAt(l.x, l.z); return sq to plane }
+            return null
+        }
+        return if (best >= 0) best to bestT else null
+    }
+
+    private fun isOnBoard(p: Pointer): Boolean {
+        val l = layout.rayHit(p.origin, p.dir) ?: return false
+        return layout.onBoard(l.x, l.z)
+    }
+
+    private fun rayT(p: Pointer) = layout.rayDistance(p.origin, p.dir)
+
+    /** The direction in board units (so distances stay in metres along the ray). */
+    private fun localDir(d: Vec3): Vec3 {
+        val a = layout.toLocal(layout.center + d)
+        val b = layout.toLocal(layout.center)
+        return a - b
+    }
+
+    /** Where a ray enters an upright cylinder (board units), as metres along the ray. */
+    private fun cylinder(o: Vec3, d: Vec3, cx: Float, cz: Float, r: Float, h: Float): Float? {
+        val ox = o.x - cx; val oz = o.z - cz
+        val a = d.x * d.x + d.z * d.z
+        if (a < 1e-9f) return null
+        val b = 2 * (ox * d.x + oz * d.z)
+        val c = ox * ox + oz * oz - r * r
+        val disc = b * b - 4 * a * c
+        if (disc < 0) return null
+        val sq = sqrt(disc)
+        for (t in floatArrayOf((-b - sq) / (2 * a), (-b + sq) / (2 * a))) {
+            if (t <= 0f) continue
+            val y = o.y + d.y * t
+            if (y in 0f..h) return t
+        }
+        // From above: the top.
+        if (abs(d.y) > 1e-6f) {
+            val t = (h - o.y) / d.y
+            if (t > 0f) { val x = ox + d.x * t; val z = oz + d.z * t; if (x * x + z * z <= r * r) return t }
+        }
+        return null
+    }
+
+    /** A piece the person may take within a hand's reach of board-local [l], or -1. */
+    private fun pieceNear(l: Vec3): Int {
+        val rules = snap?.rules ?: return -1
+        var best = -1; var bestD = 0.75f
+        for (s in shown) {
+            if (!rules.canPick(s.square)) continue
+            val h = ChessMeshes.height(abs(s.piece))
+            if (l.y < -0.3f || l.y > h + 0.9f) continue
+            val dd = sqrt((l.x - s.x) * (l.x - s.x) + (l.z - s.z) * (l.z - s.z))
+            if (dd < bestD) { bestD = dd; best = s.square }
+        }
+        return best
+    }
+
+    /** The promotion choice under the pointer (Piece type, or 0) and how far along the ray it is. */
+    private fun promotionAt(p: Pointer): Pair<Int, Float> {
+        val (_, to) = interaction.promotion ?: return 0 to 0f
+        val o = layout.toLocal(p.origin); val d = localDir(p.dir)
+        for ((k, type) in PROMOTIONS.withIndex()) {
+            val c = promotionSpot(to, k)
+            val cx = c.x - o.x; val cy = c.y + 0.55f - o.y; val cz = c.z - o.z
+            val t = (cx * d.x + cy * d.y + cz * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z)
+            if (t <= 0f) continue
+            val px = o.x + d.x * t - c.x; val py = o.y + d.y * t - (c.y + 0.55f); val pz = o.z + d.z * t - c.z
+            if (px * px + py * py + pz * pz < 0.5f * 0.5f) return type to t
+        }
+        return 0 to 0f
+    }
+
+    private fun promotionSpot(to: Int, k: Int): Vec3 {
+        val x = layout.localX(to); val z = layout.localZ(to)
+        // In a row across the board, kept on it.
+        val start = (x - 1.6f).coerceIn(-3.6f, 3.6f - 3.3f)
+        return Vec3(start + k * 1.1f, 1.4f, z.coerceIn(-3.2f, 3.2f))
+    }
+
+    // ================================================================ drawing
+
+    override fun glDraw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray) {
+        if (!visible) return
+        if (!ready) initGl()
+        uploadArt()
+        if (marksDirty) uploadMarks()
+        val pr = prog ?: return
+        val sq = layout.square
+        val q = Quat.axisAngle(0f, 1f, 0f, layout.yaw)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+
+        // Table and the board's sides.
+        pr.use()
+        pr.f3("uEye", eye.x, eye.y, eye.z)
+        pr.f3("uLight", light[0], light[1], light[2])
+        pr.f1("uFade", dim)
+        pr.f1("uAlpha", 1f)
+        pr.f3("uGlow", 0f, 0f, 0f)
+        val fr = theme.frame
+        material(pr, floatArrayOf(0.34f, 0.21f, 0.12f), floatArrayOf(0.22f, 0.13f, 0.07f), 1, 0.25f, 30f, 3.3f)
+        tableMesh?.let { drawMesh(pr, it, viewProj, layout.toWorld(0f, -SLAB, 0f), q, sq) }
+        material(pr, fr, floatArrayOf(fr[0] * 0.7f, fr[1] * 0.7f, fr[2] * 0.7f), if (theme == ChessTheme.WOOD) 1 else 2, 0.3f, 40f, 9.1f)
+        slab?.let { drawMesh(pr, it, viewProj, layout.toWorld(0f, 0f, 0f), q, sq) }
+
+        // The top with its marks.
+        boardProg?.let { bp ->
+            bp.use()
+            val rot = q * Quat.axisAngle(1f, 0f, 0f, (-PI / 2).toFloat())
+            Mat4.trs(model, layout.toWorld(0f, 0.002f, 0f), rot, 2 * BoardLayout.HALF * sq, 2 * BoardLayout.HALF * sq, 1f)
+            Mat4.mul(mvp, viewProj, model)
+            bp.mat4("uMvp", mvp)
+            bp.f1("uHalf", BoardLayout.HALF)
+            bp.f3("uLight", light[0], light[1], light[2])
+            bp.f1("uFade", dim)
+            bp.f1("uFlip", if (layout.whiteNear) 0f else 1f)
+            if (hover >= 0) bp.f2("uHover", (hover % 8).toFloat(), (hover / 8).toFloat()) else bp.f2("uHover", -1f, -1f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, topTex); bp.i1("uTex", 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, marksTex); bp.i1("uMarks", 1)
+            quad?.draw()
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
+
+        // Soft shadows: the board on the table, each piece on the board.
+        shadowProg?.let { sp ->
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            sp.use()
+            sp.f1("uSquare", 1f)
+            shadowQuad(sp, viewProj, q, 0.25f, -SLAB + 0.004f, 0.35f, 2 * BoardLayout.HALF * 1.22f, 0.55f * dim)
+            sp.f1("uSquare", 0f)
+            for (s in shown) {
+                val (x, y, z) = posOf(s)
+                val r = ChessMeshes.baseRadius(abs(s.piece)) * (2.5f + y * 0.6f)
+                shadowQuad(sp, viewProj, q, x + 0.08f + y * 0.12f, 0.006f, z - 0.1f - y * 0.15f, r, (0.55f / (1f + y)) * dim * s.alpha)
+            }
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+
+        // Pieces.
+        pr.use()
+        val selected = interaction.selected
+        for (s in shown) drawPiece(pr, viewProj, q, s, if (s.square == selected) GLOW_SELECTED else if (s.square == hover && snap?.rules?.canPick(s.square) == true) GLOW_HOVER else null)
+        if (ghosts.isNotEmpty()) {
+            GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            for (s in ghosts) drawPiece(pr, viewProj, q, s, null)
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+        interaction.promotion?.let { (from, to) ->
+            val white = (snap?.board?.get(from) ?: 1) > 0
+            for ((k, type) in PROMOTIONS.withIndex()) {
+                val c = promotionSpot(to, k)
+                val bob = 0.06f * sin(time * 3f + k)
+                val ghost = Shown(-1, if (white) type else -type).apply { x = c.x; y = c.y + bob; z = c.z }
+                drawPiece(pr, viewProj, Quat.axisAngle(0f, 1f, 0f, layout.yaw + time * 0.8f), ghost, GLOW_HOVER, upright = true)
+            }
+        }
+    }
+
+    private fun drawPiece(pr: Program, viewProj: FloatArray, q: Quat, s: Shown, glow: FloatArray?, upright: Boolean = false) {
+        val type = abs(s.piece)
+        val mesh = pieces[type] ?: return
+        val white = s.piece > 0
+        val t = theme
+        material(pr, if (white) t.whiteBase else t.blackBase, if (white) t.whiteGrain else t.blackGrain, t.pattern, t.spec, t.shine,
+            type * 1.7f + if (white) 0f else 11f)
+        pr.f1("uAlpha", s.alpha)
+        if (glow != null) pr.f3("uGlow", glow[0], glow[1], glow[2]) else pr.f3("uGlow", 0f, 0f, 0f)
+        val (x, y, z) = if (upright) Triple(s.x, s.y, s.z) else posOf(s)
+        // Knights look at the other side.
+        val faceAway = white == layout.whiteNear
+        val rot = if (upright) q else q * Quat.axisAngle(0f, 1f, 0f, if (faceAway) 0f else PI.toFloat())
+        drawMesh(pr, mesh, viewProj, layout.toWorld(x, y, z), rot, layout.square)
+        pr.f1("uAlpha", 1f)
+    }
+
+    private fun posOf(s: Shown): Triple<Float, Float, Float> {
+        if (s === held) return Triple(heldX, heldY, heldZ)
+        if (s.animT < 1f) {
+            val k = ease(s.animT)
+            val x = s.fromX + (s.x - s.fromX) * k
+            val z = s.fromZ + (s.z - s.fromZ) * k
+            return Triple(x, s.hop * sin(PI.toFloat() * k), z)
+        }
+        if (s.alpha < 1f) return Triple(s.x, -(1f - s.alpha) * 0.4f, s.z)
+        return Triple(s.x, s.y, s.z)
+    }
+
+    private fun ease(t: Float): Float { val u = t.coerceIn(0f, 1f); return u * u * (3 - 2 * u) }
+
+    private fun material(pr: Program, base: FloatArray, base2: FloatArray, pattern: Int, spec: Float, shine: Float, seed: Float) {
+        pr.f3("uBase", base[0], base[1], base[2])
+        pr.f3("uBase2", base2[0], base2[1], base2[2])
+        pr.i1("uPattern", pattern)
+        pr.f1("uSpec", spec)
+        pr.f1("uShine", shine)
+        pr.f1("uSeed", seed)
+    }
+
+    private fun drawMesh(pr: Program, mesh: Mesh, viewProj: FloatArray, at: Vec3, q: Quat, scale: Float) {
+        Mat4.trs(model, at, q, scale, scale, scale)
+        Mat4.mul(mvp, viewProj, model)
+        pr.mat4("uMvp", mvp)
+        pr.mat4("uModel", model)
+        mesh.draw()
+    }
+
+    private fun shadowQuad(sp: Program, viewProj: FloatArray, q: Quat, x: Float, y: Float, z: Float, size: Float, strength: Float) {
+        if (strength <= 0.005f) return
+        val rot = q * Quat.axisAngle(1f, 0f, 0f, (-PI / 2).toFloat())
+        val s = size * layout.square
+        Mat4.trs(model, layout.toWorld(x, y, z), rot, s, s, 1f)
+        Mat4.mul(mvp, viewProj, model)
+        sp.mat4("uMvp", mvp)
+        sp.f1("uStrength", strength)
+        quad?.draw()
+    }
+
+    // ================================================================ GL resources
+
+    private fun initGl() {
+        val l = lib()
+        prog = l.program("chess", listOf("chess.vert"), listOf("common.glsl", "chess.frag"))
+        boardProg = l.program("chessboard", listOf("chessquad.vert"), listOf("chessboard.frag"))
+        shadowProg = l.program("chessshadow", listOf("chessquad.vert"), listOf("chessshadow.frag"))
+        for (t in Piece.PAWN..Piece.KING) pieces[t] = mesh(ChessMeshes.piece(t))
+        slab = mesh(ChessMeshes.boardSlab(BoardLayout.HALF, SLAB))
+        quad = Mesh.quad()
+        topTex = texture(GLES30.GL_LINEAR_MIPMAP_LINEAR, GLES30.GL_LINEAR)
+        // Until the picture is made: plain mid brown.
+        val plain = Bitmap.createBitmap(intArrayOf(0xFF6B4A30.toInt()), 1, 1, Bitmap.Config.ARGB_8888)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, plain, 0)
+        plain.recycle()
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        marksTex = texture(GLES30.GL_NEAREST, GLES30.GL_NEAREST)
+        ready = true
+        marksDirty = true
+    }
+
+    private fun mesh(v: FloatArray) = Mesh(v, ChessMeshes.STRIDE, listOf(0 to 3, 1 to 3))
+
+    private fun texture(minF: Int, magF: Int): Int {
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, minF)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, magF)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        return id[0]
+    }
+
+    private fun uploadArt() {
+        val b = pendingArt ?: return
+        pendingArt = null
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, topTex)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        b.recycle()
+    }
+
+    private fun uploadMarks() {
+        marksDirty = false
+        val m = ByteArray(64 * 4)
+        fun mark(sq: Int, kind: Int) { if (sq in 0..63) m[sq * 4] = kind.toByte() }
+        val s = snap
+        if (s != null) {
+            if (pendingTo >= 0) { mark(pendingFrom, 1); mark(pendingTo, 1) } else { mark(s.lastFrom, 1); mark(s.lastTo, 1) }
+            if (pendingTo < 0) mark(s.checkSquare, 5)
+        }
+        val sel = interaction.selected
+        if (sel >= 0) {
+            mark(sel, 2)
+            for (t in interaction.targets) mark(t, if (s != null && s.board[t] != 0) 4 else 3)
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, marksTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 8, 8, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.wrap(m))
+    }
+
+    /** The table reaches the floor: rebuilt when the board moves up or down a lot. */
+    private fun ensureTable(floorY: Float) {
+        if (!ready) return
+        val h = ((layout.center.y - floorY) / layout.square - SLAB).coerceIn(6f, 30f)
+        if (tableMesh != null && abs(h - tableHeight) < 0.5f) return
+        tableMesh?.release()
+        tableMesh = mesh(ChessMeshes.table(6.8f, h))
+        tableHeight = h
+    }
+
+    override fun glRelease() {
+        prog?.release(); boardProg?.release(); shadowProg?.release()
+        prog = null; boardProg = null; shadowProg = null
+        for (i in pieces.indices) { pieces[i]?.release(); pieces[i] = null }
+        tableMesh?.release(); tableMesh = null; slab?.release(); slab = null; quad?.release(); quad = null
+        if (topTex != 0) GLES30.glDeleteTextures(2, intArrayOf(topTex, marksTex), 0)
+        topTex = 0; marksTex = 0
+        pendingArt?.recycle(); pendingArt = null
+        ready = false
+    }
+
+    private object NoRules : BoardRules {
+        override fun canPick(sq: Int) = false
+        override fun targets(sq: Int) = IntArray(0)
+        override fun needsPromotion(from: Int, to: Int) = false
+    }
+
+    companion object {
+        /** The board's thickness, in squares. */
+        const val SLAB = 0.45f
+        const val ANIM = 0.32f
+        private val PROMOTIONS = intArrayOf(Piece.QUEEN, Piece.ROOK, Piece.BISHOP, Piece.KNIGHT)
+        private val GLOW_SELECTED = floatArrayOf(0.10f, 0.45f, 0.25f)
+        private val GLOW_HOVER = floatArrayOf(0.12f, 0.22f, 0.30f)
+    }
+}

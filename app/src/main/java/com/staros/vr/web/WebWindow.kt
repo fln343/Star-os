@@ -342,7 +342,11 @@ class WebWindow(
         if (!ok) sys.toasts.show(ctx.getString(R.string.lib_open_failed))
     }
 
+    /** Gets first look at links that would leave the browser (a sign-in returning to Star OS). */
+    var interceptExternal: ((Uri) -> Boolean)? = null
+
     override fun onExternal(tab: WebTab, uri: Uri) {
+        if (interceptExternal?.invoke(uri) == true) return
         val intent = try { if (uri.scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri) }
             catch (_: Throwable) { null } ?: return
         intent.addCategory(Intent.CATEGORY_BROWSABLE)

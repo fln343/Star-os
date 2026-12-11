@@ -30,7 +30,7 @@ object ChessMeshes {
 
     /** How tall each piece is (for picking it up by hand). */
     fun height(type: Int): Float = when (type) {
-        Piece.PAWN -> 0.89f; Piece.KNIGHT -> 1.18f; Piece.BISHOP -> 1.27f
+        Piece.PAWN -> 0.89f; Piece.KNIGHT -> 1.20f; Piece.BISHOP -> 1.27f
         Piece.ROOK -> 1.02f; Piece.QUEEN -> 1.41f; Piece.KING -> 1.56f; else -> 1f
     }
 
@@ -150,13 +150,18 @@ object ChessMeshes {
             .curve(0.30f, 0.14f, 0.27f, 0.19f, 3)
             .p(0.27f, 0.25f).p(0.25f, 0.29f).p(0f, 0.29f)
         out.add(lathe(baseProfile))
-        // Side outline (x forward, y up), counter-clockwise.
+        // Side outline (x forward, y up), counter-clockwise: chest, throat, jaw, mouth, nose, face,
+        // ear, mane and the back of the neck.
         val outline = floatArrayOf(
-            -0.21f, 0.27f, 0.21f, 0.27f, 0.235f, 0.40f, 0.19f, 0.52f, 0.23f, 0.60f, 0.35f, 0.66f,
-            0.42f, 0.74f, 0.42f, 0.82f, 0.34f, 0.90f, 0.20f, 1.00f, 0.15f, 1.08f, 0.12f, 1.18f,
-            0.03f, 1.08f, -0.08f, 1.04f, -0.18f, 0.92f, -0.24f, 0.74f, -0.26f, 0.52f, -0.24f, 0.36f,
+            -0.22f, 0.27f, 0.20f, 0.27f, 0.255f, 0.40f, 0.20f, 0.53f, 0.25f, 0.61f, 0.39f, 0.67f,
+            0.465f, 0.715f, 0.395f, 0.76f, 0.48f, 0.785f, 0.475f, 0.85f, 0.41f, 0.90f, 0.25f, 0.975f,
+            0.165f, 1.045f, 0.175f, 1.13f, 0.12f, 1.20f, 0.055f, 1.11f, -0.04f, 1.10f, -0.15f, 1.02f,
+            -0.235f, 0.88f, -0.28f, 0.68f, -0.275f, 0.48f, -0.24f, 0.34f,
         )
-        val head = extrude(outline) { x -> 0.125f - 0.045f * ((x - 0.08f) / 0.34f).coerceIn(0f, 1f) }
+        // Set back a little so the muzzle stays over its own square.
+        val back = 0.04f
+        val shifted = FloatArray(outline.size) { if (it % 2 == 0) outline[it] - back else outline[it] }
+        val head = extrude(shifted) { x -> 0.135f - 0.06f * ((x + back - 0.05f) / 0.42f).coerceIn(0f, 1f) }
         // Face -z: x (forward in the outline) becomes -z.
         val rotated = FloatArray(head.size)
         var i = 0
@@ -279,18 +284,44 @@ object ChessMeshes {
         val b = Builder()
         fun x(i: Int) = outline[2 * i]
         fun y(i: Int) = outline[2 * i + 1]
-        // Front (+z) and back (-z).
+        // Faces follow z = ±w(x): their normal is (-w'(x), 0, ±1), the same at every corner that
+        // shares an x, so the flat sides shade evenly.
+        fun slope(xx: Float) = (halfWidth(xx + 1e-3f) - halfWidth(xx - 1e-3f)) / 2e-3f
         var t = 0
         while (t < tris.size) {
-            val a = tris[t]; val c = tris[t + 1]; val d = tris[t + 2]
-            b.tri(x(a), y(a), halfWidth(x(a)), x(c), y(c), halfWidth(x(c)), x(d), y(d), halfWidth(x(d)))
-            b.tri(x(a), y(a), -halfWidth(x(a)), x(d), y(d), -halfWidth(x(d)), x(c), y(c), -halfWidth(x(c)))
+            val c0 = tris[t]; val c1 = tris[t + 1]; val c2 = tris[t + 2]
+            for (side in intArrayOf(1, -1)) {
+                val order = if (side > 0) intArrayOf(c0, c1, c2) else intArrayOf(c0, c2, c1)
+                for (c in order) {
+                    val xx = x(c); val w = halfWidth(xx); val sl = slope(xx)
+                    val l = sqrt(sl * sl + 1f)
+                    b.vertex(xx, y(c), side * w, -sl / l, 0f, side / l)
+                }
+            }
             t += 3
+        }
+        // Walls: rounded across gentle corners, sharp at the ear, mouth and chin.
+        val ex = FloatArray(n); val ey = FloatArray(n)
+        for (i in 0 until n) {
+            val j = (i + 1) % n
+            val dx = x(j) - x(i); val dy = y(j) - y(i)
+            val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-6f)
+            ex[i] = dy / l; ey[i] = -dx / l // outward for a counter-clockwise outline
+        }
+        fun corner(i: Int, edge: Int): Pair<Float, Float> {
+            val other = if (edge == i) (i + n - 1) % n else (edge + 1) % n
+            val dot = ex[edge] * ex[other] + ey[edge] * ey[other]
+            if (dot < 0.5f) return ex[edge] to ey[edge]
+            val ax = ex[edge] + ex[other]; val ay = ey[edge] + ey[other]
+            val l = sqrt(ax * ax + ay * ay)
+            return ax / l to ay / l
         }
         for (i in 0 until n) {
             val j = (i + 1) % n
             val wi = halfWidth(x(i)); val wj = halfWidth(x(j))
-            b.quadAuto(x(i), y(i), -wi, x(j), y(j), -wj, x(j), y(j), wj, x(i), y(i), wi)
+            val (nix, niy) = corner(i, i); val (njx, njy) = corner(j, i)
+            b.vertex(x(i), y(i), -wi, nix, niy, 0f); b.vertex(x(j), y(j), -wj, njx, njy, 0f); b.vertex(x(j), y(j), wj, njx, njy, 0f)
+            b.vertex(x(i), y(i), -wi, nix, niy, 0f); b.vertex(x(j), y(j), wj, njx, njy, 0f); b.vertex(x(i), y(i), wi, nix, niy, 0f)
         }
         return b.build()
     }
@@ -331,6 +362,7 @@ object ChessMeshes {
                 i += STRIDE
             }
         }
+        fun vertex(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float) = vert(x, y, z, nx, ny, nz)
         private fun vert(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float) {
             v.add(x); v.add(y); v.add(z); v.add(nx); v.add(ny); v.add(nz)
         }
