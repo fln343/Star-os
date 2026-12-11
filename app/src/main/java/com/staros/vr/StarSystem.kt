@@ -462,28 +462,14 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun showKeyboard(target: TextTarget, near: Panel?) = keyboard.show(target, near)
 
     // ---------------------------------------------------------------- look to click (dwell)
-    private var dwellView: View? = null
-    private var dwellStart = 0L
-    private var dwellCooldown = 0L
+    private val dwell = com.staros.vr.input.Dwell()
 
     private fun dwell(panel: Panel?, x: Float, y: Float) {
-        val now = SystemClock.uptimeMillis()
-        if (!settings.dwell || panel == null || now < dwellCooldown) {
-            if (dwellView != null) { dwellView = null; renderer.dwellProgress = 0f }
-            renderer.reticleActive = panel != null && panel.host.clickableAt(x, y) != null
-            return
-        }
-        val v = panel.host.clickableAt(x, y)
+        val v = panel?.host?.clickableAt(x, y)
         renderer.reticleActive = v != null
-        if (v == null) { dwellView = null; renderer.dwellProgress = 0f; return }
-        if (v !== dwellView) { dwellView = v; dwellStart = now }
-        val p = (now - dwellStart) / (settings.dwellSeconds * 1000f)
-        renderer.dwellProgress = p.coerceIn(0f, 1f)
-        if (p >= 1f) {
-            Injector.click(panel.host, x, y)
-            dwellView = null; renderer.dwellProgress = 0f
-            dwellCooldown = now + 900
-        }
+        val click = dwell.update(v, SystemClock.uptimeMillis(), settings.dwell, settings.dwellSeconds)
+        renderer.dwellProgress = dwell.progress
+        if (click && panel != null) Injector.click(panel.host, x, y)
     }
 
     // ---------------------------------------------------------------- per-frame (GL thread)
@@ -649,18 +635,32 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun screenshot() = Screenshots.take(this)
 
     fun openWebApp(app: WebApp): WebWindow {
+        stepHomeAside()
         val w = WebWindow(this, app.url, app.name(settings.language), app.desktop, app.game, app = app)
         webWindows.add(w)
         return w
     }
 
     fun openBrowser(url: String = ""): WebWindow {
+        stepHomeAside()
         val w = WebWindow(this, url, ui.getString(R.string.web_browser), desktop = false, game = false, browser = true)
         webWindows.add(w)
         return w
     }
 
-    fun onWebClosed(w: WebWindow) { webWindows.remove(w) }
+    /**
+     * A new window opens where you look, which is usually where the home window is; the home would
+     * hide it. So the home steps aside (the dock's home button brings it back), like closing a menu.
+     */
+    private fun stepHomeAside() {
+        if (::home.isInitialized && tutorial == null) home.window.setVisible(false)
+    }
+
+    fun onWebClosed(w: WebWindow) {
+        webWindows.remove(w)
+        // Nothing left to look at: the home comes back where it was.
+        if (webWindows.isEmpty() && ::home.isInitialized && tutorial == null && boot == null) home.window.setVisible(true)
+    }
 
     fun changeLanguage(lang: String) {
         settings.language = lang

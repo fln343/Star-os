@@ -324,7 +324,10 @@ class WebWindow(
             Notice.POPUP -> ctx.getString(R.string.web_notice_popup)
         }
         val offerApp = kind == Notice.GOOGLE_SIGNIN || kind == Notice.ERROR
-        showNotice(msg, if (offerApp) officialAppAction() else null)
+        val action = (if (offerApp) officialAppAction() else null)
+            ?: if (kind == Notice.ERROR) ctx.getString(R.string.web_reload) to { current?.web?.reload(); Unit } else null
+        // A failed page leaves only the WebView's small error text behind: keep the reason up longer.
+        showNotice(msg, action, seconds = if (kind == Notice.ERROR) 25f else 7f)
     }
 
     private fun officialAppAction(): Pair<String, () -> Unit>? {
