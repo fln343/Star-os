@@ -17,6 +17,9 @@ PART 0 — ملخص بالعربي (للمالك)
   وبشعاراتها الرسمية (ما ينرسم ولا شعار).
 - متصفح كامل فيه بحث وتبويبات ومفضلة، ومواقع الأفلام (نتفليكس، شاهد، OSN+ وغيرها) تنجرب
   وحدة وحدة داخل الشاشة العائمة، واللي ترفض منها تفتح بتطبيقها الرسمي.
+- شطرنج 3D: رقعة وقطع مجسمة قدامك تمسكها بيدك. أونلاين على Lichess (رسمي وآمن)،
+  وضد الكمبيوتر، ومع صديق على نفس الجوال. chess.com يفتح كموقع عادي بس (بدون 3D) عشان
+  ما يتبند حسابك.
 - أيقونة Google Play تفتح المتجر الحقيقي، وأي شي تحمّله يطلع في المكتبة تلقائياً.
 - تسجيل دخول قوقل ما يشتغل داخل الشاشات العائمة (قوقل تمنعه). يوتيوب يشتغل بدون تسجيل،
   وللحساب يفتح تطبيق يوتيوب الرسمي.
@@ -290,6 +293,25 @@ PHASE 5B — Xbox in VR
   Checks: a Remote Play session and a Cloud Gaming session start and the gamepad controls them;
   requirements (Game Pass Ultimate for cloud, own console for remote play) shown in Arabic.
 
+PHASE 5C — 3D Chess ("شطرنج 3D")
+  - A real 3D board on a table in front of the user, our own 3D piece models (classic Staunton style,
+    drawn by us), wood/marble themes, soft shadows, move sounds.
+  - Pick up a piece by hand (pinch/grab) or with reticle + A; legal squares light up; illegal moves
+    snap back; promotion picker; clocks above the board; resign/draw buttons; move list panel.
+  - Modes:
+    1) Online on Lichess through its official Board API (OAuth sign-in with the user's Lichess account,
+       made for third-party boards): seek a game, play friends by link, see the opponent's moves
+       animate on the board. This is the only online mode.
+    2) Against the computer: Lichess AI through the same API when online; offline: our own engine
+       written in Kotlin (do NOT bundle Stockfish: GPL-3.0 would force the whole app to GPL).
+    3) Two players on the same phone (pass-and-play).
+  - chess.com: open it as a normal web app panel only. Do NOT read or drive chess.com's board from
+    our code: there is no official API for live play, it breaks on site updates, and their fair-play
+    system may treat it as an outside tool and ban the account. Revisit only if chess.com offers an
+    official way.
+  Checks: a full Lichess game (online) and an offline game finish correctly, including castling,
+  en passant, promotion, check, mate, stalemate, flag on time.
+
 PHASE 6 — Polish & "wow"
   - Animated transitions, sounds (our own or CC0), haptics on gamepad, curved panels option,
     spatial audio for web video (stereo pan by panel position), multiple windows layout presets,
@@ -302,7 +324,7 @@ PHASE 6 — Polish & "wow"
 PART 6 — DEFINITION OF DONE (before handing the APK to the owner)
 -----------------------------------------------------------------
 - CI green on main; StarOS.apk in Release "latest".
-- Every feature in Phases 1–6 (including 5B Xbox) present and reachable from the UI, in Arabic.
+- Every feature in Phases 1–6 (including 5B Xbox and 5C Chess) present and reachable from the UI, in Arabic.
 - No crash on start with: no gamepad, no internet, camera permission denied, ARCore missing.
 - Manual test script executed by the owner (send him this list in Arabic):
   1) ثبّت StarOS.apk  2) افتحه وكمّل الإعداد  3) حط الجوال في النظارة واضغط على الشاشة
@@ -310,4 +332,5 @@ PART 6 — DEFINITION OF DONE (before handing the APK to the owner)
   7) افتح لعبة من المكتبة وارجع  8) احذف تطبيق من الجوال وتأكد إنه اختفى
   9) شغّل وضع الواقع  10) جرّب اليدين  11) شغّل SteamVR مع الكمبيوتر
   12) العب Roblox VR  13) شغّل Xbox (عن بعد أو سحابي) والعب باليد البلوتوث
+  14) العب شطرنج 3D: مباراة على Lichess أونلاين، ومباراة ضد الكمبيوتر
 - Owner reports issues → fix → new build → repeat.
