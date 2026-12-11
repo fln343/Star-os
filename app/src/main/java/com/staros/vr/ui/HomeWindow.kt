@@ -228,7 +228,7 @@ class HomeWindow(private val sys: StarSystem) {
             })
             addView(ctx.label(ctx.getString(R.string.lib_open_note), 16f, Ui.TEXT2, lines = 3))
             addView(ctx.hbox(10) {
-                addView(ctx.pill(ctx.getString(R.string.lib_open), Glyph.Kind.PLAY, primary = true) { closeOverlay(); sys.apps.launch(a) })
+                addView(ctx.pill(ctx.getString(R.string.lib_open), Glyph.Kind.PLAY, primary = true) { closeOverlay(); if (!sys.apps.launch(a)) sys.toasts.show(ctx.getString(R.string.lib_open_failed)) })
                 addView(ctx.pill(ctx.getString(if (pinned) R.string.lib_unpin else R.string.lib_pin), Glyph.Kind.PIN) {
                     sys.settings.pinned = if (pinned) sys.settings.pinned - a.packageName else sys.settings.pinned + a.packageName
                     closeOverlay(); refreshApps()
@@ -237,7 +237,7 @@ class HomeWindow(private val sys: StarSystem) {
                     sys.settings.hidden = if (hidden) sys.settings.hidden - a.packageName else sys.settings.hidden + a.packageName
                     closeOverlay(); refreshApps()
                 })
-                addView(ctx.pill(ctx.getString(R.string.lib_info), Glyph.Kind.INFO) { closeOverlay(); sys.apps.openInfo(a) })
+                addView(ctx.pill(ctx.getString(R.string.lib_info), Glyph.Kind.INFO) { closeOverlay(); if (!sys.apps.openInfo(a)) sys.toasts.show(ctx.getString(R.string.lib_open_failed)) })
                 addView(ctx.pill(ctx.getString(R.string.cancel)) { closeOverlay() })
             })
         }

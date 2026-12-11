@@ -44,6 +44,7 @@
     <string name="lib_note">Every app on your phone, with its real icon. Added and removed automatically.</string>
     <string name="lib_empty">Nothing here.</string>
     <string name="lib_open">Open</string>
+    <string name="lib_open_failed">Couldn\'t open the app. It may have been removed or turned off.</string>
     <string name="lib_open_note">Android apps open on the normal phone screen, outside VR. Come back with the Home button.</string>
     <string name="lib_pin">Pin</string>
     <string name="lib_unpin">Unpin</string>

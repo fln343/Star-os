@@ -337,8 +337,9 @@ class WebWindow(
     }
 
     private fun openOfficialApp(pkg: String) {
-        val i = act.packageManager.getLaunchIntentForPackage(pkg) ?: return
-        act.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val i = act.packageManager.getLaunchIntentForPackage(pkg)
+        val ok = i != null && try { act.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Throwable) { false }
+        if (!ok) sys.toasts.show(ctx.getString(R.string.lib_open_failed))
     }
 
     override fun onExternal(tab: WebTab, uri: Uri) {

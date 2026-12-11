@@ -93,12 +93,17 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    fun launch(app: AppEntry) {
-        launcher.startMainActivity(app.component, Process.myUserHandle(), null, null)
-    }
+    /** False when it can't be opened (removed a moment ago, or turned off); the list is read again. */
+    fun launch(app: AppEntry): Boolean = tryStart { launcher.startMainActivity(app.component, Process.myUserHandle(), null, null) }
 
-    fun openInfo(app: AppEntry) {
-        launcher.startAppDetailsActivity(app.component, Process.myUserHandle(), null, null)
+    fun openInfo(app: AppEntry): Boolean = tryStart { launcher.startAppDetailsActivity(app.component, Process.myUserHandle(), null, null) }
+
+    private fun tryStart(start: () -> Unit): Boolean = try {
+        start(); true
+    } catch (t: Throwable) {
+        android.util.Log.w("StarApps", "could not open: ${t.javaClass.simpleName}")
+        reload()
+        false
     }
 
     fun isInstalled(pkg: String) = apps.any { it.packageName == pkg }

@@ -45,17 +45,23 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     /** Pictures per second to look at (15 or 30). */
     @Volatile var rate = 30
 
-    private var thread: HandlerThread? = null
-    private var handler: Handler? = null
-    private var landmarker: HandLandmarker? = null
+    /**
+     * One start..stop: its own thread and model. A stopped session closes only its own model, and its
+     * late results are dropped, even when a new session has already started (quick pause and resume).
+     */
+    private class Session(val thread: HandlerThread, val handler: Handler) {
+        @Volatile var landmarker: HandLandmarker? = null
+        // Worker thread only.
+        var bitmap: Bitmap? = null
+        var lastTimestamp = 0L
+    }
+    @Volatile private var session: Session? = null
     @Volatile private var busySinceMs = 0L
     private var lastOfferMs = 0L
-    private var lastTimestamp = 0L
 
     // Picture buffers, reused (only touched while not busy).
     private var yBuf = ByteArray(0); private var uBuf = ByteArray(0); private var vBuf = ByteArray(0)
     private var pixels = IntArray(0)
-    private var bitmap: Bitmap? = null
     private class Pending(var w: Int = 0, var h: Int = 0, var yRow: Int = 0, var uvRow: Int = 0, var uvPixel: Int = 0,
                           var upright: Int = 0, var hFov: Float = 1f, var vFov: Float = 1f, var timeNs: Long = 0L,
                           val headQ: Quat = Quat(), val headP: Vec3 = Vec3())
@@ -64,31 +70,31 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     fun start() {
         if (running) return
         val t = HandlerThread("star-hands").also { it.start() }
-        thread = t
-        val h = Handler(t.looper)
-        handler = h
+        val s = Session(t, Handler(t.looper))
+        session = s
         running = true
-        h.post { create(gpu = true) }
+        s.handler.post { create(s, gpu = true) }
     }
 
     fun stop() {
         running = false
-        val h = handler
-        handler = null
-        h?.post {
-            try { landmarker?.close() } catch (_: Throwable) {}
-            landmarker = null
-            bitmap?.recycle(); bitmap = null
+        val s = session ?: return
+        session = null
+        s.handler.post {
+            try { s.landmarker?.close() } catch (_: Throwable) {}
+            s.landmarker = null
+            s.bitmap?.recycle(); s.bitmap = null
         }
-        thread?.quitSafely()
-        thread = null
+        s.thread.quitSafely()
         latest = emptyList()
         busySinceMs = 0L
     }
 
-    private fun create(gpu: Boolean) {
-        try { landmarker?.close() } catch (_: Throwable) {}
-        landmarker = null
+    /** Worker thread of [s]. */
+    private fun create(s: Session, gpu: Boolean) {
+        try { s.landmarker?.close() } catch (_: Throwable) {}
+        s.landmarker = null
+        if (session !== s) return
         try {
             val base = BaseOptions.builder()
                 .setModelAssetPath(MODEL)
@@ -101,20 +107,23 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
                 .setMinHandDetectionConfidence(0.5f)
                 .setMinHandPresenceConfidence(0.5f)
                 .setMinTrackingConfidence(0.5f)
-                .setResultListener { r, _ -> onResult(r) }
+                .setResultListener { r, _ -> if (session === s) onResult(r) }
                 .setErrorListener { e ->
                     Log.w(TAG, "hands: ${e.message}")
+                    if (session !== s) return@setErrorListener
                     busySinceMs = 0L
                     // A GPU that cannot run the model: try again on the CPU.
-                    if (usingGpu) handler?.post { create(gpu = false) }
+                    if (usingGpu) s.handler.post { create(s, gpu = false) }
                 }
                 .build()
-            landmarker = HandLandmarker.createFromOptions(context, opts)
+            val lm = HandLandmarker.createFromOptions(context, opts)
+            if (session !== s) { try { lm.close() } catch (_: Throwable) {}; return }
+            s.landmarker = lm
             usingGpu = gpu
             error = null
         } catch (t: Throwable) {
             Log.w(TAG, "hand model (${if (gpu) "GPU" else "CPU"}): ${t.message}")
-            if (gpu) create(gpu = false) else { error = t.message ?: "hand model"; running = false }
+            if (gpu) create(s, gpu = false) else if (session === s) { error = t.message ?: "hand model"; running = false }
         }
     }
 
@@ -125,12 +134,12 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
      */
     fun offer(img: Image, upright: Int, hFov: Float, vFov: Float) {
         try {
-            if (!running || landmarker == null) return
+            val s = session ?: return
+            if (!running || s.landmarker == null) return
             val now = SystemClock.uptimeMillis()
             val busy = busySinceMs
             if (busy != 0L && now - busy < 600) return          // still working on the last picture
             if (now - lastOfferMs < 1000L / rate.coerceIn(10, 30) - 3) return
-            val h = handler ?: return
             val planes = img.planes
             if (planes.size < 3) return
             val w = img.width; val ht = img.height
@@ -146,7 +155,7 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             headNow(pending.headQ, pending.headP)
             lastOfferMs = now
             busySinceMs = now
-            h.post { detect() }
+            s.handler.post { detect(s) }
         } catch (t: Throwable) {
             Log.w(TAG, "camera picture: ${t.message}")
         } finally {
@@ -155,22 +164,22 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     }
 
     // ---- worker thread
-    private fun detect() {
-        val lm = landmarker ?: run { busySinceMs = 0L; return }
+    private fun detect(s: Session) {
+        val lm = s.landmarker ?: run { busySinceMs = 0L; return }
         val p = pending
         try {
             val n = p.w * p.h
             if (pixels.size != n) pixels = IntArray(n)
             HandMath.yuvToArgb(yBuf, uBuf, vBuf, p.w, p.h, p.yRow, p.uvRow, p.uvPixel, pixels)
-            var bm = bitmap
+            var bm = s.bitmap
             if (bm == null || bm.width != p.w || bm.height != p.h) {
                 bm?.recycle()
                 bm = Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888)
-                bitmap = bm
+                s.bitmap = bm
             }
             bm!!.setPixels(pixels, 0, p.w, 0, 0, p.w, p.h)
-            val ts = maxOf(SystemClock.uptimeMillis(), lastTimestamp + 1)
-            lastTimestamp = ts
+            val ts = maxOf(SystemClock.uptimeMillis(), s.lastTimestamp + 1)
+            s.lastTimestamp = ts
             frameInFlight.copyFrom(p)
             lm.detectAsync(BitmapImageBuilder(bm).build(), ts)
         } catch (t: Throwable) {

@@ -411,12 +411,16 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             }
         }
         read()
-        dm.registerDisplayListener(object : android.hardware.display.DisplayManager.DisplayListener {
+        val l = object : android.hardware.display.DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) {}
             override fun onDisplayRemoved(displayId: Int) {}
             override fun onDisplayChanged(displayId: Int) = read()
-        }, main)
+        }
+        dm.registerDisplayListener(l, main)
+        displayListener = l
     }
+    /** Removed in [onDestroy]: it holds this activity (a language change makes a new one). */
+    private var displayListener: android.hardware.display.DisplayManager.DisplayListener? = null
 
     /**
      * Windows open this much bigger than their designed size so text stays readable on phones with
@@ -799,6 +803,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     fun onDestroy() {
+        displayListener?.let { (activity.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).unregisterDisplayListener(it) }
+        displayListener = null
         webWindows.toList().forEach { it.destroy() }
         ar.close()
         hands.stop()

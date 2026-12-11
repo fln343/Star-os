@@ -47,6 +47,7 @@
     <string name="lib_note">كل التطبيقات اللي في جوالك، بأيقوناتها الحقيقية. تنحذف وتنضاف لحالها.</string>
     <string name="lib_empty">ما فيه شي هنا.</string>
     <string name="lib_open">افتح</string>
+    <string name="lib_open_failed">ما قدرت أفتح التطبيق، يمكن انحذف أو انقفل.</string>
     <string name="lib_open_note">تطبيقات أندرويد تنفتح على شاشة الجوال العادية برا الواقع الافتراضي. ارجع لـStar OS بزر الرئيسية.</string>
     <string name="lib_pin">ثبّت</string>
     <string name="lib_unpin">شيل التثبيت</string>
