@@ -38,9 +38,14 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
     @Volatile var visible: List<HandPose> = emptyList()
         private set
 
+    /** Debug builds: hands placed from adb (the emulator has no hand tracking). Always seen while set. */
+    @Volatile var devHands: List<HandPose>? = null
+
     fun update(tracker: HandTracker?, head: Vec3, headQ: Quat, dt: Float) {
-        val hands = tracker?.latest ?: emptyList()
         val now = SystemClock.elapsedRealtimeNanos()
+        val dev = devHands
+        dev?.forEach { it.timeNs = now }
+        val hands = dev ?: tracker?.latest ?: emptyList()
         val shown = ArrayList<HandPose>(2)
         for (s in arrayOf(left, right)) {
             val pose = hands.firstOrNull { it.right == s.right }

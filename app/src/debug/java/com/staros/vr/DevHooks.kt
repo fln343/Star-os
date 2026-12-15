@@ -18,6 +18,9 @@ import android.content.IntentFilter
  *     instead of the emulator's sensors; --ez lookOff true gives the sensors back)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chessHere true  (board in front again)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chessState true (the position and moves in logcat, tag StarDev)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ei hand 1 [--ez pinch true] [--ef handX 0.1 --ef handY -0.1
+ *     --ef handZ -0.35 --ef handTilt 30]  (a still right hand in front of the head, as hand tracking would give it,
+ *     to see how hands look; --ei hand 0 takes it away)
  *   adb shell am broadcast -a com.staros.vr.DEV --ei bootframes 30 (the start-up animation, frame by frame,
  *     as PNGs in the app's external files folder "boot", drawn by BootView itself)
  */
@@ -54,6 +57,13 @@ object DevHooks {
                         "result=${ch.game.result} moves=${ch.game.moveList().joinToString(" ")} " +
                         "hover=${ch.scene.hover.let { if (it < 0) "-" else com.staros.vr.chess.Position.squareName(it) }}")
                 }
+            if (i.hasExtra("hand")) {
+                    val on = i.getIntExtra("hand", 0) != 0
+                    val pose = if (!on) null else devHand(sys, i.getBooleanExtra("pinch", false),
+                        i.getFloatExtra("handX", 0.1f), i.getFloatExtra("handY", -0.1f), i.getFloatExtra("handZ", -0.35f),
+                        i.getFloatExtra("handTilt", 30f))
+                    sys.gl { sys.renderer.handInput.devHands = pose?.let { listOf(it) } }
+                }
             val fps = i.getIntExtra("bootframes", 0)
             if (fps > 0) Thread { bootFrames(sys.activity, fps) }.start()
             if (i.getBooleanExtra("press", false)) {
@@ -65,6 +75,37 @@ object DevHooks {
         val f = IntentFilter(ACTION)
         // Only adb (which holds DUMP) can send it. The flag is ignored before Android 13.
         sys.activity.registerReceiver(r, f, android.Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+    }
+
+    /**
+     * An open right hand (palm toward the eyes, fingers up, leaning [tilt] degrees away), at ([x], [y], [z]) metres
+     * from the head in the head's frame, fixed in the room where the head is looking now.
+     */
+    private fun devHand(sys: StarSystem, pinch: Boolean, x: Float, y: Float, z: Float, tilt: Float): com.staros.vr.input.HandPose {
+        val p = floatArrayOf(
+            0f, 0f,
+            0.025f, 0.02f, 0.045f, 0.045f, 0.06f, 0.07f, 0.075f, 0.09f,
+            0.03f, 0.09f, 0.035f, 0.13f, 0.038f, 0.155f, 0.04f, 0.175f,
+            0.008f, 0.095f, 0.008f, 0.14f, 0.008f, 0.168f, 0.008f, 0.19f,
+            -0.013f, 0.09f, -0.016f, 0.13f, -0.018f, 0.155f, -0.02f, 0.175f,
+            -0.032f, 0.08f, -0.038f, 0.11f, -0.042f, 0.128f, -0.045f, 0.145f,
+        )
+        val local = Array(21) { com.staros.vr.vr.Vec3(p[it * 2], p[it * 2 + 1], 0f) }
+        if (pinch) {
+            // Index curls forward and the thumb tip meets it.
+            local[6] = com.staros.vr.vr.Vec3(0.04f, 0.12f, 0.02f)
+            local[7] = com.staros.vr.vr.Vec3(0.045f, 0.12f, 0.045f)
+            local[8] = com.staros.vr.vr.Vec3(0.05f, 0.105f, 0.055f)
+            local[3] = com.staros.vr.vr.Vec3(0.06f, 0.08f, 0.03f)
+            local[4] = com.staros.vr.vr.Vec3(0.055f, 0.1f, 0.05f)
+        }
+        val lean = com.staros.vr.vr.Quat.axisAngle(1f, 0f, 0f, -Math.toRadians(tilt.toDouble()).toFloat())
+        val q = sys.tracker.orientation()
+        val head = sys.renderer.headPosition
+        return com.staros.vr.input.HandPose(right = true).also { h ->
+            for (k in 0 until 21) h.points[k].set(head + q.rotate(com.staros.vr.vr.Vec3(x, y, z) + lean.rotate(local[k])))
+            h.pinchGap = if (pinch) 0.01f else 0.1f
+        }
     }
 
     private fun bootFrames(ctx: Context, fps: Int) {

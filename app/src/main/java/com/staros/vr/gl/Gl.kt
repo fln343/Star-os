@@ -140,7 +140,7 @@ class ShaderLib(private val context: Context) {
 
 /** Interleaved float vertex buffer + optional 16-bit indices inside a VAO. */
 class Mesh(vertices: FloatArray, private val stride: Int, attribs: List<Pair<Int, Int>>, indices: ShortArray? = null,
-           private val mode: Int = GLES30.GL_TRIANGLES) {
+           private val mode: Int = GLES30.GL_TRIANGLES, usage: Int = GLES30.GL_STATIC_DRAW) {
     private val vao = IntArray(1)
     private val bufs = IntArray(2)
     val count: Int = indices?.size ?: (vertices.size / stride)
@@ -151,7 +151,7 @@ class Mesh(vertices: FloatArray, private val stride: Int, attribs: List<Pair<Int
         GLES30.glGenBuffers(2, bufs, 0)
         GLES30.glBindVertexArray(vao[0])
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, bufs[0])
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertices.size * 4, Gl.floats(vertices), GLES30.GL_STATIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertices.size * 4, Gl.floats(vertices), usage)
         var off = 0
         for ((loc, size) in attribs) {
             GLES30.glEnableVertexAttribArray(loc)
@@ -169,6 +169,13 @@ class Mesh(vertices: FloatArray, private val stride: Int, attribs: List<Pair<Int
     fun update(vertices: FloatArray) {
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, bufs[0])
         GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, vertices.size * 4, Gl.floats(vertices))
+    }
+
+    /** Replaces the first [floats] vertex floats from a buffer the caller keeps (rewritten every frame). */
+    fun update(data: java.nio.FloatBuffer, floats: Int) {
+        data.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, bufs[0])
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, floats * 4, data)
     }
 
     fun bind() = GLES30.glBindVertexArray(vao[0])

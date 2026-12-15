@@ -109,7 +109,7 @@ class VrRenderer(
     /** Play-area edge: past it the real room shows through (6DoF only). */
     @Volatile var boundaryOn = true
     @Volatile var boundaryRadius = 1.5f
-    /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 black shadow. */
+    /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
     @Volatile var hands: com.staros.vr.input.HandTracker? = null
     @Volatile var handStyle = 0
     lateinit var handInput: com.staros.vr.input.HandInput
@@ -142,6 +142,14 @@ class VrRenderer(
     private lateinit var solid: Program
     private lateinit var quad: Mesh
     private lateinit var box: Mesh
+    /** The grey shadow hands: one smooth shape per hand, rebuilt each frame (GL thread). */
+    private lateinit var handProg: Program
+    private val handMeshes = arrayOfNulls<Mesh>(2)
+    private val handData = FloatArray(HandShape.VERTS * HandShape.STRIDE)
+    private val handBuf = java.nio.ByteBuffer.allocateDirect(handData.size * 4)
+        .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+    private var handsBuilt = 0
+    private val handHolding = BooleanArray(2)
     private val meshes = arrayOfNulls<Mesh>(2)
     private val eyes = arrayOfNulls<Fbo>(2)
     private val fovs = arrayOfNulls<EyeFov>(2)
@@ -187,6 +195,9 @@ class VrRenderer(
         solid = lib.program("solid", listOf("solid.vert"), listOf("solid.frag"))
         quad = Mesh.quad()
         box = Mesh.towerBox()
+        handProg = lib.program("hand", listOf("hand.vert"), listOf("hand.frag"))
+        for (i in 0..1) handMeshes[i] = Mesh(handData, HandShape.STRIDE, listOf(0 to 3, 1 to 3, 2 to 1),
+            HandShape.INDICES, usage = GLES30.GL_DYNAMIC_DRAW)
         env = EnvironmentRenderer(context, lib)
         passProg = lib.oesProgram("passthrough", "passthrough.vert", "passthrough.frag")
         camera?.glInit(fresh = true)
@@ -275,6 +286,7 @@ class VrRenderer(
         val covering = streamTex != null && stream?.showWindows != true
         handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
+        buildShadowHands()
         if (!covering) input.update()
         streamTex = try {
             stream?.glFrame(q, headPosition, floorY, fovs, settings.ipdMm)
@@ -453,13 +465,60 @@ class VrRenderer(
 
     private val up = Vec3(0f, 1f, 0f)
 
+    /** Once a frame (both eyes use it): the grey shadow hands' shapes from the newest tracked points. */
+    private fun buildShadowHands() {
+        handsBuilt = 0
+        if (handStyle != HAND_STYLE_SHADOW) return
+        for (h in handInput.visible) {
+            if (handsBuilt == 2) break
+            HandShape.build(h.points, handData)
+            handBuf.position(0)
+            handBuf.put(handData)
+            handMeshes[handsBuilt]!!.update(handBuf, handData.size)
+            handHolding[handsBuilt] = (if (h.right) input.right else input.left).pressed
+            handsBuilt++
+        }
+    }
+
+    /**
+     * The grey shadow hands: see-through, softly shaded. Depth goes in first so each pixel of a hand is coloured
+     * once: where fingers cross or the palm is seen through, it does not get darker.
+     */
+    private fun drawShadowHands(eye: Vec3, dim: Float) {
+        val n = handsBuilt
+        if (n == 0) return
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        handProg.use()
+        handProg.mat4("uViewProj", viewProj)
+        handProg.f3("uEye", eye.x, eye.y, eye.z)
+        GLES30.glColorMask(false, false, false, false)
+        GLES30.glDepthMask(true)
+        for (i in 0 until n) handMeshes[i]!!.draw()
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glDepthMask(false)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        handProg.f3("uLight", handLight[0], handLight[1], handLight[2])
+        handProg.f1("uBright", dim)
+        for (i in 0 until n) {
+            // A pinching (holding) hand is a little more solid, so you see that you have hold of something.
+            val c = if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
+            handProg.f4("uColor", c[0], c[1], c[2], c[3])
+            handMeshes[i]!!.draw()
+        }
+        GLES30.glDepthFunc(GLES30.GL_LESS)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
     /** Our own 3D hands from the tracked points: bones and joints in the chosen style. */
     private fun drawHands(eye: Vec3, dim: Float) {
+        val style = handStyle
+        if (style == HAND_STYLE_SHADOW) { drawShadowHands(eye, dim); return }
         val list = handInput.visible
         if (list.isEmpty()) return
-        val style = handStyle
         val ghost = style == 0
-        val shadow = style == 3
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -469,13 +528,10 @@ class VrRenderer(
         for (h in list) {
             val pts = h.points
             val pressed = (if (h.right) input.right else input.left).pressed
-            val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; 3 -> HAND_SHADOW; else -> HAND_GHOST }
-            val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; 3 -> HAND_SHADOW; else -> HAND_GHOST_JOINT }
+            val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; else -> HAND_GHOST }
+            val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; else -> HAND_GHOST_JOINT }
             val bones = com.staros.vr.input.HandMath.BONES
-            // The shadow hand is a plain dark silhouette, a little fuller than the others, with only a faint edge
-            // so it still reads against the night and space places.
-            val fat = if (shadow) 1.25f else 1f
-            solid.f1("uRim", if (ghost) 1.1f else if (shadow) 0.12f else 0.3f)
+            solid.f1("uRim", if (ghost) 1.1f else 0.3f)
             solid.f4("uColor", bone[0] * dim * handLight[0], bone[1] * dim * handLight[1], bone[2] * dim * handLight[2], bone[3])
             var i = 0
             while (i < bones.size) {
@@ -483,7 +539,7 @@ class VrRenderer(
                 val d = b - a
                 val len = d.length()
                 if (len > 1e-4f) {
-                    val w = (if (bones[i] == 0 || bones[i + 1] == 0) 0.016f else 0.012f) * fat
+                    val w = if (bones[i] == 0 || bones[i + 1] == 0) 0.016f else 0.012f
                     Mat4.trs(model, a, Quat.fromTo(up, d), w, len, w)
                     Mat4.mul(mvp, viewProj, model)
                     solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
@@ -494,9 +550,9 @@ class VrRenderer(
             for (k in pts.indices) {
                 val tipPinch = pressed && (k == com.staros.vr.input.HandMath.THUMB_TIP || k == com.staros.vr.input.HandMath.INDEX_TIP)
                 val c = if (tipPinch) HAND_PINCH else joint
-                val s = (if (k % 4 == 0 && k > 0) 0.016f else 0.014f) * fat
+                val s = if (k % 4 == 0 && k > 0) 0.016f else 0.014f
                 solid.f4("uColor", c[0] * dim * handLight[0], c[1] * dim * handLight[1], c[2] * dim * handLight[2], c[3])
-                solid.f1("uRim", if (ghost || tipPinch) 1.2f else if (shadow) 0.12f else 0.4f)
+                solid.f1("uRim", if (ghost || tipPinch) 1.2f else 0.4f)
                 Mat4.trs(model, pts[k] + Vec3(0f, -s / 2f, 0f), Quat(), s, s, s)
                 Mat4.mul(mvp, viewProj, model)
                 solid.mat4("uMvp", mvp); solid.mat4("uModel", model)
@@ -557,6 +613,8 @@ class VrRenderer(
         layers.clear()
         for (e in 0..1) { meshes[e]?.release(); eyes[e]?.release() }
         reticle.release(); distortion.release(); solid.release(); quad.release(); box.release()
+        handProg.release()
+        for (i in 0..1) { handMeshes[i]?.release(); handMeshes[i] = null }
         passProg?.release(); passProg = null
         camera?.release()
         ar?.glRelease()
@@ -575,6 +633,9 @@ class VrRenderer(
         private val HAND_METAL = floatArrayOf(0.2f, 0.22f, 0.27f, 1f)
         private val HAND_CYAN = floatArrayOf(0.2f, 0.85f, 1f, 1f)
         private val HAND_PINCH = floatArrayOf(0.45f, 0.75f, 1f, 1f)
-        private val HAND_SHADOW = floatArrayOf(0.03f, 0.03f, 0.04f, 1f)
+        const val HAND_STYLE_SHADOW = 3
+        /** The grey shadow hand: grey, a little see-through; a touch more solid while pinching. */
+        private val HAND_GREY = floatArrayOf(0.6f, 0.62f, 0.66f, 0.55f)
+        private val HAND_GREY_HOLD = floatArrayOf(0.68f, 0.7f, 0.74f, 0.7f)
     }
 }
