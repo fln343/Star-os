@@ -140,7 +140,13 @@ class HomeWindow(private val sys: StarSystem) {
 
     private fun TextView.strongShadow() = setShadowLayer(ctx.dp(6).toFloat(), 0f, ctx.dp(1).toFloat(), 0xC0000000.toInt())
 
+    /** The Star VR intro has faded: play the page's own entrance now that it can be seen. */
+    fun starVrRevealed() {
+        if (page == Page.STARVR) starVr?.onShown()
+    }
+
     fun show(p: Page) {
+        val enteringVr = p == Page.STARVR && page != Page.STARVR
         page = p
         if (p != Page.LIBRARY) section = null
         val v = pages.getOrPut(p) { build(p) }
@@ -154,6 +160,7 @@ class HomeWindow(private val sys: StarSystem) {
         glassHeight(if (p == Page.HOME) HOME_H else PAGE_H)
         if (p == Page.HOME) refreshHome()
         if (p == Page.STARVR) starVr?.onShown()
+        if (enteringVr) sys.playStarVrIntro()
         if (p == Page.SETTINGS) (v.tag as? SettingsPage)?.onShown()
         onPageChanged?.invoke()
     }
@@ -222,7 +229,8 @@ class HomeWindow(private val sys: StarSystem) {
         Page.HOME -> buildHome()
         Page.LIBRARY -> buildLibrary()
         Page.STARVR -> StarVrPage(sys) { showGames() }.also { starVr = it }.view
-        Page.WEB -> titled(R.string.menu_web, buildWeb())
+        Page.WEB -> titled(R.string.menu_web, buildWeb(),
+            glassPill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE) { sys.openBrowser() }.apply { layoutParams = lp(Ui.WRAP, ctx.dp(44)) })
         Page.PLACES -> titled(R.string.menu_places, buildPlaces())
         Page.SETTINGS -> SettingsPage(sys).let { s -> titled(R.string.menu_settings, s.view).also { it.tag = s } }
         Page.ABOUT -> titled(R.string.menu_about, buildAbout())
@@ -553,21 +561,24 @@ class HomeWindow(private val sys: StarSystem) {
         return titled(R.string.apps_title, sc, search.apply { layoutParams = lp(ctx.dp(300), ctx.dp(44)) })
     }
 
-    /** A section of the apps page: a line icon, its name, a soft line fading out, and "الكل ‹" (the approved look). */
+    /** A section's title row: a line icon, its name, a soft line fading out, and [end] (the approved look). */
+    private fun sectionHead(g: Glyph.Kind, title: String, end: View?) = ctx.hbox(10) {
+        val rtl = ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        setPadding(dp(4), dp(6), dp(4), dp(2))
+        addView(ctx.glyphView(g, 20))
+        addView(ctx.label(title, 19f, bold = true))
+        addView(View(ctx).apply {
+            background = GradientDrawable(if (rtl) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x4DFFFFFF, 0x00FFFFFF))
+        }, lp(0, dp(1), 1f) { marginStart = dp(12); if (end != null) marginEnd = dp(12) })
+        if (end != null) addView(end)
+    }
+
+    /** A section of the apps page: its title row and one row of round icons ("الكل" opens the rest). */
     private fun LinearLayout.addSection(s: Section, g: Glyph.Kind, title: Int, end: View) {
         val grid = TileGrid(ctx, 6, 4, 96, 110)
-        val rtl = ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val box = ctx.vbox(6) {
-            addView(ctx.hbox(10) {
-                setPadding(dp(4), dp(6), dp(4), dp(2))
-                addView(ctx.glyphView(g, 20))
-                addView(ctx.label(ctx.getString(title), 19f, bold = true))
-                addView(View(ctx).apply {
-                    background = GradientDrawable(if (rtl) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(0x4DFFFFFF, 0x00FFFFFF))
-                }, lp(0, dp(1), 1f) { marginStart = dp(12); marginEnd = dp(12) })
-                addView(end)
-            }, lp(Ui.MATCH, Ui.WRAP))
+            addView(sectionHead(g, ctx.getString(title), end), lp(Ui.MATCH, Ui.WRAP))
             addView(grid, lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
         }
         // The link's words are its first child (see link()); the phone section has its filter instead.
@@ -692,64 +703,38 @@ class HomeWindow(private val sys: StarSystem) {
     fun closeOverlay() { overlay?.let { frame.content.removeView(it) }; overlay = null }
 
     // ---------------------------------------------------------------- websites
+    /** Every site, by kind, in the apps page's look: a section line and one round real icon per site. */
     private fun buildWeb(): View {
-        val col = ctx.vbox {
-            addView(ctx.hbox(12) {
-                addView(ctx.pill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE, primary = true) { sys.openBrowser() })
-                addView(ctx.label(ctx.getString(R.string.web_note), 16f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
-            })
-            // "مواقعك": any site added from the browser's ➕, opening like an app with no address bar.
-            val mine = sys.mySites
-            addView(ctx.sectionTitle(ctx.getString(R.string.web_my_sites)))
-            if (mine.isEmpty()) {
-                addView(ctx.label(ctx.getString(R.string.web_my_sites_empty), 16f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
-            } else {
-                val grid = TileGrid(ctx, 6, 10, 132)
-                for (a in mine) {
-                    val t = ctx.tile(a.nameEn, null, 64) { sys.openWebApp(a) }
-                    grid.addView(t)
-                    sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
-                }
-                addView(grid, lp(Ui.MATCH, Ui.WRAP))
-                addView(ctx.pill(ctx.getString(R.string.web_my_sites_edit), Glyph.Kind.MINUS) { mySitesSheet() })
-            }
+        val col = ctx.vbox(12) {
             for (cat in WebCatalog.categories) {
-                addView(ctx.sectionTitle(cat.name(lang)))
-                val grid = TileGrid(ctx, 6, 10, 132)
-                for (a in cat.apps) {
-                    val t = ctx.tile(a.name(lang), null, 64) { sys.openWebApp(a) }
-                    grid.addView(t)
-                    sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
-                }
-                addView(grid, lp(Ui.MATCH, Ui.WRAP))
+                val grid = TileGrid(ctx, 6, 4, 96, 110)
+                for (a in cat.apps) grid.addView(tileFor(webItem(a), 66))
+                addView(sectionHead(webGlyph(cat.id), cat.name(lang), null), lp(Ui.MATCH, Ui.WRAP))
+                addView(grid, lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
             }
         }
         return pagePadding(col)
     }
 
-    /** Remove sites from "مواقعك": one row each, with its real icon and a ✕. */
-    private fun mySitesSheet() {
-        val mine = sys.mySites
-        if (mine.isEmpty()) { closeOverlay(); return }
-        val box = ctx.vbox(8) {
-            setPadding(dp(24), dp(20), dp(24), dp(20))
-            background = ctx.glass(26f, Ui.SHEET, Ui.SHEET_TOP)
-            frost(dp(26).toFloat())
-            addView(ctx.label(ctx.getString(R.string.web_my_sites_edit), 20f, bold = true))
-            for (a in mine) {
-                val iv = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF)) }
-                sys.icons.get(a.iconDomain) { b -> if (b != null) iv.setImageDrawable(BitmapDrawable(ctx.resources, b)) }
-                addView(ctx.hbox(12) {
-                    addView(iv, lp(dp(36), dp(36)))
-                    addView(ctx.label(a.nameEn, 18f), lp(0, Ui.WRAP, 1f))
-                    addView(ctx.iconButton(Glyph.Kind.CLOSE, ctx.getString(R.string.web_my_sites_remove, a.nameEn)) {
-                        sys.removeMySite(a); mySitesSheet()
-                    })
-                }, lp(Ui.MATCH, dp(56)))
-            }
-            addView(ctx.pill(ctx.getString(R.string.cancel)) { closeOverlay() })
-        }
-        showOverlay(box)
+    private fun webGlyph(category: String) = when (category) {
+        "social" -> Glyph.Kind.CHAT
+        "video", "movies" -> Glyph.Kind.FILM
+        "music" -> Glyph.Kind.VOLUME
+        "games" -> Glyph.Kind.GAMEPAD
+        "tools" -> Glyph.Kind.GRID
+        else -> Glyph.Kind.GLOBE
+    }
+
+    /** A light glass pill with a small icon and bold words (the page title's action). */
+    private fun glassPill(text: String, g: Glyph.Kind, onClick: () -> Unit) = ctx.hbox(8) {
+        setPadding(dp(18), 0, dp(18), 0)
+        background = android.graphics.drawable.LayerDrawable(arrayOf(ctx.pressable(22f, normal = 0x24FFFFFF),
+            round(android.graphics.Color.TRANSPARENT, dp(22).toFloat(), dp(1), 0x33FFFFFF)))
+        isClickable = true; isFocusable = true
+        contentDescription = text
+        addView(ctx.glyphView(g, 18))
+        addView(ctx.label(text, 14f, bold = true))
+        setOnClickListener { onClick() }
     }
 
     // ---------------------------------------------------------------- places

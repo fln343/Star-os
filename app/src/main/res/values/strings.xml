@@ -33,7 +33,8 @@
     <string name="tab_social">تواصل</string>
     <string name="quick_new_screen">شاشة جديدة</string>
     <string name="vr_welcome">Welcome to Star VR</string>
-    <string name="vr_sub">أهلاً فيك في Star VR — اختر لعبتك</string>
+    <string name="vr_intro_sub">ألعابك تبدأ من هنا</string>
+    <string name="vr_sub">اختر وش تبي تلعب</string>
     <string name="vr_xbox_sub">بيد البلوتوث</string>
     <string name="vr_steam_sub">من كمبيوترك</string>
     <string name="vr_roblox_sub">عن طريق SteamVR</string>
@@ -85,7 +86,6 @@
     <string name="lib_hide">أخفِ</string>
     <string name="lib_unhide">أظهر</string>
     <string name="lib_info">معلومات</string>
-    <string name="web_note">الأيقونات من المواقع نفسها. فيه مواقع تحتاج تسجيل دخول.</string>
     <string name="places_note">أماكن حقيقية مصوّرة ٣٦٠ درجة. «بيتي» يوريك اللي قدامك من كاميرا الجوال عشان ما تطيح.</string>
     <string name="places_sound">صوت المكان</string>
     <string name="places_credit">صور الأماكن من Poly Haven (CC0).</string>
@@ -122,14 +122,6 @@
     <string name="web_reload">تحديث</string>
     <string name="web_play">وضع اللعب</string>
     <string name="web_address_hint">اكتب عنوان أو ابحث</string>
-    <string name="web_add_app">أضفه لتطبيقاتي</string>
-    <string name="web_add_app_done">انضاف %1$s لمواقعك. يفتح مثل التطبيق، بدون شريط الرابط.</string>
-    <string name="web_add_app_open">افتحه</string>
-    <string name="web_add_app_no">هذي الصفحة ما تنضاف. افتح موقع أول.</string>
-    <string name="web_my_sites">مواقعك</string>
-    <string name="web_my_sites_empty">افتح أي موقع بالمتصفح واضغط ➕ فوق، ويصير هنا تطبيق يفتح بدون شريط الرابط.</string>
-    <string name="web_my_sites_edit">شيل موقع</string>
-    <string name="web_my_sites_remove">شيل %1$s</string>
     <string name="web_bookmark">المفضلة</string>
     <string name="web_tabs">التبويبات</string>
     <string name="web_start_title">وين تبي تروح؟</string>
@@ -492,7 +484,7 @@
     <string name="home_suggested">مقترحة لك</string>
     <string name="home_all_apps">كل التطبيقات</string>
     <string name="apps_title">التطبيقات</string>
-    <string name="apps_sites">مواقعك والمتصفح</string>
+    <string name="apps_sites">المتصفح والمواقع</string>
     <string name="apps_phone">تطبيقات جوالك</string>
     <string name="apps_search">دوّر على تطبيق</string>
     <string name="apps_none">ما لقيت شي بهالاسم.</string>

@@ -35,7 +35,9 @@ class HelloView(context: Context, private val onDone: () -> Unit) : View(context
     private val wash = RadialGradient(0f, 0f, 1f, intArrayOf(0x55406CFF, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
     private val sheen = LinearGradient(-0.5f, 0f, 0.5f, 0f, intArrayOf(Color.WHITE, 0xFFBFD4FF.toInt(), 0xFFE6C9FF.toInt(), Color.WHITE),
         null, Shader.TileMode.CLAMP)
-    private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; textAlign = Paint.Align.CENTER }
+    private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66FFFFFF; textAlign = Paint.Align.CENTER; typeface = Fonts.get(context, false)
+    }
     var skipHint = ""
     private val animator = ValueAnimator.ofFloat(0f, TOTAL).apply {
         duration = (TOTAL * 1000).toLong()

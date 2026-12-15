@@ -97,7 +97,6 @@ class WebWindow(
                 addView(ctx.iconButton(Glyph.Kind.RELOAD, ctx.getString(R.string.web_reload)) { current?.web?.reload() })
                 addView(address, lp(0, dp(46), 1f))
                 addView(ctx.iconButton(Glyph.Kind.BOOKMARK, ctx.getString(R.string.web_bookmark)) { toggleBookmark() })
-                addView(ctx.iconButton(Glyph.Kind.PLUS, ctx.getString(R.string.web_add_app)) { addAsApp() })
                 addView(ctx.iconButton(Glyph.Kind.TABS, ctx.getString(R.string.web_tabs)) { showTabs() })
             }
         } else { address = null; toolbar = null }
@@ -181,15 +180,6 @@ class WebWindow(
     }
 
     private fun frameTitle(pageTitle: String) = WebChrome.title(appTitle, pageTitle, ctx.getString(R.string.web_browser))
-
-    /** The site on screen becomes a tile in "مواقعك": next time it opens like an app, with no address bar. */
-    private fun addAsApp() {
-        val t = current ?: return
-        val a = sys.addMySite(t.url, t.title)
-        if (a == null) showNotice(ctx.getString(R.string.web_add_app_no))
-        else showNotice(ctx.getString(R.string.web_add_app_done, a.nameEn),
-            ctx.getString(R.string.web_add_app_open) to { hideNotice(); sys.openWebApp(a) })
-    }
 
     private fun showTabs() {
         val list = ctx.vbox(8) {

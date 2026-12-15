@@ -30,6 +30,7 @@
     <string name="tab_social">Social</string>
     <string name="quick_new_screen">New screen</string>
     <string name="vr_welcome">Welcome to Star VR</string>
+    <string name="vr_intro_sub">Your games start here</string>
     <string name="vr_sub">Pick your game</string>
     <string name="vr_xbox_sub">With a Bluetooth controller</string>
     <string name="vr_steam_sub">From your PC</string>
@@ -82,7 +83,6 @@
     <string name="lib_hide">Hide</string>
     <string name="lib_unhide">Show</string>
     <string name="lib_info">App info</string>
-    <string name="web_note">Icons come from the sites themselves. Some sites need you to sign in.</string>
     <string name="places_note">Real 360° photographed places. \"My room\" shows what is in front of you through the phone camera so you don\'t trip.</string>
     <string name="places_sound">Ambient sound</string>
     <string name="places_credit">Place photos from Poly Haven (CC0).</string>
@@ -119,14 +119,6 @@
     <string name="web_reload">Reload</string>
     <string name="web_play">Play mode</string>
     <string name="web_address_hint">Type an address or search</string>
-    <string name="web_add_app">Add to my apps</string>
-    <string name="web_add_app_done">%1$s was added to My sites. It opens like an app, with no address bar.</string>
-    <string name="web_add_app_open">Open it</string>
-    <string name="web_add_app_no">This page can\'t be added. Open a website first.</string>
-    <string name="web_my_sites">My sites</string>
-    <string name="web_my_sites_empty">Open any site in the browser and press ➕ at the top; it shows here as an app that opens with no address bar.</string>
-    <string name="web_my_sites_edit">Remove a site</string>
-    <string name="web_my_sites_remove">Remove %1$s</string>
     <string name="web_bookmark">Bookmark</string>
     <string name="web_tabs">Tabs</string>
     <string name="web_start_title">Where to?</string>
@@ -477,7 +469,7 @@
     <string name="home_suggested">Suggested for you</string>
     <string name="home_all_apps">All apps</string>
     <string name="apps_title">Apps</string>
-    <string name="apps_sites">Your sites and the browser</string>
+    <string name="apps_sites">Browser and sites</string>
     <string name="apps_phone">Your phone\'s apps</string>
     <string name="apps_search">Search apps</string>
     <string name="apps_none">Nothing by that name.</string>

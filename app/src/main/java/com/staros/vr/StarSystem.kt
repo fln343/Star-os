@@ -24,6 +24,7 @@ import com.staros.vr.panel.PanelHost
 import com.staros.vr.ui.BootWindow
 import com.staros.vr.ui.Dock
 import com.staros.vr.ui.HomeWindow
+import com.staros.vr.ui.StarVrIntro
 import com.staros.vr.ui.KeyboardWindow
 import com.staros.vr.ui.TextTarget
 import com.staros.vr.ui.Toasts
@@ -131,6 +132,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private var padUsedAt = 0L
     var tutorial: Tutorial? = null
     private var boot: BootWindow? = null
+    private var starVrIntro: StarVrIntro? = null
     var onPassthroughChanged: ((Boolean) -> Unit)? = null
     val perf = PerfMonitor(this)
     val camera = com.staros.vr.vr.CameraFeed(activity)
@@ -561,6 +563,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private fun glFrame(dt: Float) {
         // Head-locked boot logo.
         boot?.follow(renderer.headPose)
+        starVrIntro?.follow(renderer.headPose)
         tutorial?.glFrame(dt)
         chess?.glFrame(dt)
         // Gamepad: left stick scrolls whatever you look at.
@@ -730,6 +733,15 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (tutorial != null) return
         bringHome()
         home.show(page)
+    }
+
+    /** Coming into Star VR: the black wall, the falling star, the welcome. Once at a time. */
+    fun playStarVrIntro() {
+        if (starVrIntro != null || boot != null || tutorial != null) return
+        starVrIntro = StarVrIntro(this) {
+            starVrIntro = null
+            home.starVrRevealed()
+        }
     }
 
     fun screenshot() = Screenshots.take(this)

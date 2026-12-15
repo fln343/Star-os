@@ -63,6 +63,27 @@ object Ui {
     val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 }
 
+/**
+ * The app's font: Noto Sans Arabic (the approved look's font, bundled so every phone shows the
+ * same letters; OFL-1.1, see licenses/). Latin letters it lacks come from the phone's own font.
+ */
+object Fonts {
+    @Volatile private var regular: Typeface? = null
+    @Volatile private var bold: Typeface? = null
+
+    fun get(ctx: Context, isBold: Boolean): Typeface {
+        val have = if (isBold) bold else regular
+        if (have != null) return have
+        val t = try {
+            Typeface.createFromAsset(ctx.assets, if (isBold) "fonts/NotoSansArabic-Bold.ttf" else "fonts/NotoSansArabic-Regular.ttf")
+        } catch (_: Throwable) {
+            if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        if (isBold) bold = t else regular = t
+        return t
+    }
+}
+
 fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density + 0.5f).toInt()
 fun View.dp(v: Number): Int = context.dp(v)
 
@@ -109,7 +130,7 @@ fun Context.label(text: CharSequence = "", sp: Float = 16f, color: Int = Ui.TEXT
         this.text = text
         textSize = sp
         setTextColor(color)
-        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        typeface = Fonts.get(this@label, bold)
         if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
         this.gravity = gravity
         includeFontPadding = true
