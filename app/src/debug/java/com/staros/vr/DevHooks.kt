@@ -23,6 +23,11 @@ import android.content.IntentFilter
  *     to see how hands look; --ei hand 0 takes it away)
  *   adb shell am broadcast -a com.staros.vr.DEV --ei bootframes 30 (the start-up animation, frame by frame,
  *     as PNGs in the app's external files folder "boot", drawn by BootView itself)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ei helloframes 12 (the "hello" words the same way, folder "hello")
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez skipTutorial true
+ *   adb shell am broadcast -a com.staros.vr.DEV --es homePage STARVR   (opens a page of the home window)
+ *   adb shell am broadcast -a com.staros.vr.DEV --es env cinema        (changes the place)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez panelshot true    (every visible window as a PNG, folder "panels")
  */
 object DevHooks {
     private const val ACTION = "com.staros.vr.DEV"
@@ -66,6 +71,12 @@ object DevHooks {
                 }
             val fps = i.getIntExtra("bootframes", 0)
             if (fps > 0) Thread { bootFrames(sys.activity, fps) }.start()
+            val hfps = i.getIntExtra("helloframes", 0)
+            if (hfps > 0) Thread { helloFrames(sys.activity, hfps) }.start()
+            if (i.getBooleanExtra("skipTutorial", false)) sys.tutorial?.skip()
+            i.getStringExtra("homePage")?.let { p -> sys.showHome(com.staros.vr.ui.HomeWindow.Page.valueOf(p)) }
+            i.getStringExtra("env")?.let { e -> sys.setEnvironment(e) }
+            if (i.getBooleanExtra("panelshot", false)) panelShots(sys)
             if (i.getBooleanExtra("press", false)) {
                     sys.gl { sys.renderer.input.gaze.pressed = true }
                     sys.main.postDelayed({ sys.gl { sys.renderer.input.gaze.pressed = false } }, 150)
@@ -126,5 +137,44 @@ object DevHooks {
         }
         java.io.File(dir, "done").writeText("$n")
         android.util.Log.i("StarDev", "boot frames: ${n + 1}")
+    }
+
+    private fun helloFrames(ctx: Context, fps: Int) {
+        val dir = java.io.File(ctx.getExternalFilesDir(null), "hello").apply { deleteRecursively(); mkdirs() }
+        val w = 1520; val h = 720
+        val v = com.staros.vr.ui.HelloView(ctx) {}
+        v.skipHint = ctx.getString(R.string.hello_skip)
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val n = (com.staros.vr.ui.HelloView.TOTAL * fps).toInt()
+        for (k in 0..n) {
+            v.drawFrame(c, k / fps.toFloat())
+            java.io.FileOutputStream(java.io.File(dir, String.format(java.util.Locale.US, "f%03d.png", k))).use {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        java.io.File(dir, "done").writeText("$n")
+        android.util.Log.i("StarDev", "hello frames: ${n + 1}")
+    }
+
+    /** Draws every visible window's content, as the headset gets it, into PNGs (UI thread). */
+    private fun panelShots(sys: StarSystem) {
+        val dir = java.io.File(sys.activity.getExternalFilesDir(null), "panels").apply { deleteRecursively(); mkdirs() }
+        var n = 0
+        for (w in sys.windows) {
+            val p = w.panel
+            if (!p.visible || p.closing) continue
+            val v = p.host
+            if (v.width <= 0 || v.height <= 0) continue
+            val bmp = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+            v.draw(android.graphics.Canvas(bmp))
+            java.io.FileOutputStream(java.io.File(dir, "${p.kind}_${p.id}.png")).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            n++
+        }
+        java.io.File(dir, "done").writeText("$n")
+        android.util.Log.i("StarDev", "panel shots: $n")
     }
 }

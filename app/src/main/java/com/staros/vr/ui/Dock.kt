@@ -32,14 +32,19 @@ class Dock(private val sys: StarSystem) {
 
     init {
         room = ctx.toggleIcon(Glyph.Kind.ROOM, ctx.getString(R.string.dock_room)) { toggleRoom() }
+        // Home is the star, glowing: Star OS's own mark, the one thing here that is ours to draw.
+        val star = ctx.iconButton(Glyph.Kind.STAR, ctx.getString(R.string.dock_home), 64, 28) { sys.bringHome() }.apply {
+            background = ctx.primaryBackground(32f)
+        }
         val bar = ctx.hbox(6) {
-            setPadding(dp(18), 0, dp(18), 0)
-            background = round(Ui.BAR, dp(42).toFloat())
-            addView(ctx.iconButton(Glyph.Kind.HOME, ctx.getString(R.string.dock_home), 64, 30) { sys.bringHome() })
-            addView(room, lp(dp(64), dp(64)))
+            setPadding(dp(16), 0, dp(22), 0)
+            background = ctx.glass(48f)
+            addView(star)
+            addView(ctx.iconButton(Glyph.Kind.GRID, ctx.getString(R.string.dock_apps), 64, 30) { sys.showHome(HomeWindow.Page.LIBRARY) })
             addView(ctx.iconButton(Glyph.Kind.GLOBE, ctx.getString(R.string.web_browser), 64, 30) { sys.openBrowser() })
             addView(ctx.iconButton(Glyph.Kind.KEYBOARD, ctx.getString(R.string.dock_keyboard), 64, 30) { sys.toggleKeyboard() })
-            addView(ctx.iconButton(Glyph.Kind.GRID, ctx.getString(R.string.dock_arrange), 64, 30) { sys.arrangeWindows() })
+            addView(room, lp(dp(64), dp(64)))
+            addView(ctx.iconButton(Glyph.Kind.TABS, ctx.getString(R.string.dock_arrange), 64, 30) { sys.arrangeWindows() })
             addView(ctx.iconButton(Glyph.Kind.RECENTER, ctx.getString(R.string.dock_recenter), 64, 30) { sys.recenter() })
             addView(ctx.iconButton(Glyph.Kind.CAMERA, ctx.getString(R.string.dock_screenshot), 64, 30) { sys.screenshot() })
             addView(View(ctx), lp(0, 1, 1f))
@@ -49,8 +54,8 @@ class Dock(private val sys: StarSystem) {
             addView(battery)
             addView(time)
         }
-        window = sys.open(Panel.Kind.DOCK, bar, 820, 96,
-            PanelGeometry(yaw = 0f, pitch = -0.5f, distance = 1.7f, width = 1.05f, aspect = 96f / 820f), visible = false)
+        window = sys.open(Panel.Kind.DOCK, bar, 900, 96,
+            PanelGeometry(yaw = 0f, pitch = -0.5f, distance = 1.7f, width = 1.15f, aspect = 96f / 900f), visible = false)
         sys.gl { window.panel.cornerRadius = 0.06f }
         time.every(5000, sys) { refresh() }
         refresh()

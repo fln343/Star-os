@@ -321,13 +321,22 @@ class WebWindow(
             Notice.LOCATION -> ctx.getString(R.string.web_notice_location)
             Notice.GOOGLE_SIGNIN -> ctx.getString(R.string.web_notice_google)
             Notice.ERROR -> ctx.getString(R.string.web_notice_error)
+            Notice.OFFLINE -> ctx.getString(R.string.web_notice_offline)
             Notice.POPUP -> ctx.getString(R.string.web_notice_popup)
         }
         val offerApp = kind == Notice.GOOGLE_SIGNIN || kind == Notice.ERROR
-        val action = (if (offerApp) officialAppAction() else null)
-            ?: if (kind == Notice.ERROR) ctx.getString(R.string.web_reload) to { current?.web?.reload(); Unit } else null
+        val action = when {
+            kind == Notice.OFFLINE -> ctx.getString(R.string.web_retry) to { current?.web?.reload(); Unit }
+            else -> (if (offerApp) officialAppAction() else null)
+                ?: if (kind == Notice.ERROR) ctx.getString(R.string.web_reload) to { current?.web?.reload(); Unit } else null
+        }
         // A failed page leaves only the WebView's small error text behind: keep the reason up longer.
-        showNotice(msg, action, seconds = if (kind == Notice.ERROR) 25f else 7f)
+        showNotice(msg, action, seconds = when (kind) { Notice.ERROR -> 25f; Notice.OFFLINE -> 40f; else -> 7f })
+    }
+
+    /** The internet is back: pages that failed for want of it open again. */
+    fun onNetworkBack() {
+        for (t in tabs) if (t.failedOffline) t.web.reload()
     }
 
     private fun officialAppAction(): Pair<String, () -> Unit>? {

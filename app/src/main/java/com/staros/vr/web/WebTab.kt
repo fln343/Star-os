@@ -38,7 +38,7 @@ interface TabEvents {
     fun onExternal(tab: WebTab, uri: Uri) {}
 }
 
-enum class Notice { PERMISSION, DOWNLOAD, FILE, LOCATION, GOOGLE_SIGNIN, ERROR, POPUP }
+enum class Notice { PERMISSION, DOWNLOAD, FILE, LOCATION, GOOGLE_SIGNIN, ERROR, OFFLINE, POPUP }
 
 /**
  * One web page: a WebView set up for VR. Downloads, files, camera/mic/location are refused with a
@@ -55,6 +55,9 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
     var url = ""
         private set
     var hasEditableFocus = false
+        private set
+    /** The page failed because there was no internet: it opens again by itself when the internet is back. */
+    var failedOffline = false
         private set
     private val main = Handler(Looper.getMainLooper())
     private val defaultUa: String = WebSettings.getDefaultUserAgent(context)
@@ -200,6 +203,7 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
         override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
             url = u
             hasEditableFocus = false
+            failedOffline = false
             events.onUrl(this@WebTab, u)
             inject()
         }
@@ -211,7 +215,10 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-            if (request.isForMainFrame) events.onNotice(this@WebTab, Notice.ERROR, error.description?.toString() ?: "")
+            if (!request.isForMainFrame) return
+            val offline = WebErrors.isOffline(error.errorCode, hasNetwork(view.context))
+            failedOffline = offline
+            events.onNotice(this@WebTab, if (offline) Notice.OFFLINE else Notice.ERROR, error.description?.toString() ?: "")
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -327,4 +334,11 @@ class WebTab(context: Context, private val events: TabEvents, desktop: Boolean) 
  document.addEventListener('mousedown', trap, true);
 })();"""
     }
+}
+
+/** Whether the phone has any network that says it reaches the internet. */
+fun hasNetwork(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val caps = try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (_: Throwable) { null } ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

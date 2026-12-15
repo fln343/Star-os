@@ -19,20 +19,32 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
-/** Colours and small builders for Star OS's own screens (dark glass, white text, one soft accent). */
+/**
+ * Colours and small builders for Star OS's own screens: deep navy glass you can see the place
+ * through a little, white text, and a soft blue glow on what is chosen.
+ */
 object Ui {
-    const val BG = 0xF50C0F14.toInt()
-    const val BAR = 0xF2141820.toInt()
-    const val CARD = 0x14FFFFFF
-    const val CARD_HOVER = 0x29FFFFFF
-    const val CARD_PRESS = 0x47FFFFFF
-    const val TEXT = 0xFFF2F5F8.toInt()
-    const val TEXT2 = 0xFF9AA4AF.toInt()
-    const val ACCENT = 0xFF8EC5FF.toInt()
-    const val ACCENT_BG = 0x338EC5FF
-    const val LINE = 0x1FFFFFFF
+    const val BG = 0xE6141A36.toInt()
+    const val BAR = 0xE01E2550.toInt()
+    /** The floating cards of the home screen, a little more see-through than a window. */
+    const val GLASS = 0xC71A2044.toInt()
+    const val GLASS_TOP = 0xCC262E5C.toInt()
+    const val GLASS_EDGE = 0x2EFFFFFF
+    const val CARD = 0x1AFFFFFF
+    const val CARD_HOVER = 0x2EFFFFFF
+    const val CARD_PRESS = 0x4DFFFFFF
+    const val TEXT = 0xFFF3F5FF.toInt()
+    const val TEXT2 = 0xFFB9C0DC.toInt()
+    const val ACCENT = 0xFF8FB4FF.toInt()
+    const val ACCENT_BG = 0x665A82F0
+    const val GLOW_A = 0xD96E96FF.toInt()
+    const val GLOW_B = 0xBF3C5FE6.toInt()
+    const val GLOW_EDGE = 0xB3AAC8FF.toInt()
+    const val LINE = 0x24FFFFFF
     const val DANGER = 0xFFFF7A7A.toInt()
     const val OK = 0xFF7BE0A5.toInt()
+    /** Text on a light chip. */
+    const val INK = 0xFF121633.toInt()
 
     val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -47,14 +59,31 @@ fun round(color: Int, radius: Float, strokeW: Int = 0, strokeColor: Int = 0): Gr
         if (strokeW > 0) setStroke(strokeW, strokeColor)
     }
 
-/** Background that lights up under the pointer, darkens when pressed, rings when D-pad focused. */
+/** Navy glass: a slightly lighter top, a thin light edge. */
+fun Context.glass(radiusDp: Float, color: Int = Ui.GLASS, top: Int = Ui.GLASS_TOP): GradientDrawable =
+    GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, color)).apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(1), Ui.GLASS_EDGE)
+    }
+
+/** The blue glow of a chosen item (the home tab, the menu page you are on, a primary button). */
+fun Context.glowFill(radiusDp: Float): GradientDrawable =
+    GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Ui.GLOW_A, Ui.GLOW_B)).apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(1.5f), Ui.GLOW_EDGE)
+    }
+
+/**
+ * Background that lights up under the pointer, darkens when pressed, glows blue when chosen
+ * ([selected] null) or takes the [selected] colour, and rings when D-pad focused.
+ */
 fun Context.pressable(radiusDp: Float = 14f, normal: Int = Ui.CARD, hover: Int = Ui.CARD_HOVER,
-                      pressed: Int = Ui.CARD_PRESS, selected: Int = Ui.ACCENT_BG): Drawable {
+                      pressed: Int = Ui.CARD_PRESS, selected: Int? = null): Drawable {
     val r = dp(radiusDp).toFloat()
+    val chosen = { if (selected == null) glowFill(radiusDp) else round(selected, r) }
     return StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_pressed), round(pressed, r))
-        addState(intArrayOf(android.R.attr.state_selected, android.R.attr.state_hovered), round(selected or 0x22000000, r, dp(2), Ui.ACCENT))
-        addState(intArrayOf(android.R.attr.state_selected), round(selected, r, dp(2), Ui.ACCENT))
+        addState(intArrayOf(android.R.attr.state_selected), chosen())
         addState(intArrayOf(android.R.attr.state_hovered), round(hover, r))
         addState(intArrayOf(android.R.attr.state_focused), round(hover, r, dp(2), Ui.TEXT))
         addState(intArrayOf(), round(normal, r))
@@ -99,16 +128,25 @@ fun Context.pill(text: String, kind: Glyph.Kind? = null, primary: Boolean = fals
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         setPadding(dp(22), 0, dp(22), 0)
-        background = if (primary) pressable(27f, normal = Ui.TEXT, hover = 0xFFFFFFFF.toInt(), pressed = 0xFFD5DCE3.toInt())
-            else pressable(27f)
+        background = if (primary) primaryBackground(27f) else pressable(27f)
         isClickable = true; isFocusable = true
-        val fg = if (primary) 0xFF0C0F14.toInt() else Ui.TEXT
+        val fg = Ui.TEXT
         if (kind != null) addView(ImageView(context).apply { setImageDrawable(Glyph(kind, fg)) },
             LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
         addView(label(text, 18f, fg, bold = primary))
         layoutParams = LinearLayout.LayoutParams(Ui.WRAP, dp(54))
         setOnClickListener { onClick() }
     }
+
+/** A primary button: always the blue glow, brighter under the pointer. */
+fun Context.primaryBackground(radiusDp: Float): Drawable = StateListDrawable().apply {
+    val r = dp(radiusDp).toFloat()
+    addState(intArrayOf(android.R.attr.state_pressed), round(0xFF3C5FE6.toInt(), r, dp(1.5f), Ui.GLOW_EDGE))
+    addState(intArrayOf(android.R.attr.state_hovered), GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xFF86A8FF.toInt(), 0xF04C6EF0.toInt())).apply { cornerRadius = r; setStroke(dp(1.5f), 0xFFD6E4FF.toInt()) })
+    addState(intArrayOf(android.R.attr.state_focused), round(Ui.GLOW_A, r, dp(2), Ui.TEXT))
+    addState(intArrayOf(), glowFill(radiusDp))
+}
 
 fun Context.vbox(spacingDp: Int = 0, block: LinearLayout.() -> Unit = {}): LinearLayout =
     LinearLayout(this).apply {
@@ -190,7 +228,7 @@ class Toggle(context: Context, on: Boolean, private val onChange: (Boolean) -> U
     }
 
     private fun render(animate: Boolean) {
-        background = round(if (on) Ui.ACCENT else 0x40FFFFFF, dp(17).toFloat())
+        background = if (on) context.glowFill(17f) else round(0x40FFFFFF, dp(17).toFloat())
         // RTL aware: "on" sits at the end side.
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
         val end = (dp(58) - dp(26) - dp(4)).toFloat()
@@ -212,12 +250,12 @@ class Choices(context: Context, private val labels: List<String>, selected: Int,
 
     init {
         orientation = HORIZONTAL
-        background = round(0x14FFFFFF, dp(22).toFloat())
+        background = round(0x14FFFFFF, dp(22).toFloat(), dp(1), 0x14FFFFFF)
         setPadding(dp(4), dp(4), dp(4), dp(4))
         labels.forEachIndexed { i, s ->
             val t = context.label(s, 16f, gravity = Gravity.CENTER).apply {
                 setPadding(dp(14), 0, dp(14), 0)
-                background = context.pressable(18f, normal = Color.TRANSPARENT, selected = Ui.TEXT)
+                background = context.pressable(18f, normal = Color.TRANSPARENT)
                 isClickable = true; isFocusable = true
                 setOnClickListener { pick(i, true) }
             }
@@ -231,7 +269,7 @@ class Choices(context: Context, private val labels: List<String>, selected: Int,
         selected = i
         items.forEachIndexed { k, t ->
             t.isSelected = k == i
-            t.setTextColor(if (k == i) 0xFF0C0F14.toInt() else Ui.TEXT)
+            t.setTextColor(if (k == i) Ui.TEXT else Ui.TEXT2)
         }
         if (notify) onPick(i)
     }

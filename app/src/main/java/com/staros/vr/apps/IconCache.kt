@@ -25,6 +25,8 @@ class IconCache(context: Context) {
     private val pool = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
+    /** Tiles still waiting for an icon that could not be fetched (no internet): asked again later. */
+    private val missed = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
     fun get(domain: String, cb: (Bitmap?) -> Unit) {
         mem.get(domain)?.let { cb(it); return }
@@ -36,9 +38,19 @@ class IconCache(context: Context) {
         pool.execute {
             val bmp = try { load(domain) } catch (_: Throwable) { null }
             if (bmp != null) mem.put(domain, bmp)
-            val cbs = synchronized(waiting) { waiting.remove(domain) } ?: emptyList()
+            val cbs = synchronized(waiting) {
+                val l = waiting.remove(domain) ?: emptyList()
+                if (bmp == null) missed.getOrPut(domain) { mutableListOf() }.addAll(l)
+                l
+            }
             main.post { cbs.forEach { it(bmp) } }
         }
+    }
+
+    /** The internet came back: try the icons that failed, once more. */
+    fun retryMissed() {
+        val again = synchronized(waiting) { HashMap(missed).also { missed.clear() } }
+        for ((domain, cbs) in again) for (cb in cbs) get(domain, cb)
     }
 
     private fun load(domain: String): Bitmap? {

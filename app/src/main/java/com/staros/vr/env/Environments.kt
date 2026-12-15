@@ -61,8 +61,10 @@ object Environments {
             Vec3(0.12f, 0.25f, 0.5f), opacity = 0.84f),
         towers = true, tint = 0xFF101830.toInt())
     val VOID = EnvDef("void", R.string.env_void, EnvKind.VOID, "void")
+    /** A cinema hall to watch in (drawn: rows of seats, a big screen ahead). */
+    val CINEMA = EnvDef("cinema", R.string.env_cinema, EnvKind.DRAWN, "cinema", tint = 0xFF4A1420.toInt())
 
-    val PICKER = listOf(HOME, PALACE, LOUNGE, SUITE, RAINFOREST, FOREST, NIGHT_CITY, SPACE, SUNSET, FUTURE_CITY)
+    val PICKER = listOf(HOME, CINEMA, PALACE, LOUNGE, SUITE, RAINFOREST, FOREST, NIGHT_CITY, SPACE, SUNSET, FUTURE_CITY)
     val DEFAULT = PALACE
 
     fun byId(id: String?) = PICKER.firstOrNull { it.id == id } ?: DEFAULT

@@ -14,12 +14,19 @@ import com.staros.vr.vr.SolidObject
 import com.staros.vr.vr.Vec3
 
 /**
- * The first-run practice game: press a button and a cube appears; make it bigger and smaller
- * with two hands (or the + / − buttons); hit it; walk to the board (or pull it to you when the
- * phone cannot track walking); press "done" and the home screen opens. Skippable any time.
+ * The first-run practice game, in a made-up place (not the room around you): press a button and
+ * a cube appears; make it bigger and smaller with two hands (or the + / − buttons); hit it; then
+ * turn right and walk a few steps to a board that asks "تبدأ؟" (or pull it to you when the phone
+ * cannot track walking); "نعم" opens Star OS. Skippable any time.
  */
 class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
-    enum class Step { WELCOME, SCALE, HIT, WALK, DONE }
+    enum class Step { WELCOME, SCALE, HIT, WALK }
+
+    companion object {
+        /** The "تبدأ؟" board stands this far to the right of where you first looked (yaw grows to the left). */
+        fun startBoardYaw(lookYaw: Float) = lookYaw - 0.85f
+        fun startBoardDistance(sixDof: Boolean) = if (sixDof) 3.2f else 2.3f
+    }
 
     private val ctx = sys.ui
     private val window: VrWindow
@@ -44,13 +51,14 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     private var clock = 0f
     private var gazeOnCube = 0f
     private var boardYaw = 0f
+    private var startBoard: VrWindow? = null
 
     init {
         for (i in Step.values().indices) dots.addView(View(ctx).apply { background = round(0x40FFFFFF, dp(5).toFloat()) }, lp(ctx.dp(10), ctx.dp(10)))
         val board = ctx.vbox(18) {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(48), dp(40), dp(48), dp(32))
-            background = round(Ui.BG, dp(36).toFloat())
+            background = ctx.glass(36f, Ui.BG, Ui.BAR)
             addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(54), dp(54)))
             addView(title, lp(Ui.MATCH, Ui.WRAP))
             addView(body, lp(Ui.MATCH, Ui.WRAP))
@@ -103,16 +111,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
                 title.text = ctx.getString(R.string.tut_walk_title)
                 body.text = ctx.getString(if (six) R.string.tut_walk_body else R.string.tut_walk_3dof)
                 actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_bring), Glyph.Kind.NEAR, primary = !six) { bringBoard() })
-                // The board goes ahead of you, a few steps away.
-                sys.gl {
-                    val t = window.panel.target
-                    t.yaw = boardYaw; t.pitch = 0.05f; t.distance = 3.4f
-                }
-            }
-            Step.DONE -> {
-                title.text = ctx.getString(R.string.tut_done_title)
-                body.text = ctx.getString(R.string.tut_done_body)
-                actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_done), Glyph.Kind.CHECK, primary = true) { finish() })
+                openStartBoard(six)
             }
         }
         for (i in 0 until dots.childCount) dots.getChildAt(i).background =
@@ -133,19 +132,44 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         show(Step.SCALE)
     }
 
-    private fun bringBoard() {
-        sys.gl {
-            val t = window.panel.target
-            t.distance = 1.6f; t.pitch = 0.12f
+    /** The board on your right: "تبدأ؟" and a big "نعم". */
+    private fun openStartBoard(six: Boolean) {
+        if (startBoard != null) return
+        val box = ctx.vbox(14) {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(40), dp(34), dp(40), dp(30))
+            background = ctx.glass(36f, Ui.BG, Ui.BAR)
+            addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(50), dp(50)))
+            addView(ctx.label(ctx.getString(R.string.tut_start_title), 46f, bold = true, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            addView(ctx.label(ctx.getString(R.string.tut_start_body), 19f, Ui.TEXT2, lines = 3, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            addView(View(ctx), lp(1, 0, 1f))
+            addView(ctx.pill(ctx.getString(R.string.tut_btn_yes), Glyph.Kind.CHECK, primary = true) { finish() }.apply {
+                layoutParams = lp(dp(220), dp(64))
+            })
         }
-        sys.main.postDelayed({ if (step == Step.WALK) show(Step.DONE) }, 700)
+        startBoard = sys.open(Panel.Kind.TUTORIAL, box, 640, 420,
+            PanelGeometry(yaw = startBoardYaw(boardYaw), pitch = 0.05f, distance = startBoardDistance(six), width = 1.05f, aspect = 420f / 640f))
+        // The practice board turns a little towards it, pointing the way.
+        sys.gl { window.panel.target.yaw = boardYaw - 0.25f }
     }
+
+    private fun bringBoard() {
+        val b = startBoard ?: return
+        sys.gl {
+            val t = b.panel.target
+            t.distance = 1.6f; t.pitch = 0.08f
+        }
+    }
+
+    /** Ends the practice now (its "تخطي", or a developer skipping it). */
+    fun skip() = finish()
 
     private fun finish() {
         if (finished) return
         finished = true
         sys.gl { solid?.let { sys.renderer.solids.remove(it) }; solid = null; cube = null }
         window.close()
+        startBoard?.close()
         onDone()
     }
 
@@ -219,10 +243,6 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             hitAt = -1f
             step = Step.WALK
             sys.main.post { show(Step.WALK) }
-        }
-        if (st == Step.WALK && sys.renderer.positionTracked) {
-            val d = (window.panel.geometry.position - sys.renderer.headPosition).length()
-            if (d < 1.1f) { step = Step.DONE; sys.main.post { show(Step.DONE) } }
         }
     }
 

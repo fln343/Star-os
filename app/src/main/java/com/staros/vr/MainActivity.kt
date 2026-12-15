@@ -22,6 +22,7 @@ import com.staros.vr.data.Settings
 import com.staros.vr.ui.BootView
 import com.staros.vr.ui.Choices
 import com.staros.vr.ui.Glyph
+import com.staros.vr.ui.HelloView
 import com.staros.vr.ui.Ui
 import com.staros.vr.ui.dp
 import com.staros.vr.ui.hbox
@@ -35,8 +36,8 @@ import com.staros.vr.ui.vbox
 import com.staros.vr.vr.ViewerProfile
 
 /**
- * Star OS's only activity. The first time: the star animation, a language picker and a short
- * headset setup on the phone screen. After that (and every later start) it runs in VR.
+ * Star OS's only activity. The first time: the star animation, "hello" in many languages, a
+ * language picker and a short headset setup on the phone screen; then the practice game in VR. After that (and every later start) it runs in VR.
  */
 class MainActivity : Activity() {
     private lateinit var settings: Settings
@@ -64,7 +65,12 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- first run (phone screen)
     private fun showBoot() {
-        setContentView(BootView(this, solidBackground = true) { showLanguage() })
+        setContentView(BootView(this, solidBackground = true) { showHello() })
+    }
+
+    /** "Hello" in many languages, then the language picker. */
+    private fun showHello() {
+        setContentView(HelloView(this) { showLanguage() }.apply { skipHint = getString(R.string.hello_skip) })
     }
 
     private fun showLanguage() {
@@ -86,7 +92,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             setPadding(dp(40), dp(24), dp(40), dp(24))
             addView(ImageView(context).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(56), dp(56)))
-            addView(label("اختر لغتك  ·  Choose your language", 22f, Ui.TEXT, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            addView(label(getString(R.string.hello_choose), 22f, Ui.TEXT, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
             addView(hbox(24) {
                 addView(card("العربية", "Arabic", "ar"), lp(0, dp(150), 1f))
                 addView(card("English", "الإنجليزية", "en"), lp(0, dp(150), 1f))

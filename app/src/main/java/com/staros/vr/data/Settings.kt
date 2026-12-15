@@ -17,6 +17,8 @@ class Settings(context: Context) {
     var languageChosen: Boolean get() = b("languageChosen", false); set(v) = put { putBoolean("languageChosen", v) }
     var onboardingDone: Boolean get() = b("onboardingDone", false); set(v) = put { putBoolean("onboardingDone", v) }
     var tutorialDone: Boolean get() = b("tutorialDone", false); set(v) = put { putBoolean("tutorialDone", v) }
+    /** The home's apps card: 0 play, 1 watch, 2 social, 3 programs. */
+    var homeTab: Int get() = i("homeTab", 1); set(v) = put { putInt("homeTab", v) }
 
     // Viewer (headset lenses)
     var viewer: String get() = s("viewer", "vrbox"); set(v) = put { putString("viewer", v) }

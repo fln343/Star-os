@@ -43,17 +43,17 @@ class WindowFrame(
     private val icon: ImageView
     val content = FrameLayout(context)
     private val curveBtn: FrameLayout
+    private val barLine = View(context).apply { setBackgroundColor(Ui.LINE) }
     var curved = false
         set(v) { field = v; (curveBtn.getChildAt(0) as ImageView).setImageDrawable(Glyph(if (v) Glyph.Kind.FLAT else Glyph.Kind.CURVE)) }
 
     init {
         orientation = VERTICAL
-        background = round(Ui.BG, dp(22).toFloat())
+        background = context.glass(28f, Ui.BG, Ui.BAR)
         clipToOutline = true
         val s = context.getString(R.string.win_curve)
         bar = context.hbox(2) {
-            setPadding(dp(14), 0, dp(10), 0)
-            background = round(Ui.BAR, dp(22).toFloat())
+            setPadding(dp(16), 0, dp(12), 0)
         }
         icon = ImageView(context).apply { visibility = GONE }
         titleView = context.label(title, 17f, bold = true)
@@ -74,7 +74,21 @@ class WindowFrame(
         bar.addView(context.iconButton(Glyph.Kind.FAR, context.getString(R.string.win_farther)) { actions.farther() })
         if (closable) bar.addView(context.iconButton(Glyph.Kind.CLOSE, context.getString(R.string.win_close)) { actions.close() })
         addView(bar, lp(Ui.MATCH, dp(64)))
+        addView(barLine, lp(Ui.MATCH, dp(1)))
         addView(content, lp(Ui.MATCH, 0, 1f))
+    }
+
+    /**
+     * The home look: no window behind the content, the bar becomes a floating glass pill and the
+     * page puts its own glass cards on the place.
+     */
+    fun floating() {
+        background = null
+        clipToOutline = false
+        barLine.visibility = GONE
+        bar.background = context.glass(26f)
+        (bar.layoutParams as LayoutParams).bottomMargin = dp(16)
+        bar.requestLayout()
     }
 
     fun setTitle(t: String) { titleView.text = t }
@@ -84,7 +98,11 @@ class WindowFrame(
         icon.setImageDrawable(BitmapDrawable(resources, b)); icon.visibility = VISIBLE
     }
 
-    fun showBar(show: Boolean) { bar.visibility = if (show) VISIBLE else GONE; reportGrab() }
+    fun showBar(show: Boolean) {
+        bar.visibility = if (show) VISIBLE else GONE
+        if (background != null) barLine.visibility = bar.visibility
+        reportGrab()
+    }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
@@ -101,6 +119,6 @@ class WindowFrame(
 fun Context.toggleIcon(kind: Glyph.Kind, desc: String, onClick: (View) -> Unit): FrameLayout =
     iconButton(kind, desc) {}.apply {
         setOnClickListener { isSelected = !isSelected; onClick(this) }
-        background = pressable(22f, normal = android.graphics.Color.TRANSPARENT)
+        background = pressable(22f, normal = android.graphics.Color.TRANSPARENT, selected = Ui.ACCENT_BG)
         foregroundGravity = Gravity.CENTER
     }

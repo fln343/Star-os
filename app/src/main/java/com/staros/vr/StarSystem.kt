@@ -258,6 +258,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     private fun onGlReady() {
         DevHooks.install(this)
+        main.post { watchNetwork() }
         // "Auto" quality follows the phone; the GPU name is known only now.
         if (settings.perfPreset == "auto") {
             com.staros.vr.ui.PerfPresets.applyTo(settings, "auto", activity, renderer.gpuName)
@@ -310,6 +311,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (save) settings.environment = def.id
         currentEnvironment = def.id
         if (::dock.isInitialized) dock.refresh()
+        if (::home.isInitialized) home.onPlaceChanged()
         renderer.ambience.kind = def.ambience
         gl { renderer.changeEnvironment(def) }
         onPassthroughChanged?.invoke(def.kind == EnvKind.CAMERA)
@@ -662,6 +664,13 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
     }
 
+    /** Brings the home back and opens one of its pages (the dock's apps button, Star VR). */
+    fun showHome(page: HomeWindow.Page) {
+        if (tutorial != null) return
+        bringHome()
+        home.show(page)
+    }
+
     fun screenshot() = Screenshots.take(this)
 
     fun openWebApp(app: WebApp): WebWindow {
@@ -764,6 +773,21 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
     private var steamMenuShown = false
 
+    /**
+     * "شاشة جديدة": one more browser window to work in, and the open windows step side by side
+     * so the new one does not cover the one you were using.
+     */
+    fun newScreen() {
+        val others = webWindows.count { it.window.isOpen }
+        openBrowser()
+        if (others > 0) main.postDelayed({ arrangeSide() }, 120)
+    }
+
+    private fun arrangeSide() {
+        layout = null
+        arrangeWindows()
+    }
+
     fun openBrowser(url: String = ""): WebWindow {
         stepHomeAside()
         val w = WebWindow(this, url, ui.getString(R.string.web_browser), desktop = false, game = false, browser = true)
@@ -822,7 +846,28 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         apps.stop()
     }
 
+    /** When the internet comes back: icons and failed pages try again. */
+    private val netCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            main.postDelayed({
+                icons.retryMissed()
+                webWindows.toList().forEach { it.onNetworkBack() }
+            }, 800)
+        }
+    }
+    private var netWatching = false
+
+    private fun watchNetwork() {
+        if (netWatching) return
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        netWatching = try { cm.registerDefaultNetworkCallback(netCallback); true } catch (_: Throwable) { false }
+    }
+
     fun onDestroy() {
+        if (netWatching) {
+            try { (activity.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(netCallback) } catch (_: Throwable) {}
+            netWatching = false
+        }
         displayListener?.let { (activity.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).unregisterDisplayListener(it) }
         displayListener = null
         webWindows.toList().forEach { it.destroy() }
