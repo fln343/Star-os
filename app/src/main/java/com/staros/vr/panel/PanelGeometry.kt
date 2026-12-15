@@ -133,9 +133,11 @@ class PanelGeometry(
     companion object {
         const val MAX_ARC = 2.6f
         const val MIN_WIDTH = 0.35f
-        const val MAX_WIDTH = 6f
+        /** About 900 inches: as big as anyone asks for (a 300-inch screen is 6.6 m wide). */
+        const val MAX_WIDTH = 20f
         const val MIN_DISTANCE = 0.45f
-        const val MAX_DISTANCE = 8f
+        /** Far enough for the biggest screen to fit in view. */
+        const val MAX_DISTANCE = 25f
 
         /** Yaw and pitch of a direction (the inverse of placing a window there). */
         fun yawPitchOf(dir: Vec3): Pair<Float, Float> {

@@ -16,7 +16,8 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
     enum class Kind {
         HOME, GRID, GLOBE, LANDSCAPE, GEAR, INFO, CLOSE, MINUS, PLUS, NEAR, FAR, CURVE, FLAT, BACK, FORWARD,
         RELOAD, SEARCH, KEYBOARD, CAMERA, RECENTER, WIFI, GAMEPAD, STAR, ROOM, DESKTOP, CINEMA, CHECK,
-        PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC, KNIGHT
+        PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC, KNIGHT,
+        MORE, FOCUS, SMILE, FILM, CLOUD, VR, NEW_SCREEN, SPARK, BATTERY
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -88,6 +89,24 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
                 p.quadTo(16.2f, 6f, 17.4f, 10.6f); p.quadTo(18.2f, 15.5f, 16.8f, 20.5f)
                 p.moveTo(9.4f, 8.7f); p.lineTo(9.5f, 8.7f)
             }
+            Kind.MORE -> { for (x in listOf(6f, 12f, 18f)) p.addCircle(x, 12f, 1.1f, Path.Direction.CW) }
+            // A screen with the corners around it dark: only the screen is lit.
+            Kind.FOCUS -> {
+                p.moveTo(3f, 8f); p.lineTo(3f, 4.5f); p.lineTo(6.5f, 4.5f); p.moveTo(17.5f, 4.5f); p.lineTo(21f, 4.5f); p.lineTo(21f, 8f)
+                p.moveTo(21f, 16f); p.lineTo(21f, 19.5f); p.lineTo(17.5f, 19.5f); p.moveTo(6.5f, 19.5f); p.lineTo(3f, 19.5f); p.lineTo(3f, 16f)
+                r.set(7f, 8.5f, 17f, 15.5f); p.addRoundRect(r, 1.5f, 1.5f, Path.Direction.CW)
+            }
+            Kind.SMILE -> { p.addCircle(12f, 12f, 8.5f, Path.Direction.CW); p.moveTo(9f, 9.8f); p.lineTo(9f, 10.2f); p.moveTo(15f, 9.8f); p.lineTo(15f, 10.2f); r.set(7.8f, 9.5f, 16.2f, 16.5f); p.addArc(r, 25f, 130f) }
+            Kind.FILM -> {
+                r.set(3.5f, 4.5f, 20.5f, 19.5f); p.addRoundRect(r, 2f, 2f, Path.Direction.CW)
+                p.moveTo(7.5f, 4.5f); p.lineTo(7.5f, 19.5f); p.moveTo(16.5f, 4.5f); p.lineTo(16.5f, 19.5f)
+                for (y in listOf(8.5f, 12f, 15.5f)) { p.moveTo(3.5f, y); p.lineTo(7.5f, y); p.moveTo(16.5f, y); p.lineTo(20.5f, y) }
+            }
+            Kind.CLOUD -> { p.moveTo(7f, 18f); p.quadTo(2.5f, 18f, 2.8f, 14f); p.quadTo(3.3f, 10.6f, 7f, 10.8f); p.quadTo(8f, 5.5f, 13f, 5.6f); p.quadTo(17.6f, 6f, 18f, 10.6f); p.quadTo(21.6f, 11.2f, 21.3f, 14.6f); p.quadTo(21f, 18f, 17f, 18f); p.close(); p.moveTo(10.5f, 12.5f); p.lineTo(10.5f, 15.5f); p.moveTo(9f, 14f); p.lineTo(12f, 14f) }
+            Kind.VR -> { p.moveTo(5f, 7.5f); p.lineTo(19f, 7.5f); p.quadTo(21.5f, 7.5f, 21.5f, 10f); p.lineTo(21.5f, 15f); p.quadTo(21.5f, 17.5f, 19f, 17.5f); p.lineTo(15.5f, 17.5f); p.lineTo(13.5f, 14.5f); p.lineTo(10.5f, 14.5f); p.lineTo(8.5f, 17.5f); p.lineTo(5f, 17.5f); p.quadTo(2.5f, 17.5f, 2.5f, 15f); p.lineTo(2.5f, 10f); p.quadTo(2.5f, 7.5f, 5f, 7.5f); p.close() }
+            Kind.NEW_SCREEN -> { r.set(2.5f, 6.5f, 16.5f, 17.5f); p.addRoundRect(r, 1.8f, 1.8f, Path.Direction.CW); p.moveTo(6.5f, 21f); p.lineTo(12.5f, 21f); p.moveTo(19.5f, 2.5f); p.lineTo(19.5f, 8.5f); p.moveTo(16.5f, 5.5f); p.lineTo(22.5f, 5.5f) }
+            Kind.SPARK -> { p.moveTo(12f, 3f); p.quadTo(13f, 11f, 21f, 12f); p.quadTo(13f, 13f, 12f, 21f); p.quadTo(11f, 13f, 3f, 12f); p.quadTo(11f, 11f, 12f, 3f); p.close() }
+            Kind.BATTERY -> { r.set(2.5f, 7f, 19f, 17f); p.addRoundRect(r, 2f, 2f, Path.Direction.CW); p.moveTo(21.5f, 10.5f); p.lineTo(21.5f, 13.5f); p.moveTo(6f, 10.5f); p.lineTo(6f, 13.5f); p.moveTo(9.5f, 10.5f); p.lineTo(9.5f, 13.5f) }
             Kind.PC -> { r.set(3f, 4f, 21f, 15f); p.addRoundRect(r, 1.5f, 1.5f, Path.Direction.CW); p.moveTo(8f, 20f); p.lineTo(16f, 20f); p.moveTo(12f, 15f); p.lineTo(12f, 20f); p.moveTo(8.5f, 9.5f); p.lineTo(10.5f, 11.5f); p.lineTo(15.5f, 7.5f) }
         }
         canvas.drawPath(p, paint)

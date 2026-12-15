@@ -21,7 +21,7 @@ class Panel(
 
     /** What is drawn now. */
     val geometry = PanelGeometry().also { it.copyFrom(initial); it.fixedPosition = initial.fixedPosition; it.fixedRotation = initial.fixedRotation }
-    /** Where buttons are taking it (eases there). Drags set both. */
+    /** Where buttons and hands are taking it: what is drawn glides there. */
     val target = PanelGeometry().also { it.copyFrom(initial) }
 
     var texture: PanelTexture? = null
@@ -31,6 +31,8 @@ class Panel(
     var hover = 0f
     var hoverTarget = 0f
     var dim = 1f
+    /** Where [dim] is heading (focus mode fades the others out). */
+    var dimTarget = 1f
     var cornerRadius = 0.022f
     var grabbable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
     var resizable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
@@ -40,7 +42,7 @@ class Panel(
     internal var scale = 0f
     internal var pendingScale = 0f
     internal var pendingSince = 0f
-    /** Set when someone is dragging it, so easing does not fight the hand. */
+    /** Set while a hand or the look holds it: it follows the hand quickly instead of gliding. */
     var held = false
 
     val isShown get() = visible && opacity > 0.01f && texture?.hasContent == true
@@ -85,10 +87,11 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         chooseScale(p, force = true)
     }
 
-    /** Starts fading [p] out; it is released once invisible. */
+    /** Starts fading [p] out, shrinking back a little as it goes; it is released once invisible. */
     fun close(p: Panel) {
         p.closing = true
         p.visible = false
+        if (p.kind in POPS) Motion.closeTo(p.target)
     }
 
     private fun release(p: Panel) {
@@ -140,7 +143,8 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     fun update(dt: Float) {
         clock += dt
         if (deferred.isNotEmpty()) { val d = ArrayList(deferred); deferred.clear(); d.forEach { it() } }
-        val k = 1f - kotlin.math.exp(-dt * 12f)
+        val k = Motion.glide(dt)
+        val kHeld = Motion.follow(dt)
         for (p in ArrayList(panels)) {
             val n = p.next
             if (n != null) {
@@ -153,16 +157,19 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
             }
             p.texture?.update()
             val want = if (p.visible) 1f else 0f
+            // Coming into view from nothing: start a little smaller and further, then glide in.
+            if (p.visible && p.opacity == 0f && !p.closing && p.kind in POPS) Motion.popFrom(p.geometry, p.target)
             p.opacity += (want - p.opacity) * (1f - kotlin.math.exp(-dt * 10f))
             if (abs(want - p.opacity) < 0.003f) p.opacity = want
             p.hover += (p.hoverTarget - p.hover) * (1f - kotlin.math.exp(-dt * 14f))
+            p.dim += (p.dimTarget - p.dim) * (1f - kotlin.math.exp(-dt * 5f))
             if (p.closing && p.opacity <= 0.01f) { release(p); continue }
             val paused = !p.visible && p.opacity <= 0.01f
             if (p.host.paused != paused) {
                 p.host.paused = paused
                 if (!paused) post(Runnable { p.host.invalidate() })
             }
-            if (!p.held) ease(p.geometry, p.target, k)
+            ease(p.geometry, p.target, if (p.held) kHeld else k)
             if (((clock * 2f).toInt() + p.id) % 2 == 0 || p.scale == 0f) chooseScale(p, force = p.scale == 0f)
         }
     }
@@ -222,6 +229,11 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    companion object {
+        /** Windows that pop in and shrink away (not the dock, the boot logo or notices). */
+        private val POPS = setOf(Panel.Kind.WINDOW, Panel.Kind.HOME, Panel.Kind.KEYBOARD)
     }
 
     fun releaseAll() {

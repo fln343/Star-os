@@ -72,7 +72,6 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
         }
         col.setPadding(ctx.dp(24), ctx.dp(14), ctx.dp(24), ctx.dp(16))
         frame.content.addView(col)
-        frame.setIcon(icon(ctx, ctx.dp(48)))
         // Above and behind the board, a little up: the board stays in sight below it.
         val geo = sys.inFront(1.3f, 660f / 820f, 1.75f, pitchOffset = 0.35f)
         window = sys.open(Panel.Kind.WINDOW, frame, 820, 660, geo)

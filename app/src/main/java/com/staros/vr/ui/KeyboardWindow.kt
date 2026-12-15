@@ -43,10 +43,21 @@ class KeyboardWindow(private val sys: StarSystem) {
     private var nearPanel: Panel? = null
     val window: VrWindow
 
-    private enum class Page { LETTERS, SYMBOLS }
+    private enum class Page { LETTERS, SYMBOLS, EMOJI }
+    private var emojiCat = EmojiSet.Cat.SMILEYS
+    private var emojiPage = 0
+    /** Each category's emoji that this phone's font can draw (older phones lack the newest). */
+    private val drawable = HashMap<EmojiSet.Cat, List<String>>()
+    private val emojiPaint = android.graphics.Paint()
+
+    private fun emojiOf(c: EmojiSet.Cat): List<String> =
+        if (c == EmojiSet.Cat.RECENT) EmojiSet.decode(sys.settings.recentEmoji).filter { canDraw(it) }
+        else drawable.getOrPut(c) { EmojiSet.of(c).filter { canDraw(it) } }
+
+    private fun canDraw(e: String) = try { emojiPaint.hasGlyph(e) } catch (_: Throwable) { false }
 
     init {
-        val frame = WindowFrame(ctx, ctx.getString(R.string.kb_title))
+        val frame = WindowFrame(ctx, ctx.getString(R.string.kb_title), focusable = false)
         val root = ctx.vbox {
             setPadding(dp(14), dp(6), dp(14), dp(14))
             addView(hintView, lp(Ui.MATCH, dp(30)))
@@ -66,27 +77,39 @@ class KeyboardWindow(private val sys: StarSystem) {
 
     private var built = false
 
+    private companion object {
+        const val EMOJI_ROWS = 3
+        const val EMOJI_COLS = 10
+        const val EMOJI_PER_PAGE = EMOJI_ROWS * EMOJI_COLS
+    }
+
     private fun build() {
         built = true
         keys.removeAllViews()
         val rows: List<List<String>> = when {
+            page == Page.EMOJI -> {
+                val list = emojiOf(emojiCat)
+                val shown = EmojiSet.page(list, emojiPage, EMOJI_PER_PAGE)
+                (0 until EMOJI_ROWS).map { r -> (0 until EMOJI_COLS).map { c -> shown.getOrElse(r * EMOJI_COLS + c) { "" } } } +
+                    listOf(listOf("ABC", "PREV") + EmojiSet.Cat.values().map { "CAT:${it.name}" } + listOf("NEXT", "⌫"))
+            }
             page == Page.SYMBOLS -> listOf(
                 "1 2 3 4 5 6 7 8 9 0".split(" "),
                 "@ # $ % & - + ( ) /".split(" "),
                 listOf("*", "\"", "'", ":", ";", "!", "?", "=", "_", "⌫"),
-                listOf("ABC", "🌐", "،", " ", ".com", ".", "⏎"),
+                listOf("ABC", "🌐", "EMOJI", "،", " ", ".com", ".", "⏎"),
             )
             lang == "ar" -> listOf(
                 "ض ص ث ق ف غ ع ه خ ح ج د".split(" "),
                 "ش س ي ب ل ا ت ن م ك ط".split(" "),
                 "ذ ئ ء ؤ ر ى ة و ز ظ ⌫".split(" "),
-                listOf("١٢٣", "🌐", "أ", " ", "إ", "آ", "⏎"),
+                listOf("١٢٣", "🌐", "EMOJI", "أ", " ", "إ", "آ", "⏎"),
             )
             else -> listOf(
                 "q w e r t y u i o p".split(" ").map { if (shift) it.uppercase() else it },
                 "a s d f g h j k l".split(" ").map { if (shift) it.uppercase() else it },
                 listOf("⇧") + "z x c v b n m".split(" ").map { if (shift) it.uppercase() else it } + listOf("⌫"),
-                listOf("123", "🌐", ",", " ", ".", "@", "⏎"),
+                listOf("123", "🌐", "EMOJI", ",", " ", ".", "@", "⏎"),
             )
         }
         for (row in rows) {
@@ -99,17 +122,29 @@ class KeyboardWindow(private val sys: StarSystem) {
 
     private fun weight(k: String) = when (k) { " " -> 4.2f; "⏎", "⌫", "⇧", "123", "١٢٣", "ABC" -> 1.5f; ".com" -> 1.3f; else -> 1f }
 
+    /** What a key shows: its text, or for the emoji page's own keys a category's emoji or "أب". */
+    private fun shows(k: String): String = when {
+        k == "ABC" && page == Page.EMOJI && lang == "ar" -> "أب"
+        k.startsWith("CAT:") -> EmojiSet.Cat.valueOf(k.removePrefix("CAT:")).icon
+        else -> k
+    }
+
     @SuppressLint("SetTextI18n")
     private fun key(k: String): View {
         val glyph = when (k) {
             "⌫" -> Glyph.Kind.BACKSPACE; "⏎" -> Glyph.Kind.ENTER; "⇧" -> Glyph.Kind.SHIFT
-            "🌐" -> Glyph.Kind.LANG; " " -> Glyph.Kind.SPACE; else -> null
+            "🌐" -> Glyph.Kind.LANG; " " -> Glyph.Kind.SPACE; "EMOJI" -> Glyph.Kind.SMILE
+            "PREV" -> Glyph.Kind.BACK; "NEXT" -> Glyph.Kind.FORWARD; else -> null
         }
+        if (k.isEmpty()) return View(ctx)
+        val emoji = page == Page.EMOJI && glyph == null && k != "ABC"
         val v: View = if (glyph != null) FrameLayout(ctx).apply {
             addView(ImageView(ctx).apply { setImageDrawable(Glyph(glyph, if (k == "⇧" && shift) Ui.ACCENT else Ui.TEXT)) },
                 FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
-        } else ctx.label(k, if (k.length > 2) 17f else 24f, gravity = Gravity.CENTER)
-        v.background = ctx.pressable(12f, normal = if (glyph != null || k.length > 1) 0x24FFFFFF else 0x14FFFFFF)
+        } else ctx.label(shows(k), if (emoji) 26f else if (k.length > 2) 17f else 24f, gravity = Gravity.CENTER)
+        v.background = ctx.pressable(12f, normal = if (emoji && !k.startsWith("CAT:")) 0x0AFFFFFF
+            else if (glyph != null || k.length > 1) 0x24FFFFFF else 0x14FFFFFF)
+        v.isSelected = k == "CAT:${emojiCat.name}" && page == Page.EMOJI
         v.isClickable = true; v.isFocusable = true
         v.contentDescription = k
         v.setOnClickListener { press(k) }
@@ -125,9 +160,35 @@ class KeyboardWindow(private val sys: StarSystem) {
             "🌐" -> { lang = if (lang == "ar") "en" else "ar"; page = Page.LETTERS; sys.settings.kbLang = lang; build() }
             "123", "١٢٣" -> { page = Page.SYMBOLS; build() }
             "ABC" -> { page = Page.LETTERS; build() }
+            "EMOJI" -> {
+                page = Page.EMOJI; emojiPage = 0
+                emojiCat = if (emojiOf(EmojiSet.Cat.RECENT).isNotEmpty()) EmojiSet.Cat.RECENT else EmojiSet.Cat.SMILEYS
+                build()
+            }
+            "PREV", "NEXT" -> { turnEmojiPage(if (k == "NEXT") 1 else -1); build() }
             else -> {
+                if (k.startsWith("CAT:")) { emojiCat = EmojiSet.Cat.valueOf(k.removePrefix("CAT:")); emojiPage = 0; build(); return }
                 t?.insert(k)
+                if (page == Page.EMOJI) sys.settings.recentEmoji = EmojiSet.encode(EmojiSet.used(EmojiSet.decode(sys.settings.recentEmoji), k))
                 if (shift) { shift = false; build() }
+            }
+        }
+    }
+
+    /** Opens the emoji page (as the 😊 key does). */
+    fun showEmojiPage() { if (!built) build(); press("EMOJI") }
+
+    /** Next or previous page of emoji; past a category's end it goes on to the next category. */
+    private fun turnEmojiPage(step: Int) {
+        val cats = EmojiSet.Cat.values()
+        val n = EmojiSet.pages(emojiOf(emojiCat).size, EMOJI_PER_PAGE)
+        val p = emojiPage + step
+        when {
+            p in 0 until n -> emojiPage = p
+            step > 0 -> { emojiCat = cats[(emojiCat.ordinal + 1) % cats.size]; emojiPage = 0 }
+            else -> {
+                emojiCat = cats[(emojiCat.ordinal - 1 + cats.size) % cats.size]
+                emojiPage = EmojiSet.pages(emojiOf(emojiCat).size, EMOJI_PER_PAGE) - 1
             }
         }
     }
@@ -225,7 +286,15 @@ class InputField(context: Context, private val sys: StarSystem, hintText: String
     }
 
     override fun insert(text: String) = set(value + text)
-    override fun backspace() { if (value.isNotEmpty()) set(value.dropLast(Character.charCount(value.codePointBefore(value.length)))) }
+    /** Deletes the last character as a person sees it: a whole emoji (a flag, a family) at once. */
+    override fun backspace() {
+        if (value.isEmpty()) return
+        val it = android.icu.text.BreakIterator.getCharacterInstance()
+        it.setText(value)
+        val cut = it.preceding(value.length).takeIf { b -> b != android.icu.text.BreakIterator.DONE }
+            ?: (value.length - Character.charCount(value.codePointBefore(value.length)))
+        set(value.substring(0, cut.coerceIn(0, value.length - 1)))
+    }
     override fun enter() { onSubmit(value); sys.keyboard.hide() }
 
     init { text.setTextColor(Color.WHITE) }

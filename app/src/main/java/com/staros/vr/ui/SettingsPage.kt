@@ -55,25 +55,70 @@ object PerfPresets {
     }
 }
 
-/** Everything the person can change, grouped in cards. Changes apply at once. */
+/**
+ * Everything the person can change: the sections listed down one side, one section shown at a
+ * time on the other (no long scroll through everything). Changes apply at once.
+ */
 class SettingsPage(private val sys: StarSystem) {
     private val ctx = sys.ui
     private val s = sys.settings
     private val col = ctx.vbox(14)
-    val view: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
+    private val scroll: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(8), 0, ctx.dp(28), ctx.dp(28)) }
+    private val side = ctx.vbox(6)
+    val view: View = ctx.hbox(18) {
+        gravity = Gravity.TOP
+        setPadding(dp(30), dp(8), 0, 0)
+        addView(side, lp(dp(250), Ui.WRAP))
+        addView(scroll, lp(0, Ui.MATCH, 1f))
+    }
     private val live = ctx.label("", 16f, Ui.TEXT2)
     private var presetChoices: Choices? = null
     private val manual = ArrayList<() -> Unit>()
+    private val sideItems = ArrayList<View>()
+
+    private class Section(val title: Int, val glyph: Glyph.Kind, val build: () -> Unit)
+    private val sections = listOf(
+        Section(R.string.set_perf, Glyph.Kind.STAR) { perfSection() },
+        Section(R.string.set_windows, Glyph.Kind.DESKTOP) { windowsSection() },
+        Section(R.string.set_cinema, Glyph.Kind.CINEMA) { cinemaSection() },
+        Section(R.string.set_viewer, Glyph.Kind.VR) { viewerSection() },
+        Section(R.string.set_comfort, Glyph.Kind.SMILE) { comfortSection() },
+        Section(R.string.set_room, Glyph.Kind.ROOM) { roomSection() },
+        Section(R.string.set_input, Glyph.Kind.HAND) { inputSection() },
+        Section(R.string.set_general, Glyph.Kind.GEAR) { generalSection() },
+    )
 
     init {
-        col.addView(ctx.label(ctx.getString(R.string.set_title), 24f, bold = true))
-        perfSection()
-        viewerSection()
-        windowsSection()
-        comfortSection()
-        roomSection()
-        inputSection()
-        generalSection()
+        for ((i, sec) in sections.withIndex()) addSide(ctx.getString(sec.title), sec.glyph) { pick(i) }
+        side.addView(View(ctx).apply { setBackgroundColor(Ui.LINE) }, lp(Ui.MATCH, ctx.dp(1)) { topMargin = ctx.dp(8); bottomMargin = ctx.dp(8) })
+        addSide(ctx.getString(R.string.menu_about), Glyph.Kind.INFO) { sys.home.show(HomeWindow.Page.ABOUT) }
+        pick(0)
+    }
+
+    private fun addSide(text: String, g: Glyph.Kind, onClick: () -> Unit) {
+        val v = ctx.hbox(12) {
+            setPadding(dp(16), 0, dp(16), 0)
+            background = ctx.pressable(18f, normal = android.graphics.Color.TRANSPARENT, selected = 0x38FFFFFF)
+            isClickable = true; isFocusable = true
+            contentDescription = text
+            addView(ctx.glyphView(g, 22))
+            addView(ctx.label(text, 17f), lp(0, Ui.WRAP, 1f))
+            setOnClickListener { onClick() }
+        }
+        sideItems.add(v)
+        side.addView(v, lp(Ui.MATCH, ctx.dp(54)))
+    }
+
+    /** Shows one section (built fresh, so it always shows the settings as they are now). */
+    private fun pick(i: Int) {
+        sideItems.forEachIndexed { k, v -> v.isSelected = k == i }
+        col.removeAllViews()
+        manual.clear()
+        presetChoices = null
+        sections[i].build()
+        scroll.scrollTo(0, 0)
+        col.alpha = 0f
+        col.animate().alpha(1f).setDuration(180).start()
     }
 
     fun onShown() {}
@@ -88,7 +133,7 @@ class SettingsPage(private val sys: StarSystem) {
 
     // ------------------------------------------------------------------ building blocks
     private fun card(title: Int, block: LinearLayout.() -> Unit) {
-        col.addView(ctx.sectionTitle(ctx.getString(title)))
+        col.addView(ctx.label(ctx.getString(title), 22f, bold = true).apply { setPadding(dp(4), dp(10), dp(4), dp(10)) })
         col.addView(ctx.vbox(6) {
             setPadding(dp(20), dp(12), dp(20), dp(12))
             background = round(Ui.CARD, dp(20).toFloat())
@@ -236,6 +281,29 @@ class SettingsPage(private val sys: StarSystem) {
         addView(ctx.label(ctx.getString(R.string.set_windows_note), 15f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
     }
 
+    /** A setting whose choices need the whole width: the name on top, the choices under it. */
+    private fun LinearLayout.wideRow(title: Int, sub: Int?, control: View) {
+        addView(ctx.vbox(8) {
+            setPadding(0, dp(6), 0, dp(10))
+            addView(ctx.label(ctx.getString(title), 17f))
+            if (sub != null) addView(ctx.label(ctx.getString(sub), 15f, Ui.TEXT2, lines = 2))
+            addView(control, lp(Ui.WRAP, Ui.WRAP))
+        }, lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    // ------------------------------------------------------------------ cinema
+    private fun cinemaSection() = card(R.string.set_cinema) {
+        wideRow(R.string.set_cinema_fs, R.string.set_cinema_fs_sub,
+            choices(listOf(R.string.set_cinema_ask, R.string.set_cinema_go, R.string.set_cinema_stay), s.cinemaOnFullscreen.coerceIn(0, 2)) {
+                s.cinemaOnFullscreen = it
+            })
+        val places = com.staros.vr.web.CinemaPlaces.CHOICES
+        wideRow(R.string.set_cinema_place, R.string.set_cinema_place_sub,
+            Choices(ctx, places.map { ctx.getString(Environments.byId(it).nameRes) },
+                places.indexOf(com.staros.vr.web.CinemaPlaces.placeOrHall(s.cinemaPlace)).coerceAtLeast(0)) { s.cinemaPlace = places[it] })
+        addView(ctx.label(ctx.getString(R.string.set_cinema_note), 15f, Ui.TEXT2, lines = 4), lp(Ui.MATCH, Ui.WRAP))
+    }
+
     // ------------------------------------------------------------------ comfort
     private fun comfortSection() = card(R.string.set_comfort) {
         val turns = listOf(0, 15, 30, 45)
@@ -319,6 +387,10 @@ class SettingsPage(private val sys: StarSystem) {
         row(R.string.set_launcher, R.string.set_launcher_sub, ctx.pill(ctx.getString(R.string.set_open)) {
             try { sys.activity.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (_: Throwable) { sys.toasts.show(ctx.getString(R.string.set_launcher_missing)) }
+        })
+        row(R.string.set_forget_recent, R.string.set_forget_recent_sub, ctx.pill(ctx.getString(R.string.set_clear)) {
+            s.recentApps = ""; s.recentEmoji = ""
+            sys.toasts.show(ctx.getString(R.string.set_cleared))
         })
         row(R.string.set_tutorial, null, ctx.pill(ctx.getString(R.string.set_tutorial_play), Glyph.Kind.PLAY) { sys.startTutorial() })
     }

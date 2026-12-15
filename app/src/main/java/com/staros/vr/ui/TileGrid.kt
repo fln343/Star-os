@@ -2,7 +2,6 @@ package com.staros.vr.ui
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -37,17 +36,10 @@ class TileGrid(context: Context, private val columns: Int, private val gapDp: In
     }
 }
 
-/** A square tile: real icon (app or website) and its name under it. */
+/** A tile: the real icon (app or website) in a circle and its name under it. */
 fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> Unit): LinearLayout {
-    val iv = ImageView(this).apply {
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        if (icon != null) setImageDrawable(BitmapDrawable(resources, icon)) else placeholder(this)
-    }
-    val holder = FrameLayout(this).apply {
-        background = round(0x14FFFFFF, dp(22).toFloat())
-        addView(iv, FrameLayout.LayoutParams(dp(iconDp - 14), dp(iconDp - 14), Gravity.CENTER))
-        clipToOutline = true
-    }
+    val holder = roundIcon()
+    if (icon != null) holder.setRoundIcon(icon) else holder.setRoundPlaceholder()
     return vbox(8) {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(6), dp(10), dp(6), dp(6))
@@ -57,23 +49,20 @@ fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> U
         addView(holder, LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)))
         addView(label(name, 16f, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
         setOnClickListener { onClick() }
-        tag = iv
+        tag = holder
     }
 }
 
 fun LinearLayout.setTileIcon(b: Bitmap?) {
-    val iv = tag as? ImageView ?: return
-    if (b != null) { iv.setPadding(0, 0, 0, 0); iv.setImageDrawable(BitmapDrawable(resources, b)) }
+    val holder = tag as? FrameLayout ?: return
+    if (b != null) holder.setRoundIcon(b)
 }
 
-/**
- * Until a site's real icon has downloaded (or with no internet): a plain, faint globe. It is the
- * same for every site, so it never stands in for anyone's logo.
- */
-private fun placeholder(iv: ImageView) {
-    val pad = iv.context.dp(14)
-    iv.setPadding(pad, pad, pad, pad)
-    iv.setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF))
+/** A tile with one of Star OS's own glyphs (for "add", not for anyone's logo). */
+fun LinearLayout.setTileGlyph(kind: Glyph.Kind) {
+    val holder = tag as? FrameLayout ?: return
+    val iv = holder.getChildAt(0) as? ImageView ?: return
+    iv.setImageDrawable(Glyph(kind))
 }
 
 fun Context.sectionTitle(text: String) = label(text, 18f, Ui.TEXT2, bold = true).apply { setPadding(dp(4), dp(18), dp(4), dp(10)) }

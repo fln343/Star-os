@@ -23,6 +23,14 @@ class Settings(context: Context) {
     var homeTab: Int get() = i("homeTab", 1); set(v) = put { putInt("homeTab", v) }
     /** Xbox Cloud games played (RecentGames.encode): name and xbox.com link only. */
     var recentGames: String get() = s("recentGames", ""); set(v) = put { putString("recentGames", v) }
+    /** What was opened last (RecentApps.encode): keys and times only, for "كمّل من حيث وقفت". */
+    var recentApps: String get() = s("recentApps", ""); set(v) = put { putString("recentApps", v) }
+    /** The keyboard's last-used emoji (EmojiSet.encode). */
+    var recentEmoji: String get() = s("recentEmoji", ""); set(v) = put { putString("recentEmoji", v) }
+    /** A video going full screen: 0 asks where to watch, 1 goes straight to [cinemaPlace], 2 stays as it is. */
+    var cinemaOnFullscreen: Int get() = i("cinemaOnFullscreen", 0); set(v) = put { putInt("cinemaOnFullscreen", v) }
+    /** Where "straight to the cinema" takes you (CinemaPlaces.CHOICES). */
+    var cinemaPlace: String get() = s("cinemaPlace", "cinema"); set(v) = put { putString("cinemaPlace", v) }
 
     // Viewer (headset lenses)
     var viewer: String get() = s("viewer", "vrbox"); set(v) = put { putString("viewer", v) }

@@ -42,6 +42,7 @@ object WebCatalog {
             WebApp("messenger", "ماسنجر", "Messenger", "https://www.messenger.com/", "messenger.com", desktop = true, appPackage = "com.facebook.orca"),
             WebApp("discord", "ديسكورد", "Discord", "https://discord.com/app", "discord.com", desktop = true, appPackage = "com.discord"),
             WebApp("reddit", "ريديت", "Reddit", "https://www.reddit.com/", "reddit.com", appPackage = "com.reddit.frontpage"),
+            WebApp("gmail", "جيميل", "Gmail", "https://mail.google.com/", "mail.google.com", appPackage = "com.google.android.gm"),
         )),
         WebCategory("video", "فيديو", "Video", listOf(
             WebApp("youtube", "يوتيوب", "YouTube", "https://m.youtube.com/", "youtube.com", appPackage = "com.google.android.youtube"),

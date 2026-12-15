@@ -1,96 +1,147 @@
 package com.staros.vr.ui
 
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.BatteryManager
-import android.text.format.DateFormat
-import android.view.InputDevice
+import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import com.staros.vr.R
 import com.staros.vr.StarSystem
 import com.staros.vr.VrWindow
 import com.staros.vr.env.Environments
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
-import java.util.Calendar
-import kotlin.math.roundToInt
+import com.staros.vr.web.WebCatalog
 
-/** The bar under the home window: quick buttons on one side, time and phone status on the other. */
+/**
+ * The dock under the home window: one curved strip of frosted glass that bends around you, with
+ * the places to go (home, apps, watch, play, Xbox, VR, places, settings), each a circle with its
+ * name under it; the page you are on is a white circle. A round "new screen" button sits on one
+ * side and "tools" (keyboard, your room, arrange, recenter, screenshot) on the other: tools swap
+ * the strip's buttons in place, and "back" swaps them back.
+ */
 class Dock(private val sys: StarSystem) {
     private val ctx = sys.ui
     val window: VrWindow
-    private val time = ctx.label("", 20f, bold = true)
-    private val battery = ctx.label("", 16f, Ui.TEXT2)
-    private val fps = ctx.label("", 16f, Ui.ACCENT)
-    private val wifi = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.WIFI)) }
-    private val pad = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GAMEPAD)) }
-    private val room: View
+    private enum class Go { HOME, APPS, WATCH, PLAY, XBOX, VR, PLACES, SETTINGS }
+    private val items = LinkedHashMap<Go, LinearLayout>()
+    private val nav = ctx.hbox(4) { gravity = Gravity.CENTER }
+    private val tools = ctx.hbox(4) { gravity = Gravity.CENTER; visibility = View.GONE }
+    private val room: LinearLayout
 
     init {
-        room = ctx.toggleIcon(Glyph.Kind.ROOM, ctx.getString(R.string.dock_room)) { toggleRoom() }
-        // Home is the star, glowing: Star OS's own mark, the one thing here that is ours to draw.
-        val star = ctx.iconButton(Glyph.Kind.STAR, ctx.getString(R.string.dock_home), 64, 28) { sys.bringHome() }.apply {
-            background = ctx.primaryBackground(32f)
+        item(nav, Go.HOME, Glyph.Kind.HOME, R.string.dock_home) { sys.showHome(HomeWindow.Page.HOME) }
+        item(nav, Go.APPS, Glyph.Kind.GRID, R.string.dock_apps) { sys.showHome(HomeWindow.Page.LIBRARY) }
+        item(nav, Go.WATCH, Glyph.Kind.FILM, R.string.tab_watch) { sys.bringHome(); sys.home.showSection(HomeWindow.Section.WATCH) }
+        item(nav, Go.PLAY, Glyph.Kind.GAMEPAD, R.string.tab_play) { sys.bringHome(); sys.home.showSection(HomeWindow.Section.PLAY) }
+        item(nav, Go.XBOX, Glyph.Kind.CLOUD, R.string.dock_xbox) { WebCatalog.byId("xbox")?.let { sys.openWebApp(it) } }
+        item(nav, Go.VR, Glyph.Kind.VR, R.string.dock_vr) { sys.showHome(HomeWindow.Page.STARVR) }
+        item(nav, Go.PLACES, Glyph.Kind.LANDSCAPE, R.string.menu_places) { sys.showHome(HomeWindow.Page.PLACES) }
+        item(nav, Go.SETTINGS, Glyph.Kind.GEAR, R.string.menu_settings) { sys.showHome(HomeWindow.Page.SETTINGS) }
+        // Xbox shows its real icon once downloaded (the cloud is only there until then).
+        sys.icons.get("xbox.com") { b -> if (b != null) items[Go.XBOX]?.let { circleOf(it).setRoundIcon(b) } }
+
+        item(tools, null, Glyph.Kind.BACK, R.string.dock_back) { showTools(false) }
+        item(tools, null, Glyph.Kind.KEYBOARD, R.string.dock_keyboard) { sys.toggleKeyboard() }
+        room = item(tools, null, Glyph.Kind.ROOM, R.string.dock_room) { sys.togglePassthrough() }
+        item(tools, null, Glyph.Kind.TABS, R.string.dock_arrange) { sys.arrangeWindows() }
+        item(tools, null, Glyph.Kind.RECENTER, R.string.dock_recenter) { sys.recenter() }
+        item(tools, null, Glyph.Kind.CAMERA, R.string.dock_screenshot) { sys.screenshot() }
+        item(tools, null, Glyph.Kind.GLOBE, R.string.web_browser) { sys.openBrowser() }
+
+        val strip = FrameLayout(ctx).apply {
+            background = ctx.glass(52f)
+            setPadding(dp(18), 0, dp(18), 0)
+            addView(nav, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            addView(tools, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         }
-        val bar = ctx.hbox(6) {
-            setPadding(dp(16), 0, dp(22), 0)
-            background = ctx.glass(48f)
-            addView(star)
-            addView(ctx.iconButton(Glyph.Kind.GRID, ctx.getString(R.string.dock_apps), 64, 30) { sys.showHome(HomeWindow.Page.LIBRARY) })
-            addView(ctx.iconButton(Glyph.Kind.GLOBE, ctx.getString(R.string.web_browser), 64, 30) { sys.openBrowser() })
-            addView(ctx.iconButton(Glyph.Kind.KEYBOARD, ctx.getString(R.string.dock_keyboard), 64, 30) { sys.toggleKeyboard() })
-            addView(room, lp(dp(64), dp(64)))
-            addView(ctx.iconButton(Glyph.Kind.TABS, ctx.getString(R.string.dock_arrange), 64, 30) { sys.arrangeWindows() })
-            addView(ctx.iconButton(Glyph.Kind.RECENTER, ctx.getString(R.string.dock_recenter), 64, 30) { sys.recenter() })
-            addView(ctx.iconButton(Glyph.Kind.CAMERA, ctx.getString(R.string.dock_screenshot), 64, 30) { sys.screenshot() })
-            addView(View(ctx), lp(0, 1, 1f))
-            addView(fps)
-            addView(pad, lp(dp(26), dp(26)))
-            addView(wifi, lp(dp(24), dp(24)))
-            addView(battery)
-            addView(time)
+        val row = ctx.hbox(16) {
+            gravity = Gravity.CENTER
+            addView(side(Glyph.Kind.NEW_SCREEN, R.string.quick_new_screen) { sys.newScreen() }, lp(dp(96), dp(96)))
+            addView(strip, lp(0, dp(112), 1f))
+            addView(side(Glyph.Kind.MORE, R.string.dock_tools) { showTools(tools.visibility != View.VISIBLE) }, lp(dp(96), dp(96)))
         }
-        window = sys.open(Panel.Kind.DOCK, bar, 900, 96,
-            PanelGeometry(yaw = 0f, pitch = -0.5f, distance = 1.7f, width = 1.15f, aspect = 96f / 900f), visible = false)
-        sys.gl { window.panel.cornerRadius = 0.06f }
-        time.every(5000, sys) { refresh() }
+        // Curved: the strip bends around you like the windows do.
+        window = sys.open(Panel.Kind.DOCK, row, 1180, 120,
+            PanelGeometry(yaw = 0f, pitch = -0.5f, distance = 1.7f, width = 1.5f, aspect = 120f / 1180f, curved = true, curvature = 0.9f),
+            visible = false)
+        sys.home.onPageChanged = { refresh() }
         refresh()
     }
 
-    private fun toggleRoom() = sys.togglePassthrough()
-
-    fun refresh() {
-        val c = Calendar.getInstance()
-        time.text = DateFormat.format(if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm", c)
-        val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val charging = (b?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0) == BatteryManager.BATTERY_STATUS_CHARGING
-        battery.text = if (level >= 0) "${(level * 100f / scale).roundToInt()}%" + if (charging) " ⚡" else "" else ""
-        battery.setTextColor(if (level in 0..15 && !charging) Ui.DANGER else Ui.TEXT2)
-        wifi.alpha = if (onWifi()) 1f else 0.25f
-        pad.visibility = if (gamepadConnected()) View.VISIBLE else View.GONE
-        room.isSelected = sys.currentEnvironment == Environments.HOME.id
-        fps.visibility = if (sys.settings.showFps) View.VISIBLE else View.GONE
-        if (sys.settings.showFps) {
-            val t = sys.perf.temperatureC
-            fps.text = "${sys.renderer.fps.roundToInt()} FPS" + if (t > 0) " · ${t.roundToInt()}°" else ""
+    /** A circle with a glyph and the name under it. */
+    private fun item(into: LinearLayout, go: Go?, g: Glyph.Kind, label: Int, onClick: () -> Unit): LinearLayout {
+        val circle = ctx.roundIcon().apply {
+            background = round(android.graphics.Color.TRANSPARENT, 9999f)
+            (getChildAt(0) as android.widget.ImageView).apply {
+                setImageDrawable(Glyph(g))
+                val p = ctx.dp(15); setPadding(p, p, p, p)
+            }
         }
+        val v = ctx.vbox(2) {
+            gravity = Gravity.CENTER
+            background = ctx.pressable(24f, normal = android.graphics.Color.TRANSPARENT, selected = android.graphics.Color.TRANSPARENT)
+            isClickable = true; isFocusable = true
+            contentDescription = ctx.getString(label)
+            addView(circle, lp(dp(58), dp(58)))
+            addView(ctx.label(ctx.getString(label), 14f, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            setOnClickListener { onClick() }
+        }
+        into.addView(v, lp(0, Ui.MATCH, 1f))
+        if (go != null) items[go] = v
+        return v
     }
 
-    private fun onWifi(): Boolean {
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (_: Throwable) { null } ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    private fun circleOf(v: LinearLayout) = v.getChildAt(0) as FrameLayout
+
+    /** The round buttons on the dock's two sides. */
+    private fun side(g: Glyph.Kind, label: Int, onClick: () -> Unit) = FrameLayout(ctx).apply {
+        background = ctx.pressable(48f, normal = Ui.GLASS, hover = Ui.MENU_HOVER)
+        isClickable = true; isFocusable = true
+        contentDescription = ctx.getString(label)
+        addView(ctx.glyphView(g, 34), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+        setOnClickListener { onClick() }
     }
 
-    private fun gamepadConnected() = InputDevice.getDeviceIds().any { id ->
-        val d = InputDevice.getDevice(id) ?: return@any false
-        val s = d.sources
-        !d.isVirtual && ((s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+    private fun showTools(on: Boolean) {
+        val (inV, outV) = if (on) tools to nav else nav to tools
+        if (inV.visibility == View.VISIBLE) return
+        outV.animate().alpha(0f).translationY(ctx.dp(10).toFloat()).setDuration(140).withEndAction {
+            outV.visibility = View.GONE
+            inV.alpha = 0f; inV.translationY = ctx.dp(10).toFloat(); inV.visibility = View.VISIBLE
+            inV.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        }.start()
+    }
+
+    /** Which page is lit (white circle), and whether "your room" is on. */
+    fun refresh() {
+        val home = sys.home
+        val at: Go? = when (home.page) {
+            HomeWindow.Page.HOME -> Go.HOME
+            HomeWindow.Page.LIBRARY -> when (home.section) {
+                HomeWindow.Section.WATCH -> Go.WATCH
+                HomeWindow.Section.PLAY -> Go.PLAY
+                else -> Go.APPS
+            }
+            HomeWindow.Page.STARVR -> Go.VR
+            HomeWindow.Page.PLACES -> Go.PLACES
+            HomeWindow.Page.SETTINGS, HomeWindow.Page.ABOUT -> Go.SETTINGS
+            HomeWindow.Page.WEB -> Go.APPS
+        }
+        for ((go, v) in items) {
+            if (go == Go.XBOX) continue
+            val on = go == at
+            val circle = circleOf(v)
+            circle.background = round(if (on) 0xF2FFFFFF.toInt() else android.graphics.Color.TRANSPARENT, 9999f)
+            (circle.getChildAt(0) as android.widget.ImageView).setImageDrawable(Glyph(glyphOf(go), if (on) Ui.INK else Ui.TEXT))
+        }
+        room.isSelected = sys.currentEnvironment == Environments.HOME.id
+        circleOf(room).background = round(if (room.isSelected) 0xF2FFFFFF.toInt() else android.graphics.Color.TRANSPARENT, 9999f)
+        (circleOf(room).getChildAt(0) as android.widget.ImageView).setImageDrawable(Glyph(Glyph.Kind.ROOM, if (room.isSelected) Ui.INK else Ui.TEXT))
+        home.refreshStatus()
+    }
+
+    private fun glyphOf(go: Go) = when (go) {
+        Go.HOME -> Glyph.Kind.HOME; Go.APPS -> Glyph.Kind.GRID; Go.WATCH -> Glyph.Kind.FILM; Go.PLAY -> Glyph.Kind.GAMEPAD
+        Go.XBOX -> Glyph.Kind.CLOUD; Go.VR -> Glyph.Kind.VR; Go.PLACES -> Glyph.Kind.LANDSCAPE; Go.SETTINGS -> Glyph.Kind.GEAR
     }
 }

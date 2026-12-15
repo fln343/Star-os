@@ -14,6 +14,8 @@ import android.content.IntentFilter
  *   adb shell am broadcast -a com.staros.vr.DEV --ez stats true   (window redraw counts in logcat)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez alvrtest true (ALVR draws its waiting room into the eyes)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chess true   (opens 3D chess)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez kbEmoji true (the keyboard on its emoji page)
+ *   adb shell am broadcast -a com.staros.vr.DEV --es homeSection PLAY (the apps page at a section)
  *   adb shell am broadcast -a com.staros.vr.DEV --ef lookYaw -4 --ef lookPitch -48 (the whole head, in degrees,
  *     instead of the emulator's sensors; --ez lookOff true gives the sensors back)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chessHere true  (board in front again)
@@ -78,6 +80,8 @@ object DevHooks {
             i.getStringExtra("env")?.let { e -> sys.setEnvironment(e) }
             i.getStringExtra("webApp")?.let { id -> com.staros.vr.web.WebCatalog.byId(id)?.let { sys.openWebApp(it) } }
             if (i.getBooleanExtra("browser", false)) sys.openBrowser()
+            if (i.getBooleanExtra("kbEmoji", false)) { sys.toggleKeyboard(); sys.keyboard.showEmojiPage() }
+            i.getStringExtra("homeSection")?.let { s -> sys.bringHome(); sys.home.showSection(com.staros.vr.ui.HomeWindow.Section.valueOf(s)) }
             i.getStringExtra("addSite")?.let { u -> sys.addMySite(u, i.getStringExtra("siteTitle") ?: "") }
             if (i.getBooleanExtra("panelshot", false)) panelShots(sys)
             if (i.getBooleanExtra("press", false)) {

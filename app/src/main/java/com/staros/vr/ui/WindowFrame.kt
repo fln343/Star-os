@@ -2,18 +2,18 @@ package com.staros.vr.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.Color
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.staros.vr.R
 import com.staros.vr.panel.PanelHost
 
-/** What the buttons on a window's bar ask for. */
+/** What the buttons under a window ask for. */
 interface WindowActions {
     fun smaller() {}
     fun bigger() {}
@@ -21,12 +21,23 @@ interface WindowActions {
     fun farther() {}
     fun toggleCurve() {}
     fun close() {}
+    /** The screen's diagonal in inches, or 0 when it is not known. */
+    fun inches(): Int = 0
+    /** Turns focus mode (everything else goes dark) on or off; returns whether it is on now. */
+    fun toggleFocus(): Boolean = false
+    fun focusOn(): Boolean = false
+    /** Hands are tracked: size and distance are done by hand, so their buttons are not shown. */
+    fun handsOn(): Boolean = false
 }
 
 /**
- * A window's look: a bar on top (icon + title you can grab to move it, then curve / size /
- * distance / close buttons) and the content under it. Every window gets these buttons so the
- * person can resize and place it even without a gamepad.
+ * A window's look: see-through glass with the page in it, and under it a white bar you grab to
+ * move the window, a close circle on one side and a "more" circle on the other.
+ *
+ * Size and distance are done by hand: pinch the bar and pull or push (or throw), pinch the window
+ * with both hands and spread them. The size in inches shows while you do it. "More" holds curved
+ * or flat, focus mode and the size; bigger / smaller / closer / farther buttons are only there when
+ * the hands are not tracked. No app name or logo on top: the page is the window.
  */
 @SuppressLint("ViewConstructor")
 class WindowFrame(
@@ -35,65 +46,186 @@ class WindowFrame(
     initialActions: WindowActions = object : WindowActions {},
     closable: Boolean = true,
     extra: List<View> = emptyList(),
+    /** Windows you watch or work in can go into focus mode; the keyboard cannot. */
+    focusable: Boolean = true,
 ) : LinearLayout(context) {
     var actions: WindowActions = initialActions
-    val bar: LinearLayout
-    val titleArea: LinearLayout
-    private val titleView: TextView
-    private val icon: ImageView
+    /** The glass the page sits on. */
+    val glassBox = FrameLayout(context)
     val content = FrameLayout(context)
-    private val curveBtn: FrameLayout
-    private val barLine = View(context).apply { setBackgroundColor(Ui.LINE) }
+    /** The strip under the window: close, the grab bar, more. */
+    val bar: LinearLayout
+    /** The part of the strip you grab (the white bar and the space around it). */
+    val titleArea: FrameLayout
+    private val grip = View(context)
+    private val menu: LinearLayout
+    private val menuScroll: HorizontalScrollView
+    private val curveItem: LinearLayout
+    private val focusItem: LinearLayout?
+    private val sizeLabel: TextView
+    private val moreBtn: FrameLayout
+    /** Buttons for people without tracked hands (gaze or tap only). */
+    private val noHandItems = ArrayList<View>()
+    /** The size in inches, big in the middle, while the hands resize the window. */
+    private val sizeHint: TextView
+    private val hideHint = Runnable { sizeHint.animate().alpha(0f).setDuration(400).start() }
     var curved = false
-        set(v) { field = v; (curveBtn.getChildAt(0) as ImageView).setImageDrawable(Glyph(if (v) Glyph.Kind.FLAT else Glyph.Kind.CURVE)) }
+        set(v) {
+            field = v
+            setItem(curveItem, if (v) Glyph.Kind.FLAT else Glyph.Kind.CURVE,
+                context.getString(if (v) R.string.win_make_flat else R.string.win_make_curved))
+        }
 
     init {
         orientation = VERTICAL
-        background = context.glass(28f, Ui.BG, Ui.BAR)
-        clipToOutline = true
-        val s = context.getString(R.string.win_curve)
-        bar = context.hbox(2) {
-            setPadding(dp(16), 0, dp(12), 0)
+        contentDescription = title
+        glassBox.background = context.glass(30f, Ui.BG, Ui.BAR)
+        glassBox.clipToOutline = true
+        glassBox.addView(content, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+
+        // The choices that "more" opens, floating over the bottom of the window.
+        menu = context.hbox(4) {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = context.glass(34f, Ui.MENU, Ui.MENU_TOP)
         }
-        icon = ImageView(context).apply { visibility = GONE }
-        titleView = context.label(title, 17f, bold = true)
-        titleArea = context.hbox(10) {
-            addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
-            addView(titleView, lp(0, Ui.WRAP, 1f))
-            // Grip dots show this part can be grabbed.
-            addView(View(context).apply { background = round(0x55FFFFFF, dp(3).toFloat()) }, lp(dp(46), dp(6)))
+        for (v in extra) menu.addView(wrapExtra(v))
+        if (extra.isNotEmpty()) menu.addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(dp(1), dp(54)))
+        curveItem = menuItem(Glyph.Kind.CURVE, context.getString(R.string.win_make_curved)) { actions.toggleCurve() }
+        menu.addView(curveItem)
+        noHandItems += menuItem(Glyph.Kind.MINUS, context.getString(R.string.win_smaller)) { actions.smaller(); updateSizeSoon() }
+        noHandItems += menuItem(Glyph.Kind.PLUS, context.getString(R.string.win_bigger)) { actions.bigger(); updateSizeSoon() }
+        noHandItems += menuItem(Glyph.Kind.NEAR, context.getString(R.string.win_closer)) { actions.closer() }
+        noHandItems += menuItem(Glyph.Kind.FAR, context.getString(R.string.win_farther)) { actions.farther() }
+        noHandItems.forEach { menu.addView(it) }
+        focusItem = if (focusable) menuItem(Glyph.Kind.FOCUS, context.getString(R.string.win_focus)) {
+            showFocus(actions.toggleFocus())
+        }.also { menu.addView(it) } else null
+        sizeLabel = context.label("", 15f, Ui.TEXT, bold = true, gravity = Gravity.CENTER).apply { setPadding(dp(10), 0, dp(6), 0) }
+        menu.addView(sizeLabel, lp(Ui.WRAP, dp(74)))
+        menuScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(menu, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP))
+            visibility = GONE
         }
-        bar.addView(titleArea, lp(0, Ui.MATCH, 1f))
-        for (v in extra) bar.addView(v)
-        if (extra.isNotEmpty()) bar.addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(dp(1), dp(28)))
-        curveBtn = context.iconButton(Glyph.Kind.CURVE, s) { actions.toggleCurve() }
-        bar.addView(curveBtn)
-        bar.addView(context.iconButton(Glyph.Kind.MINUS, context.getString(R.string.win_smaller)) { actions.smaller() })
-        bar.addView(context.iconButton(Glyph.Kind.PLUS, context.getString(R.string.win_bigger)) { actions.bigger() })
-        bar.addView(context.iconButton(Glyph.Kind.NEAR, context.getString(R.string.win_closer)) { actions.closer() })
-        bar.addView(context.iconButton(Glyph.Kind.FAR, context.getString(R.string.win_farther)) { actions.farther() })
-        if (closable) bar.addView(context.iconButton(Glyph.Kind.CLOSE, context.getString(R.string.win_close)) { actions.close() })
-        addView(bar, lp(Ui.MATCH, dp(64)))
-        addView(barLine, lp(Ui.MATCH, dp(1)))
-        addView(content, lp(Ui.MATCH, 0, 1f))
+        glassBox.addView(menuScroll, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(16); leftMargin = dp(12); rightMargin = dp(12)
+        })
+
+        sizeHint = context.label("", 34f, Ui.TEXT, bold = true, gravity = Gravity.CENTER).apply {
+            setPadding(dp(30), dp(12), dp(30), dp(12))
+            background = context.glass(30f, Ui.MENU, Ui.MENU_TOP)
+            alpha = 0f
+        }
+        glassBox.addView(sizeHint, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+
+        // The strip under the window.
+        grip.background = round(0xF2FFFFFF.toInt(), dp(6).toFloat())
+        titleArea = FrameLayout(context).apply {
+            contentDescription = context.getString(R.string.win_grab)
+            addView(grip, FrameLayout.LayoutParams(dp(170), dp(12), Gravity.CENTER))
+        }
+        moreBtn = circle(Glyph.Kind.MORE, context.getString(R.string.win_more)) { toggleMenu() }
+        bar = context.hbox(14) {
+            gravity = Gravity.CENTER
+            if (closable) addView(circle(Glyph.Kind.CLOSE, context.getString(R.string.win_close)) { actions.close() })
+            addView(titleArea, lp(dp(250), Ui.MATCH))
+            addView(moreBtn)
+        }
+        addView(glassBox, lp(Ui.MATCH, 0, 1f))
+        addView(bar, lp(Ui.MATCH, dp(BAR_DP)))
     }
 
-    /**
-     * The home look: no window behind the content, the bar becomes a floating glass pill and the
-     * page puts its own glass cards on the place.
-     */
-    fun floating() {
-        background = null
-        clipToOutline = false
-        barLine.visibility = GONE
-        bar.background = context.glass(26f)
-        (bar.layoutParams as LayoutParams).bottomMargin = dp(16)
-        bar.requestLayout()
+    private fun circle(kind: Glyph.Kind, desc: String, onClick: () -> Unit): FrameLayout =
+        context.iconButton(kind, desc, 50, 24, onClick).apply {
+            background = context.pressable(25f, normal = Ui.MENU, hover = Ui.MENU_HOVER, pressed = Ui.CARD_PRESS)
+        }
+
+    /** An icon with its name under it. */
+    private fun menuItem(kind: Glyph.Kind, text: String, onClick: () -> Unit): LinearLayout = context.vbox(4) {
+        gravity = Gravity.CENTER
+        isClickable = true; isFocusable = true
+        contentDescription = text
+        background = context.pressable(20f, normal = Color.TRANSPARENT)
+        setPadding(dp(6), dp(4), dp(6), dp(4))
+        minimumWidth = dp(70)
+        addView(context.glyphView(kind, 26).apply { tag = ICON })
+        addView(context.label(text, 13f, Ui.TEXT, gravity = Gravity.CENTER).apply { tag = TEXT })
+        setOnClickListener { onClick() }
+        layoutParams = lp(Ui.WRAP, dp(74))
     }
 
+    private fun setItem(item: LinearLayout, kind: Glyph.Kind, text: String) {
+        (item.findViewWithTag<View>(ICON) as? android.widget.ImageView)?.setImageDrawable(Glyph(kind))
+        (item.findViewWithTag<View>(TEXT) as? TextView)?.text = text
+        item.contentDescription = text
+    }
+
+    /** A page's own button (back, reload, cinema...) with its name under it, like the others. */
+    private fun wrapExtra(v: View): LinearLayout = context.vbox(2) {
+        gravity = Gravity.CENTER
+        setPadding(dp(4), 0, dp(4), 0)
+        minimumWidth = dp(70)
+        addView(v, lp(dp(48), dp(48)))
+        addView(context.label(v.contentDescription ?: "", 13f, Ui.TEXT, gravity = Gravity.CENTER))
+        layoutParams = lp(Ui.WRAP, dp(74))
+    }
+
+    private fun showFocus(on: Boolean) {
+        val item = focusItem ?: return
+        item.isSelected = on
+        setItem(item, Glyph.Kind.FOCUS, context.getString(if (on) R.string.win_focus_off else R.string.win_focus))
+    }
+
+    val menuOpen get() = menuScroll.visibility == VISIBLE
+
+    fun toggleMenu() = showMenu(!menuOpen)
+
+    fun showMenu(show: Boolean) {
+        moreBtn.isSelected = show
+        if (show) {
+            updateSize()
+            showFocus(actions.focusOn())
+            val hands = actions.handsOn()
+            noHandItems.forEach { it.visibility = if (hands) GONE else VISIBLE }
+            menuScroll.animate().cancel()
+            menuScroll.alpha = 0f; menuScroll.translationY = dp(14).toFloat()
+            menuScroll.visibility = VISIBLE
+            menuScroll.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        } else if (menuOpen) {
+            menuScroll.animate().alpha(0f).translationY(dp(14).toFloat()).setDuration(150)
+                .withEndAction { menuScroll.visibility = GONE }.start()
+        }
+    }
+
+    private fun updateSizeSoon() = postDelayed({ updateSize() }, 60)
+
+    fun updateSize() {
+        val n = actions.inches()
+        sizeLabel.text = if (n > 0) context.getString(R.string.win_inches, n) else ""
+        sizeLabel.visibility = if (n > 0) VISIBLE else GONE
+    }
+
+    /** Shows the size in inches in the middle of the window for a moment (while resizing by hand). */
+    fun showSizeHint(inches: Int) {
+        if (inches <= 0) return
+        sizeHint.text = context.getString(R.string.win_inches, inches)
+        sizeHint.animate().cancel()
+        sizeHint.alpha = 1f
+        removeCallbacks(hideHint)
+        postDelayed(hideHint, 900)
+        if (menuOpen) updateSize()
+    }
+
+    /** The page's height over its width (for the size in inches). */
+    val contentAspect: Float get() = if (glassBox.width > 0) glassBox.height.toFloat() / glassBox.width else 0.56f
+
+    /** How much of the window's height is the page (the rest is the strip under it). */
+    val contentShare: Float get() = if (height > 0) glassBox.height.toFloat() / height else 0.9f
+
     /**
-     * Cinema mode: the bar (and the glass around the page) fades away so only the picture is left;
-     * look at or point near the top of the window and it comes back.
+     * Cinema mode: the strip under the window (and the glass around the page) fades away so only
+     * the picture is left; look at or point near the bottom of the window and it comes back.
      */
     var autoHideBar = false
         set(v) {
@@ -103,42 +235,34 @@ class WindowFrame(
         }
     private val fadeBar = Runnable {
         if (!autoHideBar) return@Runnable
+        showMenu(false)
         bar.animate().alpha(0f).setDuration(350).start()
-        background?.alpha = 0
-        barLine.alpha = 0f
+        glassBox.background?.alpha = 0
     }
 
     private fun showBarNow() {
         bar.animate().cancel()
         bar.alpha = 1f
-        background?.alpha = 255
-        barLine.alpha = 1f
+        glassBox.background?.alpha = 255
     }
 
-    override fun dispatchHoverEvent(event: android.view.MotionEvent): Boolean {
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (autoHideBar) {
-            val nearTop = event.y <= bar.bottom + dp(70)
-            if (nearTop && event.actionMasked != android.view.MotionEvent.ACTION_HOVER_EXIT) {
-                removeCallbacks(fadeBar)
+            val nearBottom = event.y >= bar.top - dp(90)
+            removeCallbacks(fadeBar)
+            if (nearBottom && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) {
                 if (bar.alpha < 1f) showBarNow()
-            } else {
-                removeCallbacks(fadeBar)
-                postDelayed(fadeBar, 1800)
-            }
+            } else postDelayed(fadeBar, 1800)
         }
         return super.dispatchHoverEvent(event)
     }
 
-    fun setTitle(t: String) { titleView.text = t }
-
-    fun setIcon(b: Bitmap?) {
-        if (b == null) { icon.visibility = GONE; return }
-        icon.setImageDrawable(BitmapDrawable(resources, b)); icon.visibility = VISIBLE
-    }
+    /** The window's name: not drawn, read out for accessibility. */
+    fun setTitle(t: String) { contentDescription = t }
 
     fun showBar(show: Boolean) {
-        bar.visibility = if (show) VISIBLE else GONE
-        if (background != null) barLine.visibility = bar.visibility
+        bar.visibility = if (show) VISIBLE else INVISIBLE
+        if (!show) showMenu(false)
         reportGrab()
     }
 
@@ -151,12 +275,19 @@ class WindowFrame(
         val host = parent as? PanelHost ?: return
         if (bar.visibility == VISIBLE) host.setGrabViews(titleArea) else host.grabZones = emptyList()
     }
+
+    companion object {
+        /** Height of the strip under the window. */
+        const val BAR_DP = 76
+        private const val ICON = "icon"
+        private const val TEXT = "text"
+    }
 }
 
-/** A bar button that toggles a look (desktop site, cinema) and shows when it is on. */
+/** A button that toggles a look (desktop site, cinema) and shows when it is on. */
 fun Context.toggleIcon(kind: Glyph.Kind, desc: String, onClick: (View) -> Unit): FrameLayout =
     iconButton(kind, desc) {}.apply {
         setOnClickListener { isSelected = !isSelected; onClick(this) }
-        background = pressable(22f, normal = android.graphics.Color.TRANSPARENT, selected = Ui.ACCENT_BG)
+        background = pressable(22f, normal = Color.TRANSPARENT, selected = Ui.ACCENT_BG)
         foregroundGravity = Gravity.CENTER
     }

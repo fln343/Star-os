@@ -61,7 +61,6 @@ class SteamVrWindow(private val sys: StarSystem, val roblox: Boolean) {
         }
         col.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28))
         frame.content.addView(ctx.scroll(col))
-        frame.setIcon(null)
         val geo = sys.inFront(1.5f, 640f / 900f, 1.9f)
         window = sys.open(Panel.Kind.WINDOW, frame, 900, 640, geo)
         window.frame = frame
@@ -69,8 +68,6 @@ class SteamVrWindow(private val sys: StarSystem, val roblox: Boolean) {
         frame.actions = window.actions()
         window.onClosed = { if (vr.onChange === listener) vr.onChange = null }
         sys.gl { sys.renderer.input.setFocused(window.panel) }
-        // The sites' own icons (rule 2): never drawn by us.
-        sys.icons.get(if (roblox) "roblox.com" else "store.steampowered.com") { b -> frame.setIcon(b) }
         vr.onChange = listener
         refresh()
     }

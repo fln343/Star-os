@@ -15,19 +15,23 @@ import com.staros.vr.R
 import com.staros.vr.StarSystem
 import com.staros.vr.VrWindow
 import com.staros.vr.apps.AppEntry
+import com.staros.vr.apps.RecentApps
 import com.staros.vr.env.EnvKind
 import com.staros.vr.env.Environments
 import com.staros.vr.env.PhotoPlace
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
+import com.staros.vr.web.WebApp
 import com.staros.vr.web.WebCatalog
 import java.util.Calendar
 import java.util.concurrent.Executors
 
 /**
- * The main Star OS window, in the look the owner chose: a glass side menu, and on the home page
- * floating glass cards on the place (welcome, clock and place, your apps by section, quick
- * actions). Other pages sit on one glass card.
+ * The main Star OS window, in the look the owner chose: one glass window, no side menu (the dock
+ * under it changes the page). Home: a greeting with the clock and the phone's status, "pick up
+ * where you left off", the device, the place, and suggested apps. Apps: watch, play, social, your
+ * sites, then the phone's own apps, mirrored live. Places, Star VR, settings and about are pages
+ * of the same window. Every app and site shows its real icon, in a circle.
  */
 class HomeWindow(private val sys: StarSystem) {
     private val ctx = sys.ui
@@ -35,52 +39,55 @@ class HomeWindow(private val sys: StarSystem) {
     val window: VrWindow
     private val frame: WindowFrame
     private val pageHost = FrameLayout(ctx)
-    private val menu = LinearLayout(ctx)
     private val pages = HashMap<Page, View>()
     var page = Page.HOME
         private set
-    private val menuItems = HashMap<Page, View>()
+    /** The section of the apps page the dock asked for (watch, play), or null. */
+    var section: Section? = null
+        private set
+    /** The dock lights up where you are. */
+    var onPageChanged: (() -> Unit)? = null
     private var searchField: InputField? = null
     private var libraryFilter = 0
     private var libraryQuery = ""
-    private var libraryGrid: TileGrid? = null
     private var libraryTabs: Choices? = null
+    private var libraryScroll: ScrollView? = null
+    private val sections = HashMap<Section, Sec>()
+    private var libraryNone: View? = null
     private val thumbs = Executors.newSingleThreadExecutor()
     private var starVr: StarVrPage? = null
+    private var overlay: View? = null
 
     enum class Page { HOME, LIBRARY, STARVR, WEB, PLACES, SETTINGS, ABOUT }
+    enum class Section { WATCH, PLAY, SOCIAL, SITES, PHONE }
+    private class Sec(val box: View, val grid: TileGrid)
 
     // Declared before init: Kotlin initialises properties in source order, and init already uses these.
-    private val clock = ctx.label("", 56f).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR }
-    private val greeting = ctx.label("", 16f, Ui.TEXT2)
-    private val placeName = ctx.label("", 16f)
-    private val appsGrid by lazy { TileGrid(ctx, 6, 8, 116) }
-    private var appsTab = HomeSections.Tab.WATCH
-    private var overlay: View? = null
+    private val clock = ctx.label("", 46f, bold = true, gravity = Gravity.CENTER).apply {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR
+    }
+    private val date = ctx.label("", 15f, Ui.TEXT2, gravity = Gravity.CENTER)
+    private val greeting = ctx.label("", 28f, bold = true)
+    private val statusWifi = ctx.glyphView(Glyph.Kind.WIFI, 24)
+    private val statusPad = ctx.glyphView(Glyph.Kind.GAMEPAD, 24)
+    private val statusFps = ctx.label("", 16f, Ui.ACCENT)
+    private val statusBattery = ctx.label("", 19f, bold = true)
+    private val continueBox = ctx.vbox(14)
+    private val ring = BatteryRing(ctx)
+    private val ringPercent = ctx.label("", 24f, bold = true, gravity = Gravity.CENTER)
+    private val ringSub = ctx.label("", 13f, Ui.TEXT2, gravity = Gravity.CENTER)
+    private val padRow = ctx.label("", 15f)
+    private val handsRow = ctx.label("", 15f)
+    private val netRow = ctx.label("", 15f)
+    private val placeImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    private val placeName = ctx.label("", 17f, bold = true)
+    private val suggestGrid by lazy { TileGrid(ctx, 8, 6, 138) }
 
     init {
         frame = WindowFrame(ctx, ctx.getString(R.string.app_name), closable = false)
-        frame.setIcon(starIcon())
-        frame.floating()
-        menu.orientation = LinearLayout.VERTICAL
-        menu.setPadding(ctx.dp(10), ctx.dp(12), ctx.dp(10), ctx.dp(12))
-        menu.background = ctx.glass(30f)
-        addMenu(Page.HOME, Glyph.Kind.HOME, R.string.menu_home)
-        addMenu(Page.LIBRARY, Glyph.Kind.GRID, R.string.menu_library)
-        addMenu(Page.STARVR, Glyph.Kind.GAMEPAD, R.string.menu_starvr)
-        addMenu(Page.WEB, Glyph.Kind.GLOBE, R.string.menu_web)
-        addMenu(Page.PLACES, Glyph.Kind.LANDSCAPE, R.string.menu_places)
-        addMenu(Page.SETTINGS, Glyph.Kind.GEAR, R.string.menu_settings)
-        addMenu(Page.ABOUT, Glyph.Kind.INFO, R.string.menu_about)
-        val body = ctx.hbox(16) {
-            gravity = Gravity.TOP
-            addView(menu, lp(ctx.dp(108), Ui.WRAP))
-            addView(pageHost, lp(0, Ui.MATCH, 1f))
-        }
-        frame.content.addView(body)
-        appsTab = HomeSections.Tab.values().getOrElse(sys.settings.homeTab) { HomeSections.Tab.WATCH }
-        window = sys.open(Panel.Kind.HOME, frame, 1180, 720,
-            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = 2.05f, width = 1.98f, aspect = 720f / 1180f,
+        frame.content.addView(pageHost, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        window = sys.open(Panel.Kind.HOME, frame, 1220, 780,
+            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = 2.05f, width = 2.05f, aspect = 780f / 1220f,
                 curved = sys.settings.curvedByDefault, curvature = sys.settings.curvature), visible = false)
         window.frame = frame
         frame.curved = sys.settings.curvedByDefault
@@ -90,57 +97,53 @@ class HomeWindow(private val sys: StarSystem) {
         sys.apps.start()
     }
 
-    private fun starIcon(): Bitmap {
-        val s = ctx.dp(28)
-        val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
-        Glyph(Glyph.Kind.STAR).apply { setBounds(0, 0, s, s) }.draw(android.graphics.Canvas(b))
-        return b
-    }
-
-    private fun addMenu(p: Page, g: Glyph.Kind, label: Int) {
-        val item = ctx.vbox(4) {
-            gravity = Gravity.CENTER
-            background = ctx.pressable(22f, normal = android.graphics.Color.TRANSPARENT)
-            isClickable = true; isFocusable = true
-            contentDescription = ctx.getString(label)
-            addView(ctx.glyphView(g, 26))
-            addView(ctx.label(ctx.getString(label), 14f, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
-            setOnClickListener { show(p) }
-        }
-        menuItems[p] = item
-        menu.addView(item, lp(Ui.MATCH, ctx.dp(74)) { if (menu.childCount > 0) topMargin = ctx.dp(6) })
-    }
-
     fun show(p: Page) {
         page = p
-        menuItems.forEach { (k, v) -> v.isSelected = k == p }
+        if (p != Page.LIBRARY) section = null
         val v = pages.getOrPut(p) { build(p) }
-        pageHost.removeAllViews()
-        // The home page's cards float on the place; every other page sits on one glass card.
-        pageHost.background = if (p == Page.HOME || p == Page.STARVR) null else ctx.glass(28f, Ui.BG, Ui.BAR)
-        pageHost.addView(v, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        if (pageHost.getChildAt(0) !== v) {
+            pageHost.removeAllViews()
+            pageHost.addView(v, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            // A short fade and rise, so changing pages feels like one smooth move.
+            v.alpha = 0f; v.translationY = ctx.dp(14).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        }
         if (p == Page.HOME) refreshHome()
         if (p == Page.STARVR) starVr?.onShown()
         if (p == Page.SETTINGS) (v.tag as? SettingsPage)?.onShown()
+        onPageChanged?.invoke()
+    }
+
+    /** The apps page, scrolled to one of its sections (the dock's "شاهد" and "العب"). */
+    fun showSection(s: Section) {
+        show(Page.LIBRARY)
+        section = s
+        onPageChanged?.invoke()
+        val box = sections[s]?.box ?: return
+        libraryScroll?.post { libraryScroll?.smoothScrollTo(0, (box.top - ctx.dp(8)).coerceAtLeast(0)) }
     }
 
     fun back() { if (page != Page.HOME) show(Page.HOME) }
 
     fun focusSearch() { show(Page.LIBRARY); searchField?.activate() }
 
-    /** The library with only the phone's games (Star VR's "VR games" card). */
+    /** The phone's games (Star VR's "VR games" card): the apps page on its phone section, games only. */
     fun showGames() {
         show(Page.LIBRARY)
         libraryTabs?.pick(1, notify = true)
+        showSection(Section.PHONE)
     }
 
-    /** A game was played or the list cleared: the Play tab and Star VR show it. */
+    /** A game was played or the list cleared: the play section and Star VR show it. */
     fun onGamesChanged() {
-        if (page == Page.HOME && appsTab == HomeSections.Tab.PLAY) fillApps()
+        if (pages.containsKey(Page.LIBRARY)) fillLibrary()
         starVr?.refreshGames()
     }
 
-    /** The place changed (home card shows its name). */
+    /** Something was opened: "كمّل من حيث وقفت" follows. */
+    fun onRecentChanged() { if (page == Page.HOME) fillContinue() }
+
+    /** The place changed (the home's place card). */
     fun onPlaceChanged() { if (page == Page.HOME) updatePlace() }
 
     /** "صورتك" was set or changed: the places page shows its card. */
@@ -153,228 +156,352 @@ class HomeWindow(private val sys: StarSystem) {
     fun onSitesChanged() {
         pages.remove(Page.WEB)
         if (page == Page.WEB) show(Page.WEB)
-        if (page == Page.HOME && appsTab == HomeSections.Tab.WATCH) fillApps()
+        if (pages.containsKey(Page.LIBRARY)) fillLibrary()
     }
 
     private fun build(p: Page): View = when (p) {
         Page.HOME -> buildHome()
         Page.LIBRARY -> buildLibrary()
         Page.STARVR -> StarVrPage(sys) { showGames() }.also { starVr = it }.view
-        Page.WEB -> buildWeb()
-        Page.PLACES -> buildPlaces()
-        Page.SETTINGS -> SettingsPage(sys).let { s -> s.view.also { it.tag = s } }
-        Page.ABOUT -> buildAbout()
+        Page.WEB -> titled(R.string.menu_web, buildWeb())
+        Page.PLACES -> titled(R.string.menu_places, buildPlaces())
+        Page.SETTINGS -> SettingsPage(sys).let { s -> titled(R.string.menu_settings, s.view).also { it.tag = s } }
+        Page.ABOUT -> titled(R.string.menu_about, buildAbout())
     }
 
-    private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28)) }
+    private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(34), ctx.dp(10), ctx.dp(34), ctx.dp(30)) }
+
+    /** A page's name on top (on the reading side), the page under it. */
+    private fun titled(title: Int, body: View, end: View? = null): View = ctx.vbox {
+        addView(ctx.hbox(16) {
+            setPadding(dp(34), dp(24), dp(34), dp(6))
+            addView(ctx.label(ctx.getString(title), 30f, bold = true), lp(0, Ui.WRAP, 1f))
+            if (end != null) addView(end)
+        }, lp(Ui.MATCH, Ui.WRAP))
+        addView(body, lp(Ui.MATCH, 0, 1f))
+    }
 
     // ---------------------------------------------------------------- home page
 
     private fun card(block: LinearLayout.() -> Unit): LinearLayout = ctx.vbox {
-        background = ctx.glass(30f)
+        background = round(0x14FFFFFF, ctx.dp(28).toFloat(), ctx.dp(1), 0x26FFFFFF)
         setPadding(dp(24), dp(20), dp(24), dp(20))
         block()
     }
 
+    private fun cardTitle(g: Glyph.Kind, text: Int) = ctx.hbox(10) {
+        addView(ctx.glyphView(g, 22))
+        addView(ctx.label(ctx.getString(text), 19f, bold = true))
+    }
+
+    private fun link(text: String, onClick: () -> Unit) = ctx.hbox(4) {
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        background = ctx.pressable(16f, normal = android.graphics.Color.TRANSPARENT)
+        isClickable = true; isFocusable = true
+        contentDescription = text
+        addView(ctx.label(text, 16f, Ui.TEXT2))
+        addView(ctx.glyphView(Glyph.Kind.CHEVRON, 16, Ui.TEXT2).apply { if (layoutDirection == View.LAYOUT_DIRECTION_RTL) scaleX = -1f })
+        setOnClickListener { onClick() }
+    }
+
     private fun buildHome(): View {
-        // Welcome: "أهلاً فيك في Star OS ✦", the planet rising behind, and a button into Star VR.
-        val hero = FrameLayout(ctx).apply {
-            background = ctx.glass(30f)
-            clipToOutline = true
-            addView(SpaceArt(ctx), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            addView(ctx.vbox(4) {
-                gravity = Gravity.START
-                setPadding(dp(32), dp(26), dp(32), dp(24))
-                addView(ctx.label(ctx.getString(R.string.home_hello), 20f, 0xFFDBE2F7.toInt()))
-                addView(ctx.hbox(12) {
-                    layoutDirection = View.LAYOUT_DIRECTION_LTR
-                    addView(ctx.label("Star OS", 46f, bold = true))
-                    addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(32), dp(32)))
-                })
-                addView(ctx.label(ctx.getString(R.string.home_tagline), 16f, 0xFFC3CAE3.toInt()))
-                addView(View(ctx), lp(1, 0, 1f))
-                addView(ctx.pill(ctx.getString(R.string.home_go), Glyph.Kind.CHEVRON, primary = true) { show(Page.STARVR) }.apply {
-                    layoutParams = lp(Ui.WRAP, dp(48))
-                })
-            }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val status = ctx.hbox(14) {
+            setPadding(dp(20), 0, dp(22), 0)
+            background = round(0x1FFFFFFF, ctx.dp(26).toFloat(), ctx.dp(1), 0x33FFFFFF)
+            addView(statusFps)
+            addView(statusPad)
+            addView(statusWifi)
+            addView(ctx.glyphView(Glyph.Kind.BATTERY, 26))
+            addView(statusBattery)
         }
-        // Clock, date, and the place you are in (tap to change it).
-        val place = ctx.hbox(10) {
-            setPadding(dp(16), 0, dp(16), 0)
-            background = ctx.pressable(16f)
-            isClickable = true; isFocusable = true
-            addView(ctx.glyphView(Glyph.Kind.LANDSCAPE, 20))
-            addView(placeName, lp(0, Ui.WRAP, 1f))
-            addView(ctx.label(ctx.getString(R.string.home_change), 14f, Ui.TEXT2))
-            setOnClickListener { show(Page.PLACES) }
+        val header = FrameLayout(ctx).apply {
+            addView(ctx.hbox(10) {
+                addView(greeting)
+                addView(ctx.glyphView(Glyph.Kind.SPARK, 22))
+            }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(ctx.vbox {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(clock)
+                addView(date)
+            }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+            addView(status, FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(52), Gravity.END or Gravity.CENTER_VERTICAL))
         }
-        val clockCard = card {
-            addView(clock, lp(Ui.MATCH, Ui.WRAP))
-            addView(greeting, lp(Ui.MATCH, Ui.WRAP))
-            addView(View(ctx), lp(1, 0, 1f))
-            addView(place, lp(Ui.MATCH, dp(48)))
+        val cont = card {
+            addView(cardTitle(Glyph.Kind.PLAY, R.string.home_continue))
+            addView(continueBox, lp(Ui.MATCH, 0, 1f) { topMargin = dp(12) })
         }
-        // Your apps, by section.
-        val tabs = Choices(ctx, listOf(ctx.getString(R.string.tab_play), ctx.getString(R.string.tab_watch),
-            ctx.getString(R.string.tab_social), ctx.getString(R.string.tab_programs)), appsTab.ordinal) {
-            appsTab = HomeSections.Tab.values()[it]
-            sys.settings.homeTab = it
-            fillApps()
+        fun statusLine(g: Glyph.Kind, text: View) = ctx.hbox(10) {
+            addView(ctx.glyphView(g, 20, Ui.TEXT2))
+            addView(text)
         }
-        val all = ctx.label(ctx.getString(R.string.home_all), 15f, Ui.ACCENT).apply {
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = ctx.pressable(14f, normal = android.graphics.Color.TRANSPARENT)
-            isClickable = true; isFocusable = true
-            setOnClickListener { show(allPageFor(appsTab)) }
+        val device = card {
+            addView(cardTitle(Glyph.Kind.BATTERY, R.string.home_device))
+            addView(ctx.hbox(18) {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(FrameLayout(ctx).apply {
+                    addView(ring, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+                    addView(ctx.vbox {
+                        gravity = Gravity.CENTER
+                        addView(ringPercent.apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
+                        addView(ringSub)
+                    }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+                }, lp(dp(142), dp(142)))
+                addView(ctx.vbox(14) {
+                    addView(statusLine(Glyph.Kind.GAMEPAD, padRow))
+                    addView(statusLine(Glyph.Kind.HAND, handsRow))
+                    addView(statusLine(Glyph.Kind.WIFI, netRow))
+                }, lp(0, Ui.WRAP, 1f))
+            }, lp(Ui.MATCH, 0, 1f) { topMargin = dp(10) })
         }
-        val appsCard = card {
-            addView(ctx.hbox(14) {
-                addView(ctx.label(ctx.getString(R.string.home_apps), 19f, bold = true))
-                addView(tabs)
-                addView(View(ctx), lp(0, 1, 1f))
-                addView(all)
-            }, lp(Ui.MATCH, dp(48)))
-            addView(appsGrid, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(14) })
+        val place = card {
+            addView(cardTitle(Glyph.Kind.LANDSCAPE, R.string.home_place_title))
+            addView(FrameLayout(ctx).apply {
+                background = round(0x22FFFFFF, ctx.dp(18).toFloat())
+                clipToOutline = true
+                addView(placeImg, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+            }, lp(Ui.MATCH, 0, 1f) { topMargin = dp(12) })
+            addView(ctx.hbox(10) {
+                addView(placeName, lp(0, Ui.WRAP, 1f))
+                addView(ctx.pill(ctx.getString(R.string.home_change)) { show(Page.PLACES) }.apply { layoutParams = lp(Ui.WRAP, dp(44)) })
+            }, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(12) })
         }
-        // Quick actions.
-        fun quick(text: Int, g: Glyph.Kind, onClick: () -> Unit) = ctx.hbox(10) {
-            setPadding(dp(14), 0, dp(14), 0)
-            background = ctx.pressable(16f)
-            isClickable = true; isFocusable = true
-            contentDescription = ctx.getString(text)
-            addView(ctx.glyphView(g, 22))
-            addView(ctx.label(ctx.getString(text), 15f), lp(0, Ui.WRAP, 1f))
-            setOnClickListener { onClick() }
+        val suggested = card {
+            addView(ctx.hbox(10) {
+                addView(ctx.glyphView(Glyph.Kind.SPARK, 22))
+                addView(ctx.label(ctx.getString(R.string.home_suggested), 19f, bold = true), lp(0, Ui.WRAP, 1f))
+                addView(link(ctx.getString(R.string.home_all_apps)) { show(Page.LIBRARY) })
+            })
+            addView(suggestGrid, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(12) })
         }
-        val quickGrid = TileGrid(ctx, 2, 10, 58).apply {
-            addView(quick(R.string.quick_new_screen, Glyph.Kind.DESKTOP) { sys.newScreen() })
-            addView(quick(R.string.quick_front, Glyph.Kind.ROOM) { sys.togglePassthrough() })
-            addView(quick(R.string.quick_cinema, Glyph.Kind.CINEMA) { sys.setEnvironment(Environments.CINEMA.id) })
-            addView(quick(R.string.quick_center, Glyph.Kind.RECENTER) { sys.recenter() })
-        }
-        val quickCard = card {
-            addView(ctx.label(ctx.getString(R.string.home_quick), 18f, bold = true))
-            addView(quickGrid, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(14) })
-        }
-        val col = ctx.vbox(16) {
-            addView(ctx.hbox(16) {
+        val col = ctx.vbox(18) {
+            setPadding(dp(34), dp(20), dp(34), dp(28))
+            addView(header, lp(Ui.MATCH, dp(96)))
+            addView(ctx.hbox(18) {
                 gravity = Gravity.TOP
-                addView(hero, lp(0, Ui.MATCH, 1.6f))
-                addView(clockCard, lp(0, Ui.MATCH, 1f))
-            }, lp(Ui.MATCH, ctx.dp(236)))
-            addView(ctx.hbox(16) {
-                gravity = Gravity.TOP
-                addView(appsCard, lp(0, Ui.WRAP, 1.6f))
-                addView(quickCard, lp(0, Ui.WRAP, 1f))
-            }, lp(Ui.MATCH, Ui.WRAP))
+                addView(cont, lp(0, Ui.MATCH, 1.3f))
+                addView(device, lp(0, Ui.MATCH, 1f))
+                addView(place, lp(0, Ui.MATCH, 1f))
+            }, lp(Ui.MATCH, dp(272)))
+            addView(suggested, lp(Ui.MATCH, Ui.WRAP))
         }
-        clock.every(15_000, sys) { tickClock() }
-        fillApps()
+        clock.every(15_000, sys) { tickClock(); refreshStatus() }
         return ctx.scroll(col)
     }
 
-    private fun allPageFor(t: HomeSections.Tab) = when (t) {
-        HomeSections.Tab.PLAY -> Page.STARVR
-        HomeSections.Tab.WATCH, HomeSections.Tab.SOCIAL -> Page.WEB
-        HomeSections.Tab.PROGRAMS -> Page.LIBRARY
+    /** One thing you can open from the home or the apps page: its name, its real icon, and how to open it. */
+    private class Item(val key: String, val name: String, val iconDomain: String?, val own: Bitmap?, val open: () -> Unit)
+
+    private fun webItem(a: WebApp) = Item("web:${a.id}", if (a.id.startsWith("site:")) a.nameEn else a.name(lang), a.iconDomain, null) { sys.openWebApp(a) }
+
+    /** What a recent or suggested key stands for, or null when it is gone (an app uninstalled). */
+    private fun item(key: String): Item? = when {
+        key.startsWith("web:") -> {
+            val id = key.removePrefix("web:")
+            (WebCatalog.byId(id) ?: sys.mySites.firstOrNull { it.id == id })?.let { webItem(it) }
+        }
+        key.startsWith("app:") -> sys.apps.apps.firstOrNull { it.packageName == key.removePrefix("app:") }?.let { a ->
+            Item(key, a.label, null, a.icon) { launch(a) }
+        }
+        key == "chess" -> Item(key, ctx.getString(R.string.chess_tile), null, ChessWindow.icon(ctx, ctx.dp(96))) { sys.openChess() }
+        key == "steamvr" -> Item(key, ctx.getString(R.string.steamvr_tile), "store.steampowered.com", null) { sys.openSteamVr(roblox = false) }
+        key == "roblox" -> Item(key, ctx.getString(R.string.roblox_tile), "roblox.com", null) { sys.openSteamVr(roblox = true) }
+        else -> null
     }
 
-    /** Twelve tiles at most: two rows. */
-    private fun fillApps() {
-        val grid = appsGrid
+    private fun launch(a: AppEntry) {
+        if (sys.apps.launch(a)) sys.noteOpened("app:${a.packageName}")
+        else sys.toasts.show(ctx.getString(R.string.lib_open_failed))
+    }
+
+    /** A round tile for [it]: its own icon, or the site's real icon once downloaded. */
+    private fun tileFor(it: Item, iconDp: Int): LinearLayout {
+        val t = ctx.tile(it.name, it.own, iconDp) { it.open() }
+        if (it.own == null && it.iconDomain != null) sys.icons.get(it.iconDomain) { b -> t.setTileIcon(b) }
+        return t
+    }
+
+    /** A small round icon for [it] (the continue card). */
+    private fun iconFor(it: Item): FrameLayout = ctx.roundIcon().also { h ->
+        if (it.own != null) h.setRoundIcon(it.own)
+        else {
+            h.setRoundPlaceholder()
+            if (it.iconDomain != null) sys.icons.get(it.iconDomain) { b -> if (b != null) h.setRoundIcon(b) }
+        }
+    }
+
+    private fun agoText(at: Long): String {
+        val a = RecentApps.ago(System.currentTimeMillis(), at)
+        val r = ctx.resources
+        return when (a.unit) {
+            RecentApps.Unit.NOW -> ctx.getString(R.string.ago_now)
+            RecentApps.Unit.MINUTES -> r.getQuantityString(R.plurals.ago_minutes, a.n, a.n)
+            RecentApps.Unit.HOURS -> r.getQuantityString(R.plurals.ago_hours, a.n, a.n)
+            RecentApps.Unit.DAYS -> r.getQuantityString(R.plurals.ago_days, a.n, a.n)
+        }
+    }
+
+    /** "كمّل من حيث وقفت": the last thing opened, big, and the three before it as chips. */
+    private fun fillContinue() {
+        continueBox.removeAllViews()
+        val recent = sys.recentApps.mapNotNull { e -> item(e.key)?.let { it to e.at } }
+        val first = recent.firstOrNull()
+        if (first == null) {
+            continueBox.addView(ctx.label(ctx.getString(R.string.home_continue_empty), 16f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
+            return
+        }
+        val (last, at) = first
+        continueBox.addView(ctx.hbox(18) {
+            addView(iconFor(last), lp(dp(96), dp(96)))
+            addView(ctx.vbox(4) {
+                addView(ctx.label(last.name, 24f, bold = true))
+                addView(ctx.label(ctx.getString(R.string.home_opened, agoText(at)), 15f, Ui.TEXT2))
+            }, lp(0, Ui.WRAP, 1f))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(24), 0, dp(20), 0)
+                background = lightPill()
+                isClickable = true; isFocusable = true
+                contentDescription = ctx.getString(R.string.home_continue_go)
+                addView(ctx.label(ctx.getString(R.string.home_continue_go), 18f, Ui.INK, bold = true))
+                addView(ctx.glyphView(Glyph.Kind.CHEVRON, 18, Ui.INK).apply { if (layoutDirection == View.LAYOUT_DIRECTION_RTL) scaleX = -1f },
+                    lp(dp(18), dp(18)) { marginStart = dp(8) })
+                setOnClickListener { last.open() }
+            }, lp(Ui.WRAP, dp(54)))
+        }, lp(Ui.MATCH, Ui.WRAP))
+        val before = recent.drop(1).take(3)
+        if (before.isEmpty()) return
+        continueBox.addView(ctx.hbox(10) {
+            addView(ctx.label(ctx.getString(R.string.home_before), 15f, Ui.TEXT2))
+            for ((b, _) in before) addView(ctx.hbox(8) {
+                setPadding(dp(8), 0, dp(14), 0)
+                background = ctx.pressable(20f)
+                isClickable = true; isFocusable = true
+                contentDescription = b.name
+                addView(iconFor(b), lp(dp(28), dp(28)))
+                addView(ctx.label(b.name, 15f))
+                setOnClickListener { b.open() }
+            }, lp(Ui.WRAP, dp(42)))
+        }, lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    /** White pill with dark text (the main action on a card). */
+    private fun lightPill() = android.graphics.drawable.StateListDrawable().apply {
+        val r = ctx.dp(27).toFloat()
+        addState(intArrayOf(android.R.attr.state_pressed), round(0xFFD5D9E8.toInt(), r))
+        addState(intArrayOf(android.R.attr.state_hovered), round(0xFFFFFFFF.toInt(), r, ctx.dp(3), 0x668FB4FF))
+        addState(intArrayOf(android.R.attr.state_focused), round(0xFFFFFFFF.toInt(), r, ctx.dp(2), Ui.ACCENT))
+        addState(intArrayOf(), round(0xF2FFFFFF.toInt(), r))
+    }
+
+    /** Eight to try: your pinned apps first, then Star OS's favourites. */
+    private fun fillSuggested() {
+        val grid = suggestGrid
         grid.removeAllViews()
-        val max = 12
-        fun web(id: String) {
-            val a = WebCatalog.byId(id) ?: return
-            val t = ctx.tile(a.name(lang), null, 60) { sys.openWebApp(a) }
-            grid.addView(t)
-            sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
+        val keys = sys.settings.pinned.map { "app:$it" }.take(2) +
+            listOf("web:youtube", "web:xbox", "web:netflix", "roblox", "chess", "web:whatsapp", "web:shahid", "web:tiktok", "steamvr", "web:gmail")
+        for (k in keys.distinct()) {
+            if (grid.childCount >= 8) break
+            item(k)?.let { grid.addView(tileFor(it, 92)) }
         }
-        fun installed(pkgs: List<String>) {
-            val byPkg = sys.apps.apps.associateBy { it.packageName }
-            for (p in pkgs) byPkg[p]?.let { a -> grid.addView(ctx.tile(a.label, a.icon, 60) { appSheet(a) }) }
-        }
-        val apps = sys.apps.apps.map { HomeSections.App(it.packageName, it.isGame) }
-        when (appsTab) {
-            HomeSections.Tab.PLAY -> {
-                HomeSections.PLAY_WEB.forEach { web(it) }
-                // Xbox games you played, straight into the game (Xbox's real icon, the game's name).
-                for (g in sys.recentGames.take(4)) {
-                    val t = ctx.tile(g.title, null, 60) { sys.openRecentGame(g) }
-                    grid.addView(t)
-                    sys.icons.get("xbox.com") { b -> t.setTileIcon(b) }
-                }
-                val steam = ctx.tile(ctx.getString(R.string.steamvr_tile), null, 60) { sys.openSteamVr(roblox = false) }
-                val roblox = ctx.tile(ctx.getString(R.string.roblox_tile), null, 60) { sys.openSteamVr(roblox = true) }
-                grid.addView(steam); grid.addView(roblox)
-                sys.icons.get("store.steampowered.com") { b -> steam.setTileIcon(b) }
-                sys.icons.get("roblox.com") { b -> roblox.setTileIcon(b) }
-                // 3D chess is Star OS's own: its icon is ours (a knight).
-                grid.addView(ctx.tile(ctx.getString(R.string.chess_tile), ChessWindow.icon(ctx, ctx.dp(60)), 60) { sys.openChess() })
-                installed(HomeSections.games(apps, sys.settings.hidden, max - grid.childCount))
-            }
-            HomeSections.Tab.WATCH -> {
-                HomeSections.WATCH.forEach { web(it) }
-                for (a in sys.mySites.take(max - 1 - grid.childCount)) {
-                    val t = ctx.tile(a.nameEn, null, 60) { sys.openWebApp(a) }
-                    grid.addView(t)
-                    sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
-                }
-                addMore(Page.WEB)
-            }
-            HomeSections.Tab.SOCIAL -> { HomeSections.SOCIAL.forEach { web(it) }; addMore(Page.WEB) }
-            HomeSections.Tab.PROGRAMS -> {
-                installed(HomeSections.programs(apps, sys.settings.pinned, sys.settings.hidden, max - 1))
-                if (grid.childCount == 0) grid.addView(ctx.label(ctx.getString(R.string.home_programs_empty), 15f, Ui.TEXT2, lines = 3))
-                addMore(Page.LIBRARY)
-            }
-        }
-    }
-
-    /** The last tile: "+ أضف", to the page with everything. */
-    private fun addMore(to: Page) {
-        val t = ctx.tile(ctx.getString(R.string.home_add), null, 60) { show(to) }
-        (t.tag as? ImageView)?.setImageDrawable(Glyph(Glyph.Kind.PLUS))
-        appsGrid.addView(t)
     }
 
     private fun tickClock() {
         val c = Calendar.getInstance()
         clock.text = DateFormat.format(if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm", c)
+        date.text = DateFormat.format("EEEE d MMMM", c)
         val h = c.get(Calendar.HOUR_OF_DAY)
-        greeting.text = DateFormat.format("EEEE d MMMM", c).toString() + "  ·  " +
-            ctx.getString(if (h in 5..11) R.string.home_morning else R.string.home_evening)
+        greeting.text = ctx.getString(R.string.home_hi, ctx.getString(if (h in 5..11) R.string.home_morning else R.string.home_evening))
+    }
+
+    /** Battery, network, controller and hands, on the header pill and the device card. */
+    fun refreshStatus() {
+        val b = PhoneStatus.battery(ctx)
+        val low = b != null && b.percent <= 15 && !b.charging
+        statusBattery.text = b?.let { ctx.getString(R.string.status_percent, it.percent) } ?: ""
+        statusBattery.setTextColor(if (low) Ui.DANGER else Ui.TEXT)
+        ring.percent = b?.percent ?: 0
+        ring.low = low
+        ringPercent.text = b?.let { ctx.getString(R.string.status_percent, it.percent) } ?: "–"
+        ringSub.text = ctx.getString(if (b?.charging == true) R.string.home_charging else R.string.home_battery)
+        val net = PhoneStatus.net(ctx)
+        statusWifi.alpha = if (net == PhoneStatus.Net.NONE) 0.3f else 1f
+        netRow.text = ctx.getString(when (net) {
+            PhoneStatus.Net.WIFI -> R.string.home_net_wifi
+            PhoneStatus.Net.OTHER -> R.string.home_net_on
+            PhoneStatus.Net.NONE -> R.string.home_net_off
+        })
+        val pad = PhoneStatus.gamepad()
+        statusPad.visibility = if (pad) View.VISIBLE else View.GONE
+        padRow.text = ctx.getString(if (pad) R.string.home_pad_on else R.string.home_pad_off)
+        handsRow.text = ctx.getString(if (sys.handsWantCamera) R.string.home_hands_on else R.string.home_hands_off)
+        statusFps.visibility = if (sys.settings.showFps) View.VISIBLE else View.GONE
+        if (sys.settings.showFps) {
+            val t = sys.perf.temperatureC
+            val f = sys.renderer.fps.toInt()
+            statusFps.text = if (t > 0) ctx.getString(R.string.status_fps_temp, f, t.toInt()) else ctx.getString(R.string.status_fps, f)
+        }
     }
 
     private fun updatePlace() {
-        placeName.text = ctx.getString(R.string.home_place, ctx.getString(Environments.byId(sys.currentEnvironment).nameRes))
+        val def = Environments.byId(sys.currentEnvironment)
+        placeName.text = ctx.getString(def.nameRes)
+        placeImg.setImageDrawable(null)
+        placeImg.setBackgroundColor(def.tint)
+        when (def.kind) {
+            EnvKind.PHOTO -> loadThumb(def.source) { b -> if (sys.currentEnvironment == def.id) placeImg.setImageBitmap(b) }
+            EnvKind.CAMERA -> placeImg.setImageDrawable(Glyph(Glyph.Kind.ROOM))
+            else -> {}
+        }
+        placeImg.scaleType = if (def.kind == EnvKind.CAMERA) ImageView.ScaleType.CENTER_INSIDE else ImageView.ScaleType.CENTER_CROP
     }
 
     private fun refreshHome() {
         tickClock()
+        refreshStatus()
         updatePlace()
-        fillApps()
+        fillContinue()
+        fillSuggested()
     }
 
-    // ---------------------------------------------------------------- library
+    // ---------------------------------------------------------------- apps page
     private fun buildLibrary(): View {
-        val grid = TileGrid(ctx, 6, 10, 140)
-        libraryGrid = grid
+        val search = InputField(ctx, sys, ctx.getString(R.string.apps_search), onSubmit = {}, onChange = { libraryQuery = it; fillLibrary() })
+        searchField = search
         val tabs = Choices(ctx, listOf(ctx.getString(R.string.lib_all), ctx.getString(R.string.lib_games),
             ctx.getString(R.string.lib_apps), ctx.getString(R.string.lib_hidden)), libraryFilter) { libraryFilter = it; fillLibrary() }
         libraryTabs = tabs
-        val search = InputField(ctx, sys, ctx.getString(R.string.lib_search), onSubmit = {}, onChange = { libraryQuery = it; fillLibrary() })
-        searchField = search
-        val col = ctx.vbox(14) {
-            addView(ctx.hbox(14) {
-                addView(tabs)
-                addView(search, lp(0, dp(48), 1f))
-            })
-            addView(ctx.label(ctx.getString(R.string.lib_note), 16f, Ui.TEXT2, lines = 2))
+        val none = ctx.label(ctx.getString(R.string.apps_none), 17f, Ui.TEXT2, lines = 2).apply { setPadding(dp(4), dp(20), dp(4), dp(8)) }
+        libraryNone = none
+        val col = ctx.vbox {
+            addSection(Section.WATCH, Glyph.Kind.FILM, R.string.tab_watch, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
+            addSection(Section.PLAY, Glyph.Kind.GAMEPAD, R.string.tab_play, link(ctx.getString(R.string.home_all)) { show(Page.STARVR) })
+            addSection(Section.SOCIAL, Glyph.Kind.SMILE, R.string.tab_social, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
+            addSection(Section.SITES, Glyph.Kind.GLOBE, R.string.apps_sites, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
+            addSection(Section.PHONE, Glyph.Kind.GRID, R.string.apps_phone, tabs)
+            addView(ctx.label(ctx.getString(R.string.lib_note), 15f, Ui.TEXT2, lines = 2).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+            addView(none)
+        }
+        val sc = pagePadding(col)
+        libraryScroll = sc
+        fillLibrary()
+        return titled(R.string.apps_title, sc, search.apply { layoutParams = lp(ctx.dp(420), ctx.dp(52)) })
+    }
+
+    private fun LinearLayout.addSection(s: Section, g: Glyph.Kind, title: Int, end: View) {
+        val grid = TileGrid(ctx, 6, 8, 146)
+        val box = ctx.vbox {
+            addView(ctx.hbox(12) {
+                setPadding(dp(4), dp(16), dp(4), dp(8))
+                addView(ctx.glyphView(g, 24))
+                addView(ctx.label(ctx.getString(title), 22f, bold = true))
+                addView(View(ctx).apply { setBackgroundColor(Ui.LINE) }, lp(0, dp(1), 1f) { marginStart = dp(10); marginEnd = dp(10) })
+                addView(end)
+            }, lp(Ui.MATCH, Ui.WRAP))
             addView(grid, lp(Ui.MATCH, Ui.WRAP))
         }
-        fillLibrary()
-        return pagePadding(col)
+        sections[s] = Sec(box, grid)
+        addView(box, lp(Ui.MATCH, Ui.WRAP))
     }
 
     private fun refreshApps() {
@@ -382,18 +509,63 @@ class HomeWindow(private val sys: StarSystem) {
         if (page == Page.HOME) refreshHome()
     }
 
+    /** Fills every section, keeping only what matches the search. */
     private fun fillLibrary() {
-        val grid = libraryGrid ?: return
-        val hidden = sys.settings.hidden
+        if (sections.isEmpty()) return
         val q = libraryQuery.trim().lowercase()
-        val list = sys.apps.apps.filter { a ->
-            val isHidden = a.packageName in hidden
-            val pass = when (libraryFilter) { 1 -> a.isGame && !isHidden; 2 -> !a.isGame && !isHidden; 3 -> isHidden; else -> !isHidden }
-            pass && (q.isEmpty() || a.label.lowercase().contains(q) || a.packageName.contains(q))
+        fun matches(name: String, also: String = "") = q.isEmpty() || name.lowercase().contains(q) || also.lowercase().contains(q)
+        fun fill(s: Section, items: List<Item>) {
+            val sec = sections[s] ?: return
+            sec.grid.removeAllViews()
+            for (it in items) if (matches(it.name, it.key)) sec.grid.addView(tileFor(it, 92))
         }
-        grid.removeAllViews()
-        for (a in list) grid.addView(ctx.tile(a.label, a.icon) { appSheet(a) })
-        if (list.isEmpty()) grid.addView(ctx.label(ctx.getString(R.string.lib_empty), 16f, Ui.TEXT2, lines = 2))
+        fun web(ids: List<String>) = ids.mapNotNull { WebCatalog.byId(it) }.map { webItem(it) }
+        fill(Section.WATCH, web(HomeSections.WATCH))
+        val play = ArrayList<Item>()
+        play += web(HomeSections.PLAY_WEB)
+        // Xbox games you played go straight into the game (Xbox's real icon, the game's name).
+        for (g in sys.recentGames.take(4)) play += Item("xbox:${g.key}", g.title, "xbox.com", null) { sys.openRecentGame(g) }
+        listOf("steamvr", "roblox", "chess").mapNotNullTo(play) { item(it) }
+        play += Item("starvr", ctx.getString(R.string.menu_starvr), null, starBitmap()) { show(Page.STARVR) }
+        play += web(listOf("chess"))
+        fill(Section.PLAY, play)
+        fill(Section.SOCIAL, web(HomeSections.SOCIAL))
+        val sites = ArrayList<Item>()
+        sites += Item("browser", ctx.getString(R.string.web_browser), null, glyphBitmap(Glyph.Kind.GLOBE)) { sys.openBrowser() }
+        for (a in sys.mySites) sites += webItem(a)
+        fill(Section.SITES, sites)
+        // The phone's apps, as installed right now (uninstalling one removes it here too).
+        val phone = sections[Section.PHONE]
+        if (phone != null) {
+            val hidden = sys.settings.hidden
+            val list = sys.apps.apps.filter { a ->
+                val isHidden = a.packageName in hidden
+                val pass = when (libraryFilter) { 1 -> a.isGame && !isHidden; 2 -> !a.isGame && !isHidden; 3 -> isHidden; else -> !isHidden }
+                pass && matches(a.label, a.packageName)
+            }
+            phone.grid.removeAllViews()
+            for (a in list) phone.grid.addView(ctx.tile(a.label, a.icon, 92) { appSheet(a) })
+            if (list.isEmpty() && q.isEmpty()) phone.grid.addView(ctx.label(ctx.getString(R.string.lib_empty), 16f, Ui.TEXT2, lines = 2))
+        }
+        var any = false
+        for ((s, sec) in sections) {
+            val show = sec.grid.childCount > 0 || (s == Section.PHONE && q.isEmpty())
+            sec.box.visibility = if (show) View.VISIBLE else View.GONE
+            if (sec.grid.childCount > 0) any = true
+        }
+        libraryNone?.visibility = if (q.isNotEmpty() && !any) View.VISIBLE else View.GONE
+    }
+
+    /** Star OS's own star, for its own Star VR tile (ours to draw). */
+    private fun starBitmap(): Bitmap = glyphBitmap(Glyph.Kind.STAR, 0xFF4B4FD8.toInt())
+
+    private fun glyphBitmap(kind: Glyph.Kind, bg: Int = 0xFF5A6CC8.toInt()): Bitmap {
+        val s = ctx.dp(96)
+        val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        c.drawColor(bg)
+        Glyph(kind).apply { setBounds((s * 0.24f).toInt(), (s * 0.24f).toInt(), (s * 0.76f).toInt(), (s * 0.76f).toInt()) }.draw(c)
+        return b
     }
 
     /** What you can do with an app: open (outside VR), pin, hide, app info. */
@@ -402,14 +574,14 @@ class HomeWindow(private val sys: StarSystem) {
         val hidden = a.packageName in sys.settings.hidden
         val box = ctx.vbox(12) {
             setPadding(dp(28), dp(24), dp(28), dp(24))
-            background = ctx.glass(26f, 0xF5141A36.toInt(), 0xF51E2550.toInt())
+            background = ctx.glass(26f, Ui.SHEET, Ui.SHEET_TOP)
             addView(ctx.hbox(16) {
                 addView(ImageView(ctx).apply { setImageDrawable(BitmapDrawable(resources, a.icon)) }, lp(dp(64), dp(64)))
                 addView(ctx.label(a.label, 22f, bold = true), lp(0, Ui.WRAP, 1f))
             })
             addView(ctx.label(ctx.getString(R.string.lib_open_note), 16f, Ui.TEXT2, lines = 3))
             addView(ctx.hbox(10) {
-                addView(ctx.pill(ctx.getString(R.string.lib_open), Glyph.Kind.PLAY, primary = true) { closeOverlay(); if (!sys.apps.launch(a)) sys.toasts.show(ctx.getString(R.string.lib_open_failed)) })
+                addView(ctx.pill(ctx.getString(R.string.lib_open), Glyph.Kind.PLAY, primary = true) { closeOverlay(); launch(a) })
                 addView(ctx.pill(ctx.getString(if (pinned) R.string.lib_unpin else R.string.lib_pin), Glyph.Kind.PIN) {
                     sys.settings.pinned = if (pinned) sys.settings.pinned - a.packageName else sys.settings.pinned + a.packageName
                     closeOverlay(); refreshApps()
@@ -482,7 +654,7 @@ class HomeWindow(private val sys: StarSystem) {
         if (mine.isEmpty()) { closeOverlay(); return }
         val box = ctx.vbox(8) {
             setPadding(dp(24), dp(20), dp(24), dp(20))
-            background = ctx.glass(26f, 0xF5141A36.toInt(), 0xF51E2550.toInt())
+            background = ctx.glass(26f, Ui.SHEET, Ui.SHEET_TOP)
             addView(ctx.label(ctx.getString(R.string.web_my_sites_edit), 20f, bold = true))
             for (a in mine) {
                 val iv = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF)) }
@@ -535,7 +707,6 @@ class HomeWindow(private val sys: StarSystem) {
             sys.settings.ambienceVolume = it / 100f; sys.renderer.ambience.volume = it / 100f
         }
         val col = ctx.vbox {
-            addView(ctx.label(ctx.getString(R.string.places_title), 24f, bold = true))
             addView(ctx.label(ctx.getString(R.string.places_note), 16f, Ui.TEXT2, lines = 3))
             addView(View(ctx), lp(1, ctx.dp(14)))
             addView(ctx.hbox(12) {

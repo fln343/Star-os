@@ -115,8 +115,6 @@ class WebWindow(
         frame.curved = geo.curved
         frame.actions = window.actions { close() }
         sys.gl { sys.renderer.input.setFocused(window.panel) }
-        frame.setIcon(null)
-        app?.let { a -> sys.icons.get(a.iconDomain) { b -> frame.setIcon(b) } }
         if (browser && startUrl.isEmpty()) newTab(null) else newTab(startUrl)
         if (game) setGameMode(true)
         app?.note(sys.settings.language)?.let { showNotice(it, seconds = 14f) }
@@ -257,7 +255,7 @@ class WebWindow(
      * pick where to watch (a cinema hall, what is in front of you, space...). Off again: your own
      * place comes back.
      */
-    private fun setCinema(on: Boolean) {
+    private fun setCinema(on: Boolean, ask: Boolean = true) {
         if (cinema == on) return
         cinema = on
         cinemaBtn.isSelected = on
@@ -268,7 +266,7 @@ class WebWindow(
             if (on) { t.width *= 1.55f; t.distance += 0.5f }
             else { t.width /= 1.55f; t.distance = (t.distance - 0.5f).coerceAtLeast(0.6f) }
         }
-        if (on) { sys.startWatching(this); if (!gameMode) showPlaces() }
+        if (on) { sys.startWatching(this); if (!gameMode && ask) showPlaces() }
         else { hideNotice(); sys.stopWatching(this) }
     }
 
@@ -276,7 +274,7 @@ class WebWindow(
     private fun showPlaces() {
         val box = ctx.vbox(14) {
             setPadding(dp(26), dp(22), dp(26), dp(22))
-            background = ctx.glass(24f, 0xF5141A36.toInt(), 0xF51E2550.toInt())
+            background = ctx.glass(24f, Ui.SHEET, Ui.SHEET_TOP)
             addView(ctx.label(ctx.getString(R.string.web_where_watch), 22f, bold = true))
             addView(ctx.hbox(10) {
                 for (id in CinemaPlaces.CHOICES) {
@@ -427,7 +425,12 @@ class WebWindow(
         fullscreenView = view; fullscreenDone = done
         if (view != null) {
             scaled.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            if (!cinema) setCinema(true)
+            // Settings say: ask where to watch, go straight to the cinema place, or stay as you are.
+            if (!cinema) when (CinemaPlaces.onFullscreen(sys.settings.cinemaOnFullscreen)) {
+                CinemaPlaces.OnFullscreen.ASK -> setCinema(true)
+                CinemaPlaces.OnFullscreen.GO -> { setCinema(true, ask = false); sys.watchIn(CinemaPlaces.placeOrHall(sys.settings.cinemaPlace)) }
+                CinemaPlaces.OnFullscreen.STAY -> {}
+            }
             frame.showBar(false)
         } else {
             frame.showBar(true)

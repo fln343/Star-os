@@ -20,17 +20,26 @@ import android.widget.SeekBar
 import android.widget.TextView
 
 /**
- * Colours and small builders for Star OS's own screens: deep navy glass you can see the place
- * through a little, white text, and a soft blue glow on what is chosen.
+ * Colours and small builders for Star OS's own screens: frosted glass you can see the room
+ * through, white text, and a soft blue glow on what is chosen.
  */
 object Ui {
-    const val BG = 0xE6141A36.toInt()
-    const val BAR = 0xE01E2550.toInt()
-    /** The floating cards of the home screen, a little more see-through than a window. */
-    const val GLASS = 0xC71A2044.toInt()
-    const val GLASS_TOP = 0xCC262E5C.toInt()
-    const val GLASS_EDGE = 0x2EFFFFFF
-    const val CARD = 0x1AFFFFFF
+    /** A window: frosted glass you see the room through, a little lighter at the top. */
+    const val BG = 0xA8444757.toInt()
+    const val BAR = 0xAD65687C.toInt()
+    /** Cards and bars that float on the place on their own (the dock). */
+    const val GLASS = 0x9E414454.toInt()
+    const val GLASS_TOP = 0xA862657A.toInt()
+    const val GLASS_EDGE = 0x5CFFFFFF
+    /** Round buttons and menus over a window: a little more solid so they read on any page. */
+    const val MENU = 0xC75B5E71.toInt()
+    const val MENU_TOP = 0xCF75788C.toInt()
+    const val MENU_HOVER = 0xE08C8FA3.toInt()
+    /** A sheet that opens over a page (an app's options): frosted, nearly solid, to read easily. */
+    const val SHEET = 0xF2494C5E.toInt()
+    const val SHEET_TOP = 0xF4616478.toInt()
+    /** A card on a window (the home page's cards, a settings row). */
+    const val CARD = 0x1FFFFFFF
     const val CARD_HOVER = 0x2EFFFFFF
     const val CARD_PRESS = 0x4DFFFFFF
     const val TEXT = 0xFFF3F5FF.toInt()

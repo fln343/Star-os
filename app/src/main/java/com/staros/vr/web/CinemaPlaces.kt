@@ -18,6 +18,18 @@ object CinemaPlaces {
         else -> 0.18f
     }
 
+    /** What a full-screen video does (settings: 0 ask where to watch, 1 straight to the cinema place, 2 stay). */
+    enum class OnFullscreen { ASK, GO, STAY }
+
+    fun onFullscreen(setting: Int): OnFullscreen = when (setting) {
+        1 -> OnFullscreen.GO
+        2 -> OnFullscreen.STAY
+        else -> OnFullscreen.ASK
+    }
+
+    /** The place chosen for the cinema in settings, or the cinema hall when it is not one of the choices. */
+    fun placeOrHall(id: String): String = if (id in CHOICES) id else Environments.CINEMA.id
+
     /** The place to go back to when the film ends, or null when it is the same one. */
     fun placeAfter(saved: String, watchedIn: String): String? = if (saved == watchedIn) null else saved
 }

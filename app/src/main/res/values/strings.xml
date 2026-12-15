@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="ar">
     <string name="app_name" translatable="false">Star OS</string>
 
     <!-- Places -->
@@ -25,23 +25,12 @@
     <string name="env_cinema">صالة سينما</string>
     <string name="dock_apps">التطبيقات</string>
     <string name="menu_starvr">Star VR</string>
-    <string name="home_hello">أهلاً فيك في</string>
-    <string name="home_tagline">عالمك كله، في الواقع الافتراضي</string>
-    <string name="home_go">يلا نبدأ</string>
-    <string name="home_place">المكان: %1$s</string>
     <string name="home_change">غيّر</string>
-    <string name="home_apps">تطبيقاتك</string>
     <string name="home_all">الكل</string>
-    <string name="home_add">أضف</string>
-    <string name="home_programs_empty">ما فيه برامج هنا للحين. افتح المكتبة وثبّت اللي تبيه.</string>
     <string name="tab_play">العب</string>
     <string name="tab_watch">شاهد</string>
     <string name="tab_social">تواصل</string>
-    <string name="tab_programs">البرامج</string>
     <string name="quick_new_screen">شاشة جديدة</string>
-    <string name="quick_front">اللي قدامي</string>
-    <string name="quick_cinema">السينما</string>
-    <string name="quick_center">توسيط</string>
     <string name="vr_welcome">Welcome to Star VR</string>
     <string name="vr_sub">أهلاً فيك في Star VR — اختر لعبتك</string>
     <string name="vr_xbox_sub">بيد البلوتوث</string>
@@ -64,15 +53,12 @@
     <string name="hello_skip">اضغط للتخطي</string>
 
     <!-- Star OS screens -->
-    <string name="menu_home">الرئيسية</string>
-    <string name="menu_library">المكتبة</string>
     <string name="menu_web">المواقع</string>
     <string name="menu_places">الأماكن</string>
     <string name="menu_settings">الإعدادات</string>
     <string name="menu_about">عن Star OS</string>
     <string name="home_morning">صباح الخير</string>
     <string name="home_evening">مساء الخير</string>
-    <string name="home_quick">بسرعة</string>
     <string name="dock_home">الرئيسية</string>
     <string name="dock_room">بيتي</string>
     <string name="dock_keyboard">الكيبورد</string>
@@ -88,7 +74,6 @@
     <string name="lib_games">ألعاب</string>
     <string name="lib_apps">تطبيقات</string>
     <string name="lib_hidden">مخفية</string>
-    <string name="lib_search">ابحث في تطبيقاتك</string>
     <string name="lib_note">كل التطبيقات اللي في جوالك، بأيقوناتها الحقيقية. تنحذف وتنضاف لحالها.</string>
     <string name="lib_empty">ما فيه شي هنا.</string>
     <string name="lib_open">افتح</string>
@@ -100,7 +85,6 @@
     <string name="lib_unhide">أظهر</string>
     <string name="lib_info">معلومات</string>
     <string name="web_note">الأيقونات من المواقع نفسها. فيه مواقع تحتاج تسجيل دخول.</string>
-    <string name="places_title">وين تبي تكون؟</string>
     <string name="places_note">أماكن حقيقية مصوّرة ٣٦٠ درجة. «بيتي» يوريك اللي قدامك من كاميرا الجوال عشان ما تطيح.</string>
     <string name="places_sound">صوت المكان</string>
     <string name="places_credit">صور الأماكن من Poly Haven (CC0).</string>
@@ -113,12 +97,18 @@
     <string name="about_licenses">التراخيص</string>
     <string name="cancel">إلغاء</string>
     <string name="ok">تمام</string>
-    <string name="win_curve">منحنية أو مسطحة</string>
     <string name="win_smaller">أصغر</string>
     <string name="win_bigger">أكبر</string>
     <string name="win_closer">أقرب</string>
     <string name="win_farther">أبعد</string>
     <string name="win_close">سكّر</string>
+    <string name="win_make_curved">منحنية</string>
+    <string name="win_make_flat">مسطحة</string>
+    <string name="win_focus">وضع التركيز</string>
+    <string name="win_focus_off">طفّ التركيز</string>
+    <string name="win_inches">%1$d بوصة</string>
+    <string name="win_grab">امسك وحرّك</string>
+    <string name="win_more">خيارات الشاشة</string>
     <string name="toast_recentered">توسّطت الشاشة قدامك</string>
     <string name="toast_hot">الجوال حار، نزّلت الجودة شوي</string>
     <string name="shot_saved">انحفظت اللقطة في %1$s</string>
@@ -160,7 +150,6 @@
     <string name="web_notice_crash">الصفحة طاحت، فتحتها من جديد.</string>
     <string name="web_open_app">افتح التطبيق الرسمي</string>
     <string name="web_open_outside">افتحه</string>
-    <string name="set_title">الإعدادات</string>
     <string name="set_off">مطفي</string>
     <string name="set_open">افتح</string>
     <string name="set_perf">تحسين الأداء</string>
@@ -456,4 +445,72 @@
     <string name="chess_problem_move">Lichess ما قبل النقلة، ورجعت القطعة.</string>
     <string name="chess_problem_net">انقطع الاتصال، نرجع نتصل…</string>
     <string name="chess_problem_read">وصلت نقلة ما قدرنا نقرأها.</string>
+    <!-- Home and apps (window look) -->
+    <string name="home_hi">%1$s، أهلاً فيك</string>
+    <string name="home_continue">كمّل من حيث وقفت</string>
+    <string name="home_continue_go">كمّل</string>
+    <string name="home_before">قبله:</string>
+    <string name="home_continue_empty">لسه ما فتحت شي. اختر من المقترحة تحت.</string>
+    <string name="home_opened">فتحته %1$s</string>
+    <string name="ago_now">قبل شوي</string>
+    <plurals name="ago_minutes">
+        <item quantity="zero">قبل شوي</item>
+        <item quantity="one">قبل دقيقة</item>
+        <item quantity="two">قبل دقيقتين</item>
+        <item quantity="few">قبل %d دقائق</item>
+        <item quantity="many">قبل %d دقيقة</item>
+        <item quantity="other">قبل %d دقيقة</item>
+    </plurals>
+    <plurals name="ago_hours">
+        <item quantity="zero">قبل شوي</item>
+        <item quantity="one">قبل ساعة</item>
+        <item quantity="two">قبل ساعتين</item>
+        <item quantity="few">قبل %d ساعات</item>
+        <item quantity="many">قبل %d ساعة</item>
+        <item quantity="other">قبل %d ساعة</item>
+    </plurals>
+    <plurals name="ago_days">
+        <item quantity="zero">اليوم</item>
+        <item quantity="one">أمس</item>
+        <item quantity="two">قبل يومين</item>
+        <item quantity="few">قبل %d أيام</item>
+        <item quantity="many">قبل %d يوم</item>
+        <item quantity="other">قبل %d يوم</item>
+    </plurals>
+    <string name="home_device">الجهاز</string>
+    <string name="home_battery">شحن</string>
+    <string name="home_charging">يشحن</string>
+    <string name="home_pad_on">اليد متصلة</string>
+    <string name="home_pad_off">ما فيه يد تحكم</string>
+    <string name="home_hands_on">اليدين شغالة</string>
+    <string name="home_hands_off">اليدين طافية</string>
+    <string name="home_net_wifi">متصل بالواي فاي</string>
+    <string name="home_net_on">النت متصل</string>
+    <string name="home_net_off">ما فيه نت</string>
+    <string name="home_place_title">المكان</string>
+    <string name="home_suggested">مقترحة لك</string>
+    <string name="home_all_apps">كل التطبيقات</string>
+    <string name="apps_title">التطبيقات</string>
+    <string name="apps_sites">مواقعك والمتصفح</string>
+    <string name="apps_phone">تطبيقات جوالك</string>
+    <string name="apps_search">دوّر على تطبيق</string>
+    <string name="apps_none">ما لقيت شي بهالاسم.</string>
+    <string name="dock_xbox">Xbox</string>
+    <string name="dock_vr">VR</string>
+    <string name="dock_tools">أدوات</string>
+    <string name="dock_back">رجوع</string>
+    <string name="set_cinema">السينما</string>
+    <string name="set_cinema_fs">لما تكبّر فيديو للشاشة كاملة</string>
+    <string name="set_cinema_fs_sub">تختار المكان كل مرة، أو تروح للسينما على طول، أو تبقى مثل ما أنت</string>
+    <string name="set_cinema_ask">اسألني</string>
+    <string name="set_cinema_go">السينما على طول</string>
+    <string name="set_cinema_stay">لا</string>
+    <string name="set_cinema_place">مكان السينما</string>
+    <string name="set_cinema_place_sub">وين تتفرج لما تروح للسينما على طول</string>
+    <string name="set_cinema_note">وضع السينما يكبّر الشاشة ويبعدها شوي ويطفي المكان حولها. لما يخلص الفيديو يرجع مكانك مثل ما كان. ومن زر الخيارات تحت أي شاشة تقدر تشغّل وضع التركيز: كل شي يظلم إلا الشاشة.</string>
+    <string name="set_forget_recent">امسح آخر اللي فتحته</string>
+    <string name="set_forget_recent_sub">"كمّل من حيث وقفت" وآخر الإيموجي، محفوظة في جوالك بس</string>
+    <string name="status_percent">%1$d%%</string>
+    <string name="status_fps">%1$d FPS</string>
+    <string name="status_fps_temp">%1$d FPS · %2$d°</string>
 </resources>

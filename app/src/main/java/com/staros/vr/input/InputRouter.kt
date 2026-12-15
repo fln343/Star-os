@@ -3,12 +3,14 @@ package com.staros.vr.input
 import android.os.SystemClock
 import android.view.MotionEvent
 import com.staros.vr.panel.Desktop
+import com.staros.vr.panel.Motion
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
 import com.staros.vr.vr.Vec3
 import com.staros.vr.vr.VrMath
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.ln
 
 /** Something that points into the scene: the head (gaze), or a tracked hand. */
 class Pointer(val kind: Kind) {
@@ -48,6 +50,10 @@ class Pointer(val kind: Kind) {
     internal var grabPitch = 0f
     internal var grabDist = 0f
     internal var grabReach = 0f
+    internal var lastMoveMs = 0L
+    internal var lastLogDist = 0f
+    /** How fast the held window's distance is changing (ln metres per second), for throwing. */
+    internal var logDistSpeed = 0f
     internal var scaleStartWidth = 0f
     internal var scaleStartSpan = 0f
     internal var hovered = false
@@ -70,6 +76,9 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     var focused: Panel? = null
         private set
 
+    /** Called on the UI thread, a few times a second, while two hands resize a window. */
+    var onScaling: ((Panel) -> Unit)? = null
+    private var scalingPostedMs = 0L
     /** Called on the UI thread with a panel after the person moved or resized it. */
     var onMoved: ((Panel) -> Unit)? = null
     /** Called on the UI thread when a window was clicked (to give it keyboard focus). */
@@ -91,11 +100,16 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                 if (l.mode != Pointer.Mode.SCALE || r.mode != Pointer.Mode.SCALE) {
                     cancelTouch(l); cancelTouch(r)
                     l.mode = Pointer.Mode.SCALE; r.mode = Pointer.Mode.SCALE
-                    l.scaleStartWidth = panel.geometry.width; l.scaleStartSpan = maxOf(span, 0.05f)
+                    l.scaleStartWidth = panel.target.width; l.scaleStartSpan = maxOf(span, 0.05f)
                     panel.held = true
                 }
-                val w = (l.scaleStartWidth * span / l.scaleStartSpan).coerceIn(PanelGeometry.MIN_WIDTH, PanelGeometry.MAX_WIDTH)
-                panel.geometry.width = w; panel.target.width = w
+                // The window glides to the new size (Desktop eases it), so the hands' shake is smoothed out.
+                panel.target.width = (l.scaleStartWidth * span / l.scaleStartSpan).coerceIn(PanelGeometry.MIN_WIDTH, PanelGeometry.MAX_WIDTH)
+                val now = SystemClock.uptimeMillis()
+                if (now - scalingPostedMs > 80) {
+                    scalingPostedMs = now
+                    onScaling?.let { cb -> post(Runnable { cb(panel) }) }
+                }
             }
         }
         // Hover rims.
@@ -169,10 +183,11 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             p.mode = Pointer.Mode.GRAB
             panel.held = true
             val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
-            p.grabYaw = VrMath.angleDiff(panel.geometry.yaw, yaw)
-            p.grabPitch = panel.geometry.pitch - pitch
-            p.grabDist = panel.geometry.distance
+            p.grabYaw = VrMath.angleDiff(panel.target.yaw, yaw)
+            p.grabPitch = panel.target.pitch - pitch
+            p.grabDist = panel.target.distance
             p.grabReach = p.pinchPoint?.let { (it - p.origin).length() } ?: 0f
+            p.lastMoveMs = SystemClock.uptimeMillis(); p.lastLogDist = ln(p.grabDist); p.logDistSpeed = 0f
             return
         }
         p.mode = Pointer.Mode.TOUCH
@@ -186,16 +201,21 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         when (p.mode) {
             Pointer.Mode.GRAB -> {
                 val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
-                val g = panel.geometry
+                // Move where the window is going; what is drawn follows it smoothly (Desktop.update).
+                val g = panel.target
                 g.yaw = yaw + p.grabYaw
                 g.pitch = (pitch + p.grabPitch).coerceIn(-1.35f, 1.35f)
                 val pin = p.pinchPoint
                 if (pin != null && p.grabReach > 0f) {
                     // Push the hand away to send the window further, pull to bring it closer.
                     val reach = (pin - p.origin).length()
-                    g.distance = (p.grabDist + (reach - p.grabReach) * 4f).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+                    g.distance = Motion.pushPull(p.grabDist, reach - p.grabReach).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+                    val now = SystemClock.uptimeMillis()
+                    val dt = (now - p.lastMoveMs).coerceAtLeast(1L) / 1000f
+                    val logD = ln(g.distance)
+                    p.logDistSpeed = p.logDistSpeed * 0.5f + (logD - p.lastLogDist) / dt * 0.5f
+                    p.lastLogDist = logD; p.lastMoveMs = now
                 }
-                panel.target.copyFrom(g)
             }
             Pointer.Mode.TOUCH -> {
                 val (x, y) = px(panel, p.hoverU, p.hoverV)
@@ -223,6 +243,12 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                     post(Runnable { Injector.touch(host, MotionEvent.ACTION_UP, x, y, dt) })
                 }
                 Pointer.Mode.GRAB, Pointer.Mode.SCALE -> {
+                    // Let go while pushing or pulling fast: the window is thrown on a little.
+                    if (p.mode == Pointer.Mode.GRAB && p.pinchPoint != null &&
+                        SystemClock.uptimeMillis() - p.lastMoveMs < 120) {
+                        val t = panel.target
+                        t.distance = Motion.fling(t.distance, p.logDistSpeed).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+                    }
                     if (pointers.none { it !== p && it.capture === panel }) {
                         panel.held = false
                         onMoved?.let { cb -> post(Runnable { cb(panel) }) }

@@ -27,6 +27,8 @@ import com.staros.vr.ui.HomeWindow
 import com.staros.vr.ui.KeyboardWindow
 import com.staros.vr.ui.TextTarget
 import com.staros.vr.ui.Toasts
+import com.staros.vr.panel.FocusMode
+import com.staros.vr.panel.ScreenSize
 import com.staros.vr.ui.Tutorial
 import com.staros.vr.ui.WindowActions
 import com.staros.vr.ui.WindowFrame
@@ -54,6 +56,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
     fun gl(block: (Panel) -> Unit) = system.gl { block(panel) }
 
     fun close() {
+        if (system.focusWindow === this) system.setFocusMode(this, false)
         system.sounds.close()
         system.windows.remove(this)
         system.gl { system.renderer.input.forget(panel); system.renderer.desktop.close(panel) }
@@ -62,12 +65,12 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
 
     fun setVisible(v: Boolean) = gl { it.visible = v }
 
-    /** Standard bar buttons for this window. */
+    /** Standard buttons under this window. */
     fun actions(onClose: () -> Unit = { close() }) = object : WindowActions {
-        override fun smaller() = system.gl { system.renderer.input.adjust(panel, 1f / 1.15f, 0f) }
-        override fun bigger() = system.gl { system.renderer.input.adjust(panel, 1.15f, 0f) }
-        override fun closer() = system.gl { system.renderer.input.adjust(panel, 1f, -0.25f) }
-        override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, 0.25f) }
+        override fun smaller() = system.gl { system.renderer.input.adjust(panel, 1f / SIZE_STEP, 0f) }
+        override fun bigger() = system.gl { system.renderer.input.adjust(panel, SIZE_STEP, 0f) }
+        override fun closer() = system.gl { system.renderer.input.adjust(panel, 1f, -0.3f) }
+        override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, 0.3f) }
         override fun toggleCurve() {
             val f = frame
             val next = !(f?.curved ?: false)
@@ -79,6 +82,23 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
             }
         }
         override fun close() = onClose()
+        override fun inches(): Int = inchesNow()
+        override fun toggleFocus(): Boolean { system.setFocusMode(this@VrWindow, !focusOn()); return focusOn() }
+        override fun focusOn() = system.focusWindow === this@VrWindow
+        override fun handsOn() = system.handsWantCamera
+    }
+
+    /** The page's diagonal in inches at the size it is going to (read on the UI thread). */
+    fun inchesNow(): Int {
+        val f = frame
+        val w = panel.target.width
+        val aspect = f?.contentAspect ?: panel.target.aspect
+        return ScreenSize.inches(w, aspect)
+    }
+
+    companion object {
+        /** Each "bigger" press (only without tracked hands). */
+        const val SIZE_STEP = 1.15f
     }
 }
 
@@ -173,6 +193,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.onReady = { main.post { onGlReady() } }
         renderer.inputSetup = { input ->
             input.onMoved = { p -> onPanelMoved(p) }
+            input.onScaling = { p -> windows.firstOrNull { it.panel === p }?.let { w -> w.frame?.showSizeHint(w.inchesNow()) } }
             input.onFocus = { p -> onPanelFocused(p) }
             input.onGaze = { p, x, y -> dwell(p, x, y) }
         }
@@ -715,6 +736,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun openWebApp(app: WebApp): WebWindow {
         stepHomeAside()
+        noteOpened("web:${app.id}")
         val w = WebWindow(this, app.url, app.name(settings.language), app.desktop, app.game, app = app)
         webWindows.add(w)
         return w
@@ -733,6 +755,17 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun removeMySite(a: WebApp) {
         settings.mySites = MySites.encode(MySites.remove(mySites, a.url))
         home.onSitesChanged()
+    }
+
+    /** What you opened last, newest first (the home's "كمّل من حيث وقفت"). */
+    val recentApps: List<com.staros.vr.apps.RecentApps.Entry>
+        get() = com.staros.vr.apps.RecentApps.decode(settings.recentApps)
+
+    /** Something was opened: web:<id>, app:<package>, chess, steamvr or roblox. */
+    fun noteOpened(key: String) {
+        settings.recentApps = com.staros.vr.apps.RecentApps.encode(
+            com.staros.vr.apps.RecentApps.opened(recentApps, key, System.currentTimeMillis()))
+        if (::home.isInitialized) home.onRecentChanged()
     }
 
     /** Xbox Cloud games played, newest first. */
@@ -756,6 +789,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun openRecentGame(g: com.staros.vr.web.RecentGames.Game): WebWindow? {
         val app = com.staros.vr.web.WebCatalog.byId("xbox") ?: return null
         stepHomeAside()
+        noteOpened("web:xbox")
         val w = WebWindow(this, g.url, g.title, app.desktop, game = true, app = app)
         webWindows.add(w)
         return w
@@ -816,6 +850,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** The SteamVR window (from the SteamVR or Roblox VR tile); starts looking for the PC. */
     fun openSteamVr(roblox: Boolean = false) {
         stepHomeAside()
+        noteOpened(if (roblox) "roblox" else "steamvr")
         val open = steamVrWindow?.takeIf { it.window.isOpen }
         if (open != null && open.roblox == roblox) open.bringToFront()
         else {
@@ -828,6 +863,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** 3D chess: the board on a table in front of you and its window above it. */
     fun openChess() {
         stepHomeAside()
+        noteOpened("chess")
         val open = chessWindow?.takeIf { it.window.isOpen }
         if (open != null) { open.bringToFront(); return }
         val c = chess ?: com.staros.vr.chess.ChessController(this).also { chess = it }
@@ -880,23 +916,51 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** A window went into cinema mode: dim the place around it. */
     fun startWatching(w: WebWindow) {
         watching.add(w)
-        gl { renderer.envDim = com.staros.vr.web.CinemaPlaces.dim(currentEnvironment) }
+        applyDims()
     }
 
     /** The place picked to watch in: for this film only (your own place comes back after). */
     fun watchIn(id: String) {
         if (id != settings.environment) watchedIn = id
         setEnvironment(id, save = false)
-        if (watching.isNotEmpty()) gl { renderer.envDim = com.staros.vr.web.CinemaPlaces.dim(currentEnvironment) }
+        applyDims()
     }
 
     fun stopWatching(w: WebWindow) {
         watching.remove(w)
         if (watching.isNotEmpty()) return
-        gl { renderer.envDim = 1f }
+        applyDims()
         val was = watchedIn ?: return
         watchedIn = null
         com.staros.vr.web.CinemaPlaces.placeAfter(settings.environment, was)?.let { setEnvironment(it, save = false) }
+    }
+
+    // ---------------------------------------------------------------- focus mode
+    /** The window in focus mode: the room and every other window go dark around it. */
+    var focusWindow: VrWindow? = null
+        private set
+
+    fun setFocusMode(w: VrWindow, on: Boolean) {
+        focusWindow = when {
+            on -> w
+            focusWindow === w -> null
+            else -> focusWindow
+        }
+        applyDims()
+    }
+
+    /** How dark the place and the other windows are, from focus mode and cinema mode. */
+    private fun applyDims() {
+        val focus = focusWindow?.panel
+        val env = when {
+            focus != null -> FocusMode.PLACE_DIM
+            watching.isNotEmpty() -> com.staros.vr.web.CinemaPlaces.dim(currentEnvironment)
+            else -> 1f
+        }
+        gl {
+            renderer.envDim = env
+            for (p in renderer.desktop.panels) p.dimTarget = FocusMode.panelDim(focus != null, p === focus, p.kind)
+        }
     }
 
     fun openBrowser(url: String = ""): WebWindow {
