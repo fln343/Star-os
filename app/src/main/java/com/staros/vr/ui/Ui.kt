@@ -64,10 +64,12 @@ object Ui {
 }
 
 /**
- * The app's font: Noto Sans Arabic (the approved look's font, bundled so every phone shows the
- * same letters; OFL-1.1, see licenses/). Latin letters it lacks come from the phone's own font.
+ * The app's font: IBM Plex Sans Arabic, picked by the owner (bundled so every phone shows the
+ * same letters; OFL-1.1, see licenses/). It has Latin letters too, so "Star VR" matches.
  */
 object Fonts {
+    const val REGULAR = "fonts/IBMPlexSansArabic-Regular.ttf"
+    const val BOLD = "fonts/IBMPlexSansArabic-Bold.ttf"
     @Volatile private var regular: Typeface? = null
     @Volatile private var bold: Typeface? = null
 
@@ -75,7 +77,7 @@ object Fonts {
         val have = if (isBold) bold else regular
         if (have != null) return have
         val t = try {
-            Typeface.createFromAsset(ctx.assets, if (isBold) "fonts/NotoSansArabic-Bold.ttf" else "fonts/NotoSansArabic-Regular.ttf")
+            Typeface.createFromAsset(ctx.assets, if (isBold) BOLD else REGULAR)
         } catch (_: Throwable) {
             if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
