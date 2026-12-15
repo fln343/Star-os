@@ -123,8 +123,9 @@ class HomeWindow(private val sys: StarSystem) {
         frame.content.addView(pageHost, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         clockBox = ctx.vbox(4) {
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(clock)
-            addView(date)
+            // WRAP, not the column's default MATCH: a wider time ("9:59" to "10:00") must widen the column.
+            addView(clock, lp(Ui.WRAP, Ui.WRAP))
+            addView(date, lp(Ui.WRAP, Ui.WRAP))
         }
         root.addView(clockBox, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(14) })
         root.addView(editBar, FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(24) })
@@ -316,8 +317,9 @@ class HomeWindow(private val sys: StarSystem) {
                     addView(ring, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
                     addView(ctx.vbox(2) {
                         gravity = Gravity.CENTER
-                        addView(ringPercent.apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
-                        addView(ringSub)
+                        addView(ringPercent.apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR },
+                            lp(Ui.WRAP, Ui.WRAP))
+                        addView(ringSub, lp(Ui.WRAP, Ui.WRAP))
                     }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
                 }, lp(dp(98), dp(98)))
                 addView(ctx.vbox(9) {

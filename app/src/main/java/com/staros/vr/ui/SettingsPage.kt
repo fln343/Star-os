@@ -224,7 +224,9 @@ class SettingsPage(private val sys: StarSystem) {
 
     // ------------------------------------------------------------------ performance
     private fun perfSection() = card(R.string.set_perf) {
-        addView(live, lp(Ui.MATCH, Ui.WRAP))
+        // The live line is kept between visits: take it off the last visit's card first.
+        (live.parent as? android.view.ViewGroup)?.removeView(live)
+        addView(live, lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
         addView(ctx.hbox(12) {
             addView(ctx.pill(ctx.getString(R.string.set_perf_auto_now), Glyph.Kind.STAR, primary = true) { applyPreset("auto") })
             addView(ctx.label(ctx.getString(R.string.set_perf_auto_note), 15f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
