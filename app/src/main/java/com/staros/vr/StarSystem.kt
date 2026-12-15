@@ -29,12 +29,14 @@ import com.staros.vr.ui.Toasts
 import com.staros.vr.ui.Tutorial
 import com.staros.vr.ui.WindowActions
 import com.staros.vr.ui.WindowFrame
+import com.staros.vr.vr.HeadPredictor
 import com.staros.vr.vr.HeadTracker
 import com.staros.vr.vr.Quat
 import com.staros.vr.vr.RenderSettings
 import com.staros.vr.vr.Vec3
 import com.staros.vr.vr.ViewerProfile
 import com.staros.vr.vr.VrRenderer
+import com.staros.vr.web.MySites
 import com.staros.vr.web.WebApp
 import com.staros.vr.web.WebWindow
 import com.staros.vr.apps.AppRepository
@@ -85,7 +87,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
  */
 class StarSystem(val activity: Activity, val settings: Settings, val glView: GLSurfaceView, val container: FrameLayout) {
     val main = Handler(Looper.getMainLooper())
-    val tracker = HeadTracker(activity)
+    val tracker = HeadTracker(activity).also { it.predictor.aheadS = if (settings.headPredict) HeadPredictor.DEFAULT_AHEAD_S else 0f }
     val renderSettings = RenderSettings()
     val renderer = VrRenderer(activity, tracker, renderSettings) { r -> main.post(r) }
     val windows = ArrayList<VrWindow>()
@@ -680,6 +682,47 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         return w
     }
 
+    /** "مواقعك": sites added from the browser, each opening like an app. */
+    val mySites: List<WebApp> get() = MySites.decode(settings.mySites)
+
+    fun addMySite(url: String, pageTitle: String): WebApp? {
+        val a = MySites.fromPage(url, pageTitle) ?: return null
+        settings.mySites = MySites.encode(MySites.add(mySites, a))
+        home.onSitesChanged()
+        return a
+    }
+
+    fun removeMySite(a: WebApp) {
+        settings.mySites = MySites.encode(MySites.remove(mySites, a.url))
+        home.onSitesChanged()
+    }
+
+    /** Xbox Cloud games played, newest first. */
+    val recentGames: List<com.staros.vr.web.RecentGames.Game>
+        get() = com.staros.vr.web.RecentGames.decode(settings.recentGames)
+
+    /** A game was opened in Xbox Cloud Gaming: it joins the games on the home and in Star VR. */
+    fun notePlayed(g: com.staros.vr.web.RecentGames.Game) {
+        val list = recentGames
+        if (list.firstOrNull() == g) return
+        settings.recentGames = com.staros.vr.web.RecentGames.encode(com.staros.vr.web.RecentGames.played(list, g))
+        if (::home.isInitialized) home.onGamesChanged()
+    }
+
+    fun forgetGames() {
+        settings.recentGames = ""
+        if (::home.isInitialized) home.onGamesChanged()
+    }
+
+    /** Straight into a game played before (Xbox Cloud Gaming opens on that game). */
+    fun openRecentGame(g: com.staros.vr.web.RecentGames.Game): WebWindow? {
+        val app = com.staros.vr.web.WebCatalog.byId("xbox") ?: return null
+        stepHomeAside()
+        val w = WebWindow(this, g.url, g.title, app.desktop, game = true, app = app)
+        webWindows.add(w)
+        return w
+    }
+
     /** Web video sound follows each window's side, a few times a second (UI thread). */
     private val panTick = object : Runnable {
         override fun run() {
@@ -777,6 +820,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
      * "شاشة جديدة": one more browser window to work in, and the open windows step side by side
      * so the new one does not cover the one you were using.
      */
+    fun applyHeadPredict() {
+        tracker.predictor.aheadS = if (settings.headPredict) HeadPredictor.DEFAULT_AHEAD_S else 0f
+    }
+
     fun newScreen() {
         val others = webWindows.count { it.window.isOpen }
         openBrowser()
@@ -786,6 +833,32 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private fun arrangeSide() {
         layout = null
         arrangeWindows()
+    }
+
+    // ---------------------------------------------------------------- watching (cinema mode)
+    private val watching = HashSet<WebWindow>()
+    private var watchedIn: String? = null
+
+    /** A window went into cinema mode: dim the place around it. */
+    fun startWatching(w: WebWindow) {
+        watching.add(w)
+        gl { renderer.envDim = com.staros.vr.web.CinemaPlaces.dim(currentEnvironment) }
+    }
+
+    /** The place picked to watch in: for this film only (your own place comes back after). */
+    fun watchIn(id: String) {
+        if (id != settings.environment) watchedIn = id
+        setEnvironment(id, save = false)
+        if (watching.isNotEmpty()) gl { renderer.envDim = com.staros.vr.web.CinemaPlaces.dim(currentEnvironment) }
+    }
+
+    fun stopWatching(w: WebWindow) {
+        watching.remove(w)
+        if (watching.isNotEmpty()) return
+        gl { renderer.envDim = 1f }
+        val was = watchedIn ?: return
+        watchedIn = null
+        com.staros.vr.web.CinemaPlaces.placeAfter(settings.environment, was)?.let { setEnvironment(it, save = false) }
     }
 
     fun openBrowser(url: String = ""): WebWindow {

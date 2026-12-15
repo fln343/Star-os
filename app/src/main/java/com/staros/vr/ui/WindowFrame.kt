@@ -91,6 +91,44 @@ class WindowFrame(
         bar.requestLayout()
     }
 
+    /**
+     * Cinema mode: the bar (and the glass around the page) fades away so only the picture is left;
+     * look at or point near the top of the window and it comes back.
+     */
+    var autoHideBar = false
+        set(v) {
+            field = v
+            removeCallbacks(fadeBar)
+            if (v) postDelayed(fadeBar, 2500) else showBarNow()
+        }
+    private val fadeBar = Runnable {
+        if (!autoHideBar) return@Runnable
+        bar.animate().alpha(0f).setDuration(350).start()
+        background?.alpha = 0
+        barLine.alpha = 0f
+    }
+
+    private fun showBarNow() {
+        bar.animate().cancel()
+        bar.alpha = 1f
+        background?.alpha = 255
+        barLine.alpha = 1f
+    }
+
+    override fun dispatchHoverEvent(event: android.view.MotionEvent): Boolean {
+        if (autoHideBar) {
+            val nearTop = event.y <= bar.bottom + dp(70)
+            if (nearTop && event.actionMasked != android.view.MotionEvent.ACTION_HOVER_EXIT) {
+                removeCallbacks(fadeBar)
+                if (bar.alpha < 1f) showBarNow()
+            } else {
+                removeCallbacks(fadeBar)
+                postDelayed(fadeBar, 1800)
+            }
+        }
+        return super.dispatchHoverEvent(event)
+    }
+
     fun setTitle(t: String) { titleView.text = t }
 
     fun setIcon(b: Bitmap?) {

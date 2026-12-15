@@ -251,6 +251,7 @@ class SettingsPage(private val sys: StarSystem) {
     private fun roomSection() = card(R.string.set_room) {
         val walk = toggle(s.sixDof) { on -> sys.setSixDof(on) }
         row(R.string.set_6dof, R.string.set_6dof_sub, walk)
+        row(R.string.set_head_predict, R.string.set_head_predict_sub, toggle(s.headPredict) { s.headPredict = it; sys.applyHeadPredict() })
         val status = ctx.label("", 15f, Ui.TEXT2, lines = 3)
         addView(status, lp(Ui.MATCH, Ui.WRAP))
         val install = ctx.pill(ctx.getString(R.string.set_ar_install), Glyph.Kind.PLUS) { sys.installAr() }

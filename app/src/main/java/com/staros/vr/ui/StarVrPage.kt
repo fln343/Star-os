@@ -26,6 +26,8 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
     }
     private val sub = ctx.label(ctx.getString(R.string.vr_sub), 18f, Ui.TEXT2, gravity = Gravity.CENTER)
     private val cards = ArrayList<View>()
+    private val gamesRow = ctx.hbox(12)
+    private val gamesBox = ctx.vbox(10)
     val view: View
 
     init {
@@ -52,6 +54,7 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
             }, lp(Ui.MATCH, Ui.WRAP))
             addView(sub, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(6) })
             addView(row, lp(Ui.MATCH, dp(280)) { topMargin = dp(30) })
+            addView(gamesBox, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(22) })
             addView(View(ctx), lp(1, 0, 1f))
             addView(ctx.label(ctx.getString(R.string.vr_hint), 15f, Ui.TEXT2, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
         }
@@ -66,8 +69,38 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
         }
     }
 
+    /** "ألعابك": Xbox Cloud games played before, each opening straight into the game. */
+    fun refreshGames() {
+        val games = sys.recentGames
+        gamesBox.removeAllViews()
+        gamesRow.removeAllViews()
+        if (games.isEmpty()) { gamesBox.visibility = View.GONE; return }
+        gamesBox.visibility = View.VISIBLE
+        gamesBox.addView(ctx.hbox(12) {
+            addView(ctx.label(ctx.getString(R.string.vr_your_games), 19f, bold = true), lp(0, Ui.WRAP, 1f))
+            addView(ctx.pill(ctx.getString(R.string.vr_clear_games)) { sys.forgetGames() }.apply { layoutParams = lp(Ui.WRAP, dp(44)) })
+        }, lp(Ui.MATCH, Ui.WRAP))
+        for (g in games.take(6)) {
+            val iv = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GAMEPAD)) }
+            sys.icons.get("xbox.com") { b -> if (b != null) iv.setImageDrawable(BitmapDrawable(ctx.resources, b)) }
+            gamesRow.addView(ctx.hbox(10) {
+                setPadding(dp(12), 0, dp(14), 0)
+                background = ctx.pressable(18f, normal = 0x24FFFFFF)
+                isClickable = true; isFocusable = true
+                contentDescription = g.title
+                addView(iv, lp(dp(34), dp(34)))
+                addView(ctx.label(g.title, 15f, lines = 2), lp(0, Ui.WRAP, 1f))
+                setOnClickListener { sys.openRecentGame(g) }
+            }, lp(0, ctx.dp(64), 1f))
+        }
+        // Keep the tiles the same width when there are only a few.
+        for (k in games.size until 3) gamesRow.addView(View(ctx), lp(0, ctx.dp(64), 1f))
+        gamesBox.addView(gamesRow, lp(Ui.MATCH, Ui.WRAP))
+    }
+
     /** Plays the greeting: the title rises in, then the cards one after another. */
     fun onShown() {
+        refreshGames()
         val d = DecelerateInterpolator(1.6f)
         title.alpha = 0f; title.translationY = ctx.dp(26).toFloat(); title.scaleX = 0.94f; title.scaleY = 0.94f
         title.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(650).setInterpolator(d).start()

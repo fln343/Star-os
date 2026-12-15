@@ -19,6 +19,8 @@ class Settings(context: Context) {
     var tutorialDone: Boolean get() = b("tutorialDone", false); set(v) = put { putBoolean("tutorialDone", v) }
     /** The home's apps card: 0 play, 1 watch, 2 social, 3 programs. */
     var homeTab: Int get() = i("homeTab", 1); set(v) = put { putInt("homeTab", v) }
+    /** Xbox Cloud games played (RecentGames.encode): name and xbox.com link only. */
+    var recentGames: String get() = s("recentGames", ""); set(v) = put { putString("recentGames", v) }
 
     // Viewer (headset lenses)
     var viewer: String get() = s("viewer", "vrbox"); set(v) = put { putString("viewer", v) }
@@ -34,6 +36,8 @@ class Settings(context: Context) {
     var boundaryRadius: Float get() = f("boundaryRadius", 1.5f); set(v) = put { putFloat("boundaryRadius", v) }
     var boundaryOn: Boolean get() = b("boundaryOn", true); set(v) = put { putBoolean("boundaryOn", v) }
     /** Walking with ARCore (6DoF), when the phone has it. */
+    /** Head turns drawn a moment ahead (HeadPredictor). */
+    var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
     var sixDof: Boolean get() = b("sixDof", false); set(v) = put { putBoolean("sixDof", v) }
 
     // Performance ("تحسين الأداء")
@@ -107,6 +111,8 @@ class Settings(context: Context) {
 
     // Browser
     var bookmarks: String get() = s("bookmarks", ""); set(v) = put { putString("bookmarks", v) }
+    /** "مواقعك" (MySites.encode): each site's name and front-page link only. */
+    var mySites: String get() = s("mySites", ""); set(v) = put { putString("mySites", v) }
     var history: String get() = s("history", ""); set(v) = put { putString("history", v) }
     var keepHistory: Boolean get() = b("keepHistory", true); set(v) = put { putBoolean("keepHistory", v) }
     var desktopSites: String get() = s("desktopSites", ""); set(v) = put { putString("desktopSites", v) }

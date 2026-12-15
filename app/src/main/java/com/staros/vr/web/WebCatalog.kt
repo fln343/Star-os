@@ -54,6 +54,7 @@ object WebCatalog {
             WebApp("osn", "OSN+", "OSN+", "https://www.osnplus.com/", "osnplus.com", appPackage = "com.osn.go"),
             WebApp("disney", "ديزني+", "Disney+", "https://www.disneyplus.com/", "disneyplus.com", desktop = true, appPackage = "com.disney.disneyplus"),
             WebApp("prime", "برايم فيديو", "Prime Video", "https://www.primevideo.com/", "primevideo.com", desktop = true, appPackage = "com.amazon.avod.thirdpartyclient"),
+            WebApp("crunchyroll", "كرانشي رول", "Crunchyroll", "https://www.crunchyroll.com/", "crunchyroll.com", desktop = true, appPackage = "com.crunchyroll.crunchyroid"),
             WebApp("appletv", "آبل تي في", "Apple TV", "https://tv.apple.com/", "tv.apple.com", desktop = true, appPackage = "com.apple.atve.androidtv.appletv"),
         )),
         WebCategory("music", "موسيقى", "Music", listOf(

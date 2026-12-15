@@ -43,8 +43,12 @@
     <string name="vr_phone">ألعاب VR</string>
     <string name="vr_phone_sub">اللي على جوالك</string>
     <string name="vr_hint">طالع اللعبة واضغط، أو قرّص بأصابعك، أو زر A بيد البلوتوث</string>
+    <string name="vr_your_games">ألعابك</string>
+    <string name="vr_clear_games">امسح القائمة</string>
     <string name="web_notice_offline">ما فيه إنترنت. تأكد إن الجوال متصل بالواي فاي أو البيانات، وإن «توفير البيانات» ما يمنع Star OS. أول ما يرجع النت تنفتح الصفحة لحالها.</string>
     <string name="web_retry">جرّب مرة ثانية</string>
+    <string name="web_where_watch">وين تبي تتفرج؟</string>
+    <string name="web_stay_here">خلني هنا</string>
     <string name="tut_start_title">تبدأ؟</string>
     <string name="tut_start_body">خلصت التجربة. اضغط «نعم» وتدخل Star OS.</string>
     <string name="tut_btn_yes">نعم</string>
@@ -119,6 +123,14 @@
     <string name="web_reload">تحديث</string>
     <string name="web_play">وضع اللعب</string>
     <string name="web_address_hint">اكتب عنوان أو ابحث</string>
+    <string name="web_add_app">أضفه لتطبيقاتي</string>
+    <string name="web_add_app_done">انضاف %1$s لمواقعك. يفتح مثل التطبيق، بدون شريط الرابط.</string>
+    <string name="web_add_app_open">افتحه</string>
+    <string name="web_add_app_no">هذي الصفحة ما تنضاف. افتح موقع أول.</string>
+    <string name="web_my_sites">مواقعك</string>
+    <string name="web_my_sites_empty">افتح أي موقع بالمتصفح واضغط ➕ فوق، ويصير هنا تطبيق يفتح بدون شريط الرابط.</string>
+    <string name="web_my_sites_edit">شيل موقع</string>
+    <string name="web_my_sites_remove">شيل %1$s</string>
     <string name="web_bookmark">المفضلة</string>
     <string name="web_tabs">التبويبات</string>
     <string name="web_start_title">وين تبي تروح؟</string>
@@ -260,6 +272,8 @@
     <string name="cam_why">«بيتي» يحتاج الكاميرا عشان تشوف اللي قدامك. الصور تبقى في جوالك وما تنحفظ ولا تنرسل. طلّع الجوال من النظارة، وافق على الطلب اللي على الشاشة، وبعدين رجّعه.</string>
     <string name="cam_denied">ما سمحت بالكاميرا، فما أقدر أوريك اللي قدامك. تقدر تسمح لها من إعدادات الجوال.</string>
     <string name="set_room">المشي والغرفة</string>
+    <string name="set_head_predict">حركة راس أنعم</string>
+    <string name="set_head_predict_sub">يرسم الصورة وين بيكون راسك بعد لحظة، عشان ما تحس بتأخير وانت تلف</string>
     <string name="set_6dof">المشي الحقيقي (6DoF)</string>
     <string name="set_6dof_sub">تمشي بجسمك في المكان، مو بس تلف راسك. يستخدم الكاميرا وخدمات Google Play للواقع المعزز.</string>
     <string name="set_ar_install">ثبّت خدمات Google Play للواقع المعزز</string>

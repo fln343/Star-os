@@ -133,8 +133,21 @@ class HomeWindow(private val sys: StarSystem) {
         libraryTabs?.pick(1, notify = true)
     }
 
+    /** A game was played or the list cleared: the Play tab and Star VR show it. */
+    fun onGamesChanged() {
+        if (page == Page.HOME && appsTab == HomeSections.Tab.PLAY) fillApps()
+        starVr?.refreshGames()
+    }
+
     /** The place changed (home card shows its name). */
     fun onPlaceChanged() { if (page == Page.HOME) updatePlace() }
+
+    /** A site was added to or removed from "مواقعك". */
+    fun onSitesChanged() {
+        pages.remove(Page.WEB)
+        if (page == Page.WEB) show(Page.WEB)
+        if (page == Page.HOME && appsTab == HomeSections.Tab.WATCH) fillApps()
+    }
 
     private fun build(p: Page): View = when (p) {
         Page.HOME -> buildHome()
@@ -278,6 +291,12 @@ class HomeWindow(private val sys: StarSystem) {
         when (appsTab) {
             HomeSections.Tab.PLAY -> {
                 HomeSections.PLAY_WEB.forEach { web(it) }
+                // Xbox games you played, straight into the game (Xbox's real icon, the game's name).
+                for (g in sys.recentGames.take(4)) {
+                    val t = ctx.tile(g.title, null, 60) { sys.openRecentGame(g) }
+                    grid.addView(t)
+                    sys.icons.get("xbox.com") { b -> t.setTileIcon(b) }
+                }
                 val steam = ctx.tile(ctx.getString(R.string.steamvr_tile), null, 60) { sys.openSteamVr(roblox = false) }
                 val roblox = ctx.tile(ctx.getString(R.string.roblox_tile), null, 60) { sys.openSteamVr(roblox = true) }
                 grid.addView(steam); grid.addView(roblox)
@@ -287,7 +306,15 @@ class HomeWindow(private val sys: StarSystem) {
                 grid.addView(ctx.tile(ctx.getString(R.string.chess_tile), ChessWindow.icon(ctx, ctx.dp(60)), 60) { sys.openChess() })
                 installed(HomeSections.games(apps, sys.settings.hidden, max - grid.childCount))
             }
-            HomeSections.Tab.WATCH -> { HomeSections.WATCH.forEach { web(it) }; addMore(Page.WEB) }
+            HomeSections.Tab.WATCH -> {
+                HomeSections.WATCH.forEach { web(it) }
+                for (a in sys.mySites.take(max - 1 - grid.childCount)) {
+                    val t = ctx.tile(a.nameEn, null, 60) { sys.openWebApp(a) }
+                    grid.addView(t)
+                    sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
+                }
+                addMore(Page.WEB)
+            }
             HomeSections.Tab.SOCIAL -> { HomeSections.SOCIAL.forEach { web(it) }; addMore(Page.WEB) }
             HomeSections.Tab.PROGRAMS -> {
                 installed(HomeSections.programs(apps, sys.settings.pinned, sys.settings.hidden, max - 1))
@@ -413,6 +440,21 @@ class HomeWindow(private val sys: StarSystem) {
                 addView(ctx.pill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE, primary = true) { sys.openBrowser() })
                 addView(ctx.label(ctx.getString(R.string.web_note), 16f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
             })
+            // "مواقعك": any site added from the browser's ➕, opening like an app with no address bar.
+            val mine = sys.mySites
+            addView(ctx.sectionTitle(ctx.getString(R.string.web_my_sites)))
+            if (mine.isEmpty()) {
+                addView(ctx.label(ctx.getString(R.string.web_my_sites_empty), 16f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
+            } else {
+                val grid = TileGrid(ctx, 6, 10, 132)
+                for (a in mine) {
+                    val t = ctx.tile(a.nameEn, null, 64) { sys.openWebApp(a) }
+                    grid.addView(t)
+                    sys.icons.get(a.iconDomain) { b -> t.setTileIcon(b) }
+                }
+                addView(grid, lp(Ui.MATCH, Ui.WRAP))
+                addView(ctx.pill(ctx.getString(R.string.web_my_sites_edit), Glyph.Kind.MINUS) { mySitesSheet() })
+            }
             for (cat in WebCatalog.categories) {
                 addView(ctx.sectionTitle(cat.name(lang)))
                 val grid = TileGrid(ctx, 6, 10, 132)
@@ -425,6 +467,30 @@ class HomeWindow(private val sys: StarSystem) {
             }
         }
         return pagePadding(col)
+    }
+
+    /** Remove sites from "مواقعك": one row each, with its real icon and a ✕. */
+    private fun mySitesSheet() {
+        val mine = sys.mySites
+        if (mine.isEmpty()) { closeOverlay(); return }
+        val box = ctx.vbox(8) {
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+            background = ctx.glass(26f, 0xF5141A36.toInt(), 0xF51E2550.toInt())
+            addView(ctx.label(ctx.getString(R.string.web_my_sites_edit), 20f, bold = true))
+            for (a in mine) {
+                val iv = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF)) }
+                sys.icons.get(a.iconDomain) { b -> if (b != null) iv.setImageDrawable(BitmapDrawable(ctx.resources, b)) }
+                addView(ctx.hbox(12) {
+                    addView(iv, lp(dp(36), dp(36)))
+                    addView(ctx.label(a.nameEn, 18f), lp(0, Ui.WRAP, 1f))
+                    addView(ctx.iconButton(Glyph.Kind.CLOSE, ctx.getString(R.string.web_my_sites_remove, a.nameEn)) {
+                        sys.removeMySite(a); mySitesSheet()
+                    })
+                }, lp(Ui.MATCH, dp(56)))
+            }
+            addView(ctx.pill(ctx.getString(R.string.cancel)) { closeOverlay() })
+        }
+        showOverlay(box)
     }
 
     // ---------------------------------------------------------------- places

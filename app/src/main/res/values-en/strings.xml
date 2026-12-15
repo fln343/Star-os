@@ -40,8 +40,12 @@
     <string name="vr_phone">VR games</string>
     <string name="vr_phone_sub">On your phone</string>
     <string name="vr_hint">Look at a game and press, pinch, or press A on the controller</string>
+    <string name="vr_your_games">Your games</string>
+    <string name="vr_clear_games">Clear the list</string>
     <string name="web_notice_offline">No internet. Check Wi-Fi or mobile data, and that Data Saver is not blocking Star OS. The page opens by itself when the internet is back.</string>
     <string name="web_retry">Try again</string>
+    <string name="web_where_watch">Where do you want to watch?</string>
+    <string name="web_stay_here">Stay here</string>
     <string name="tut_start_title">Ready?</string>
     <string name="tut_start_body">That is the practice. Press “Yes” to enter Star OS.</string>
     <string name="tut_btn_yes">Yes</string>
@@ -116,6 +120,14 @@
     <string name="web_reload">Reload</string>
     <string name="web_play">Play mode</string>
     <string name="web_address_hint">Type an address or search</string>
+    <string name="web_add_app">Add to my apps</string>
+    <string name="web_add_app_done">%1$s was added to My sites. It opens like an app, with no address bar.</string>
+    <string name="web_add_app_open">Open it</string>
+    <string name="web_add_app_no">This page can\'t be added. Open a website first.</string>
+    <string name="web_my_sites">My sites</string>
+    <string name="web_my_sites_empty">Open any site in the browser and press ➕ at the top; it shows here as an app that opens with no address bar.</string>
+    <string name="web_my_sites_edit">Remove a site</string>
+    <string name="web_my_sites_remove">Remove %1$s</string>
     <string name="web_bookmark">Bookmark</string>
     <string name="web_tabs">Tabs</string>
     <string name="web_start_title">Where to?</string>
@@ -257,6 +269,8 @@
     <string name="cam_why">\"My room\" needs the camera to show what is in front of you. Pictures stay on your phone, never saved or sent. Take the phone out of the headset, allow the request on the screen, then put it back.</string>
     <string name="cam_denied">Camera not allowed, so your room can\'t be shown. You can allow it in the phone\'s settings.</string>
     <string name="set_room">Walking and the room</string>
+    <string name="set_head_predict">Smoother head turns</string>
+    <string name="set_head_predict_sub">Draws the picture where your head will be a moment later, so turning feels instant</string>
     <string name="set_6dof">Real walking (6DoF)</string>
     <string name="set_6dof_sub">Walk with your body, not only turn your head. Uses the camera and Google Play Services for AR.</string>
     <string name="set_ar_install">Install Google Play Services for AR</string>

@@ -12,7 +12,7 @@ object HomeSections {
     data class App(val packageName: String, val isGame: Boolean)
 
     val PLAY_WEB = listOf("xbox")
-    val WATCH = listOf("youtube", "netflix", "osn", "disney", "shahid", "prime", "spotify")
+    val WATCH = listOf("youtube", "netflix", "crunchyroll", "osn", "disney", "shahid", "prime", "spotify")
     val SOCIAL = listOf("whatsapp", "instagram", "snapchat", "tiktok", "x", "telegram", "discord")
 
     /** The phone's games, minus the ones the person hid. */

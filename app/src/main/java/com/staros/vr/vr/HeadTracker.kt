@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Surface
 
 /**
@@ -30,6 +31,8 @@ class HeadTracker(context: Context) : SensorEventListener {
     @Volatile var devPitch = 0f
     /** Debug builds (adb hook) only: the whole head orientation, replacing the sensors. */
     @Volatile var devLook: Quat? = null
+    /** Draws the head a moment ahead, so turning feels instant (off: the sensor as it is). */
+    val predictor = HeadPredictor()
     private var thread: HandlerThread? = null
     private val rIn = FloatArray(9)
     private val rOut = FloatArray(9)
@@ -64,7 +67,9 @@ class HeadTracker(context: Context) : SensorEventListener {
     /** Head orientation in the GL world, recentered and including snap turns. */
     fun orientation(): Quat {
         devLook?.let { return it }
-        val q = VrMath.applyRecenter(raw, yawOffset)
+        // Tilt from gravity alone is too noisy to run ahead of.
+        val now = if (quality == Quality.TILT_ONLY) raw else predictor.predict(SystemClock.elapsedRealtimeNanos())
+        val q = VrMath.applyRecenter(now, yawOffset)
         val t = turnYaw
         val turned = if (t == 0f) q else (Quat.axisAngle(0f, 1f, 0f, t) * q).normalized()
         val p = devPitch
@@ -94,7 +99,9 @@ class HeadTracker(context: Context) : SensorEventListener {
             else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
         }
         SensorManager.remapCoordinateSystem(rIn, ax, ay, rOut)
-        raw = VrMath.sensorToGl(rOut)
+        val q = VrMath.sensorToGl(rOut)
+        raw = q
+        if (quality != Quality.TILT_ONLY) predictor.add(q, e.timestamp, SystemClock.elapsedRealtimeNanos())
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
