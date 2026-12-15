@@ -5,11 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.view.Gravity
 import android.view.View
+import android.graphics.drawable.GradientDrawable
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.staros.vr.R
 import com.staros.vr.StarSystem
+import com.staros.vr.data.HiddenTiles
 import com.staros.vr.env.Environments
 import com.staros.vr.vr.ViewerProfile
 import kotlin.math.roundToInt
@@ -60,21 +63,33 @@ object PerfPresets {
  * time on the other (no long scroll through everything). Changes apply at once.
  */
 class SettingsPage(private val sys: StarSystem) {
+    private companion object { const val ON_WHITE = 0xFF15171D.toInt() }
     private val ctx = sys.ui
     private val s = sys.settings
-    private val col = ctx.vbox(14)
-    private val scroll: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(8), 0, ctx.dp(28), ctx.dp(28)) }
-    private val side = ctx.vbox(6)
-    val view: View = ctx.hbox(18) {
+    private val col = ctx.vbox(12)
+    private val scroll: ScrollView = ctx.scroll(col).also { col.setPadding(ctx.dp(26), ctx.dp(24), ctx.dp(28), ctx.dp(28)) }
+    private val side = ctx.vbox(4)
+    /** As in the approved look: the list on the reading side under "الإعدادات", a soft line, the section. */
+    val view: View = ctx.hbox(0) {
         gravity = Gravity.TOP
-        setPadding(dp(30), dp(8), 0, 0)
-        addView(side, lp(dp(250), Ui.WRAP))
+        addView(ctx.vbox(0) {
+            setPadding(dp(20), dp(24), dp(20), dp(12))
+            addView(ctx.label(ctx.getString(R.string.menu_settings), 28f, bold = true),
+                lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(10); bottomMargin = dp(14) })
+            addView(ctx.scroll(side), lp(Ui.MATCH, 0, 1f))
+        }, lp(dp(280), Ui.MATCH))
+        addView(View(ctx).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00FFFFFF, 0x38FFFFFF, 0x38FFFFFF, 0x00FFFFFF))
+        }, lp(dp(1), Ui.MATCH) { topMargin = dp(28); bottomMargin = dp(28) })
         addView(scroll, lp(0, Ui.MATCH, 1f))
     }
     private val live = ctx.label("", 16f, Ui.TEXT2)
     private var presetChoices: Choices? = null
     private val manual = ArrayList<() -> Unit>()
-    private val sideItems = ArrayList<View>()
+    /** A line of the side list: its words and icon turn dark on the white pill when chosen. */
+    private class SideItem(val view: View, val text: TextView, val icon: ImageView, val glyph: Glyph.Kind)
+    private val sideItems = ArrayList<SideItem>()
+    private var current = 0
 
     private class Section(val title: Int, val glyph: Glyph.Kind, val build: () -> Unit)
     private val sections = listOf(
@@ -85,36 +100,52 @@ class SettingsPage(private val sys: StarSystem) {
         Section(R.string.set_comfort, Glyph.Kind.SMILE) { comfortSection() },
         Section(R.string.set_room, Glyph.Kind.ROOM) { roomSection() },
         Section(R.string.set_input, Glyph.Kind.HAND) { inputSection() },
+        Section(R.string.hidden_title, Glyph.Kind.HIDE) { hiddenSection() },
         Section(R.string.set_general, Glyph.Kind.GEAR) { generalSection() },
     )
 
     init {
         for ((i, sec) in sections.withIndex()) addSide(ctx.getString(sec.title), sec.glyph) { pick(i) }
-        side.addView(View(ctx).apply { setBackgroundColor(Ui.LINE) }, lp(Ui.MATCH, ctx.dp(1)) { topMargin = ctx.dp(8); bottomMargin = ctx.dp(8) })
+        side.addView(View(ctx).apply { setBackgroundColor(0x24FFFFFF) }, lp(Ui.MATCH, ctx.dp(1)) { topMargin = ctx.dp(8); bottomMargin = ctx.dp(8) })
         addSide(ctx.getString(R.string.menu_about), Glyph.Kind.INFO) { sys.home.show(HomeWindow.Page.ABOUT) }
         pick(0)
     }
 
     private fun addSide(text: String, g: Glyph.Kind, onClick: () -> Unit) {
-        val v = ctx.hbox(12) {
-            setPadding(dp(16), 0, dp(16), 0)
-            background = ctx.pressable(18f, normal = android.graphics.Color.TRANSPARENT, selected = 0x38FFFFFF)
+        val icon = ctx.glyphView(g, 22)
+        val words = ctx.label(text, 17f, bold = true)
+        val v = ctx.hbox(14) {
+            setPadding(dp(18), 0, dp(18), 0)
+            background = ctx.pressable(26f, normal = android.graphics.Color.TRANSPARENT, selected = 0xF7FFFFFF.toInt())
             isClickable = true; isFocusable = true
             contentDescription = text
-            addView(ctx.glyphView(g, 22))
-            addView(ctx.label(text, 17f), lp(0, Ui.WRAP, 1f))
+            addView(icon)
+            addView(words, lp(0, Ui.WRAP, 1f))
             setOnClickListener { onClick() }
         }
-        sideItems.add(v)
-        side.addView(v, lp(Ui.MATCH, ctx.dp(54)))
+        sideItems.add(SideItem(v, words, icon, g))
+        side.addView(v, lp(Ui.MATCH, ctx.dp(52)))
     }
 
     /** Shows one section (built fresh, so it always shows the settings as they are now). */
     private fun pick(i: Int) {
-        sideItems.forEachIndexed { k, v -> v.isSelected = k == i }
+        current = i
+        sideItems.forEachIndexed { k, it ->
+            val on = k == i
+            it.view.isSelected = on
+            val c = if (on) ON_WHITE else Ui.TEXT
+            it.text.setTextColor(c)
+            it.icon.setImageDrawable(Glyph(it.glyph, c))
+        }
         col.removeAllViews()
         manual.clear()
         presetChoices = null
+        // The section's name with its icon, then its settings, each on its own glass card.
+        col.addView(ctx.hbox(12) {
+            setPadding(dp(4), 0, dp(4), dp(8))
+            addView(ctx.glyphView(sections[i].glyph, 26))
+            addView(ctx.label(ctx.getString(sections[i].title), 26f, bold = true))
+        }, lp(Ui.MATCH, Ui.WRAP))
         sections[i].build()
         scroll.scrollTo(0, 0)
         col.alpha = 0f
@@ -122,6 +153,8 @@ class SettingsPage(private val sys: StarSystem) {
     }
 
     fun onShown() {}
+
+    fun showSection(i: Int) = pick(i.coerceIn(0, sections.size - 1))
 
     init {
         live.every(1000, sys) {
@@ -132,21 +165,27 @@ class SettingsPage(private val sys: StarSystem) {
     }
 
     // ------------------------------------------------------------------ building blocks
+    /** A group of settings; the section's own name is already at the top, other groups get a smaller one. */
     private fun card(title: Int, block: LinearLayout.() -> Unit) {
-        col.addView(ctx.label(ctx.getString(title), 22f, bold = true).apply { setPadding(dp(4), dp(10), dp(4), dp(10)) })
-        col.addView(ctx.vbox(6) {
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-            background = round(Ui.CARD, dp(20).toFloat())
-            block()
-        }, lp(Ui.MATCH, Ui.WRAP))
+        if (title != sections[current].title) {
+            col.addView(ctx.label(ctx.getString(title), 19f, bold = true).apply { setPadding(dp(6), dp(14), dp(6), dp(2)) })
+        }
+        col.addView(ctx.vbox(12) { block() }, lp(Ui.MATCH, Ui.WRAP))
+    }
+
+    /** One setting's glass card: a little lighter than the window, a thin light edge (the approved look). */
+    private fun View.settingCard() {
+        background = round(Ui.CARD, ctx.dp(24).toFloat(), ctx.dp(1), Ui.CARD_EDGE)
+        setPadding(ctx.dp(24), ctx.dp(14), ctx.dp(24), ctx.dp(14))
     }
 
     private fun LinearLayout.row(title: Int, sub: Int? = null, control: View) {
         addView(ctx.hbox(16) {
-            minimumHeight = dp(60)
-            addView(ctx.vbox {
-                addView(ctx.label(ctx.getString(title), 17f))
-                if (sub != null) addView(ctx.label(ctx.getString(sub), 15f, Ui.TEXT2, lines = 2))
+            settingCard()
+            minimumHeight = dp(78)
+            addView(ctx.vbox(2) {
+                addView(ctx.label(ctx.getString(title), 18f, bold = true))
+                if (sub != null) addView(ctx.label(ctx.getString(sub), 14f, Ui.TEXT2, lines = 2))
             }, lp(0, Ui.WRAP, 1f))
             addView(control)
         }, lp(Ui.MATCH, Ui.WRAP))
@@ -156,17 +195,18 @@ class SettingsPage(private val sys: StarSystem) {
     private fun LinearLayout.sliderRow(title: Int, sub: Int?, min: Float, max: Float, step: Float, value: Float,
                                        fmt: (Float) -> String, onChange: (Float) -> Unit): (Float) -> Unit {
         val steps = ((max - min) / step).roundToInt()
-        val text = ctx.label(fmt(value), 16f, Ui.ACCENT, gravity = Gravity.CENTER)
+        val text = ctx.label(fmt(value), 17f, bold = true, gravity = Gravity.CENTER)
         val bar = ctx.slider(steps, ((value - min) / step).roundToInt().coerceIn(0, steps)) {
             val v = min + it * step
             text.text = fmt(v)
             onChange(v)
         }
         addView(ctx.vbox {
+            settingCard()
             addView(ctx.hbox(12) {
-                addView(ctx.vbox {
-                    addView(ctx.label(ctx.getString(title), 17f))
-                    if (sub != null) addView(ctx.label(ctx.getString(sub), 15f, Ui.TEXT2, lines = 2))
+                addView(ctx.vbox(2) {
+                    addView(ctx.label(ctx.getString(title), 18f, bold = true))
+                    if (sub != null) addView(ctx.label(ctx.getString(sub), 14f, Ui.TEXT2, lines = 2))
                 }, lp(0, Ui.WRAP, 1f))
                 addView(text, lp(dp(84), Ui.WRAP))
             }, lp(Ui.MATCH, Ui.WRAP))
@@ -370,6 +410,42 @@ class SettingsPage(private val sys: StarSystem) {
     }
 
     // ------------------------------------------------------------------ general
+    // ------------------------------------------------------------------ hidden
+    /** What you took off the screens (hold an icon 5 seconds), each with "رجّعه". */
+    private fun hiddenSection() = card(R.string.hidden_title) {
+        val keys = s.hiddenAll.keys()
+        addView(ctx.label(ctx.getString(if (keys.isEmpty()) R.string.hidden_empty else R.string.hidden_hint), 15f, Ui.TEXT2, lines = 2),
+            lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
+        if (keys.size > 1) addView(ctx.hbox {
+            addView(ctx.pill(ctx.getString(R.string.hidden_restore_all), Glyph.Kind.RELOAD) {
+                s.hiddenAll = HiddenTiles(emptySet(), emptySet()); hiddenChanged()
+            }.apply { layoutParams = lp(Ui.WRAP, dp(48)) })
+        }, lp(Ui.MATCH, Ui.WRAP))
+        for (k in keys) {
+            val info = sys.home.tileInfo(k)
+            val icon = ctx.roundIcon().also { h ->
+                if (info?.own != null) h.setRoundIcon(info.own)
+                else {
+                    h.setRoundPlaceholder()
+                    info?.domain?.let { d -> sys.icons.get(d) { b -> if (b != null) h.setRoundIcon(b) } }
+                }
+            }
+            addView(ctx.hbox(16) {
+                settingCard()
+                addView(icon, lp(dp(56), dp(56)))
+                addView(ctx.label(info?.name ?: k.substringAfter(':'), 18f, bold = true), lp(0, Ui.WRAP, 1f))
+                addView(ctx.pill(ctx.getString(R.string.hidden_restore), Glyph.Kind.RELOAD) {
+                    s.hiddenAll = s.hiddenAll.restore(k); hiddenChanged()
+                }.apply { layoutParams = lp(Ui.WRAP, dp(48)) })
+            }, lp(Ui.MATCH, Ui.WRAP))
+        }
+    }
+
+    private fun hiddenChanged() {
+        sys.home.afterHiddenChanged()
+        pick(current)
+    }
+
     private fun generalSection() = card(R.string.set_general) {
         row(R.string.set_language, null, Choices(ctx, listOf("العربية", "English"), if (s.language == "ar") 0 else 1) {
             val lang = if (it == 0) "ar" else "en"

@@ -506,4 +506,16 @@
     <string name="status_percent">%1$d%%</string>
     <string name="status_fps">%1$d FPS</string>
     <string name="status_fps_temp">%1$d FPS · %2$d°</string>
+    <string name="edit_hint">اضغط على أي أيقونة عشان تشيلها</string>
+    <string name="edit_done">تم</string>
+    <string name="edit_remove_q">متأكد تبي تشيل «%1$s»؟</string>
+    <string name="edit_remove_note">بتختفي من Star OS، وترجّعها متى ما تبي من الإعدادات ← المخفية.</string>
+    <string name="edit_remove_app_note">بتختفي من Star OS بس، وما تنحذف من جوالك. ترجّعها من الإعدادات ← المخفية.</string>
+    <string name="edit_remove_yes">شيله</string>
+    <string name="edit_remove_no">لا</string>
+    <string name="hidden_title">المخفية</string>
+    <string name="hidden_hint">اللي شلته من الشاشات. ترجّعه وقت ما تبي.</string>
+    <string name="hidden_empty">ما فيه شي مخفي. عشان تشيل أيقونة: اضغط عليها 5 ثواني.</string>
+    <string name="hidden_restore">رجّعه</string>
+    <string name="hidden_restore_all">رجّع الكل</string>
 </resources>

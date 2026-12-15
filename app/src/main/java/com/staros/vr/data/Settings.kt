@@ -118,6 +118,12 @@ class Settings(context: Context) {
     // Library
     var pinned: Set<String> get() = p.getStringSet("pinned", emptySet())!!.toSet(); set(v) = put { putStringSet("pinned", v) }
     var hidden: Set<String> get() = p.getStringSet("hidden", emptySet())!!.toSet(); set(v) = put { putStringSet("hidden", v) }
+    /** Sites and Star OS's own tiles taken off the screens (see [HiddenTiles]). */
+    var hiddenTiles: Set<String> get() = p.getStringSet("hidden_tiles", emptySet())!!.toSet(); set(v) = put { putStringSet("hidden_tiles", v) }
+    /** Both lists together: phone apps ([hidden]) and tiles ([hiddenTiles]). */
+    var hiddenAll: HiddenTiles
+        get() = HiddenTiles(hidden, hiddenTiles)
+        set(v) { hidden = v.apps; hiddenTiles = v.tiles }
 
     // Browser
     var bookmarks: String get() = s("bookmarks", ""); set(v) = put { putString("bookmarks", v) }

@@ -1,5 +1,6 @@
 package com.staros.vr.ui
 
+import com.staros.vr.data.HiddenTiles
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -97,15 +98,36 @@ class HomeWindow(private val sys: StarSystem) {
     private val placeImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val placeName = ctx.label("", 15f, bold = true)
     private val suggestGrid by lazy { TileGrid(ctx, 8, 0, 104, 110) }
+    /** Hold an icon 5 seconds: they all jiggle with a minus, and pressing one asks before taking it off. */
+    private val edit = EditMode(ctx) { on -> editChanged(on) }
+    /** Where the clock is while editing: what to do, and "تم". */
+    private val editBar = ctx.hbox(16) {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(26), 0, dp(10), 0)
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x47FFFFFF, 0x24FFFFFF)).apply {
+            cornerRadius = dp(32).toFloat(); setStroke(dp(1), Ui.GLASS_EDGE)
+        }
+        frost(dp(32).toFloat())
+        visibility = View.GONE
+        addView(ctx.label(ctx.getString(R.string.edit_hint), 17f, bold = true))
+        addView(ctx.pill(ctx.getString(R.string.edit_done), Glyph.Kind.CHECK, primary = true) { edit.stop() }.apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.WRAP, dp(48))
+        })
+    }
+    private lateinit var clockBox: View
+    /** The websites page's sections, filled by [fillWeb]. */
+    private var webCol: LinearLayout? = null
 
     init {
         frame = WindowFrame(ctx, ctx.getString(R.string.app_name), closable = false)
         frame.content.addView(pageHost, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-        root.addView(ctx.vbox(4) {
+        clockBox = ctx.vbox(4) {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(clock)
             addView(date)
-        }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(14) })
+        }
+        root.addView(clockBox, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(14) })
+        root.addView(editBar, FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(24) })
         root.addView(statusPill(), FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(56), Gravity.TOP or Gravity.RIGHT).apply { topMargin = ctx.dp(20) })
         root.addView(frame, FrameLayout.LayoutParams(ctx.dp(WIN_W), ctx.dp(HOME_H + WindowFrame.BAR_DP),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(WIN_TOP) })
@@ -147,6 +169,7 @@ class HomeWindow(private val sys: StarSystem) {
 
     fun show(p: Page) {
         val enteringVr = p == Page.STARVR && page != Page.STARVR
+        if (p != page) edit.stop()
         page = p
         if (p != Page.LIBRARY) section = null
         val v = pages.getOrPut(p) { build(p) }
@@ -232,7 +255,7 @@ class HomeWindow(private val sys: StarSystem) {
         Page.WEB -> titled(R.string.menu_web, buildWeb(),
             glassPill(ctx.getString(R.string.web_browser), Glyph.Kind.GLOBE) { sys.openBrowser() }.apply { layoutParams = lp(Ui.WRAP, ctx.dp(44)) })
         Page.PLACES -> titled(R.string.menu_places, buildPlaces())
-        Page.SETTINGS -> SettingsPage(sys).let { s -> titled(R.string.menu_settings, s.view).also { it.tag = s } }
+        Page.SETTINGS -> SettingsPage(sys).let { s -> s.view.also { it.tag = s } }
         Page.ABOUT -> titled(R.string.menu_about, buildAbout())
     }
 
@@ -366,8 +389,16 @@ class HomeWindow(private val sys: StarSystem) {
         key == "chess" -> Item(key, ctx.getString(R.string.chess_tile), null, ChessWindow.icon(ctx, ctx.dp(96))) { sys.openChess() }
         key == "steamvr" -> Item(key, ctx.getString(R.string.steamvr_tile), "store.steampowered.com", null) { sys.openSteamVr(roblox = false) }
         key == "roblox" -> Item(key, ctx.getString(R.string.roblox_tile), "roblox.com", null) { sys.openSteamVr(roblox = true) }
+        key == "starvr" -> Item(key, ctx.getString(R.string.menu_starvr), null, starBitmap()) { show(Page.STARVR) }
+        key.startsWith("xbox:") -> sys.recentGames.firstOrNull { "xbox:${it.key}" == key }?.let { g ->
+            Item(key, g.title, "xbox.com", null) { sys.openRecentGame(g) }
+        }
         else -> null
     }
+
+    /** A tile's name and icon, for Settings' hidden list. */
+    class TileInfo(val name: String, val own: Bitmap?, val domain: String?)
+    fun tileInfo(key: String): TileInfo? = item(key)?.let { TileInfo(it.name, it.own, it.iconDomain) }
 
     private fun launch(a: AppEntry) {
         if (sys.apps.launch(a)) sys.noteOpened("app:${a.packageName}")
@@ -378,7 +409,60 @@ class HomeWindow(private val sys: StarSystem) {
     private fun tileFor(it: Item, iconDp: Int): LinearLayout {
         val t = ctx.tile(it.name, it.own, iconDp) { it.open() }
         if (it.own == null && it.iconDomain != null) sys.icons.get(it.iconDomain) { b -> t.setTileIcon(b) }
+        edit.attach(t, iconDp, HiddenTiles.canHide(it.key), onOpen = it.open, onRemove = { askRemove(it) })
         return t
+    }
+
+    // ---------------------------------------------------------------- taking icons off
+    private fun editChanged(on: Boolean) {
+        val show = if (on) editBar else clockBox
+        val hide = if (on) clockBox else editBar
+        hide.animate().alpha(0f).setDuration(160).withEndAction { hide.visibility = View.GONE }.start()
+        show.alpha = 0f; show.visibility = View.VISIBLE
+        show.animate().alpha(1f).setDuration(200).start()
+    }
+
+    /** "تشيل X؟": takes it off Star OS's screens (never uninstalls); Settings brings it back. */
+    private fun askRemove(it: Item) {
+        val isApp = it.key.startsWith(HiddenTiles.APP)
+        val icon = iconFor(it)
+        val box = ctx.vbox(14) {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(34), dp(28), dp(34), dp(26))
+            background = ctx.glass(28f, Ui.SHEET, Ui.SHEET_TOP)
+            frost(dp(28).toFloat())
+            addView(icon, lp(dp(84), dp(84)))
+            addView(ctx.label(ctx.getString(R.string.edit_remove_q, it.name), 24f, bold = true, lines = 2, gravity = Gravity.CENTER),
+                lp(dp(460), Ui.WRAP) { topMargin = dp(4) })
+            addView(ctx.label(ctx.getString(if (isApp) R.string.edit_remove_app_note else R.string.edit_remove_note), 15f, Ui.TEXT2,
+                lines = 3, gravity = Gravity.CENTER), lp(dp(460), Ui.WRAP))
+            addView(ctx.hbox(12) {
+                gravity = Gravity.CENTER
+                addView(ctx.pill(ctx.getString(R.string.edit_remove_yes), Glyph.Kind.HIDE, primary = true) {
+                    sys.settings.hiddenAll = sys.settings.hiddenAll.hide(it.key)
+                    closeOverlay()
+                    afterHiddenChanged()
+                })
+                addView(ctx.pill(ctx.getString(R.string.edit_remove_no)) { closeOverlay() })
+            }, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(8) })
+        }
+        showOverlay(box)
+    }
+
+    /** Starts or ends taking icons off (as a 5-second hold does). */
+    fun editMode(on: Boolean) = if (on) edit.start() else edit.stop()
+
+    /** Opens Settings at one of its sections. */
+    fun settingsSection(i: Int) {
+        show(Page.SETTINGS)
+        (pages[Page.SETTINGS]?.tag as? SettingsPage)?.showSection(i)
+    }
+
+    /** Something was taken off or brought back: every page that shows icons is filled again. */
+    fun afterHiddenChanged() {
+        fillLibrary()
+        fillWeb()
+        if (page == Page.HOME) refreshHome()
     }
 
     /** A small round icon for [it] (the continue card). */
@@ -404,7 +488,8 @@ class HomeWindow(private val sys: StarSystem) {
     /** "كمّل من حيث وقفت": the last thing opened, big, and the three before it as chips. */
     private fun fillContinue() {
         continueBox.removeAllViews()
-        val recent = sys.recentApps.mapNotNull { e -> item(e.key)?.let { it to e.at } }
+        val gone = sys.settings.hiddenAll
+        val recent = sys.recentApps.filter { !gone.isHidden(it.key) }.mapNotNull { e -> item(e.key)?.let { it to e.at } }
         val first = recent.firstOrNull()
         if (first == null) {
             continueBox.addView(ctx.label(ctx.getString(R.string.home_continue_empty), 15f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
@@ -460,8 +545,10 @@ class HomeWindow(private val sys: StarSystem) {
         grid.removeAllViews()
         val keys = sys.settings.pinned.map { "app:$it" }.take(2) +
             listOf("web:youtube", "web:xbox", "web:netflix", "roblox", "chess", "web:whatsapp", "web:shahid", "web:tiktok", "steamvr", "web:gmail")
+        val gone = sys.settings.hiddenAll
         for (k in keys.distinct()) {
             if (grid.childCount >= 8) break
+            if (gone.isHidden(k)) continue
             item(k)?.let { grid.addView(tileFor(it, 72)) }
         }
     }
@@ -595,12 +682,13 @@ class HomeWindow(private val sys: StarSystem) {
     /** Fills every section, keeping only what matches the search. */
     private fun fillLibrary() {
         if (sections.isEmpty()) return
+        val gone = sys.settings.hiddenAll
         val q = libraryQuery.trim().lowercase()
         fun matches(name: String, also: String = "") = q.isEmpty() || name.lowercase().contains(q) || also.lowercase().contains(q)
         fun fill(s: Section, items: List<Item>) {
             val sec = sections[s] ?: return
             sec.grid.removeAllViews()
-            val found = items.filter { matches(it.name, it.key) }
+            val found = items.filter { !gone.isHidden(it.key) && matches(it.name, it.key) }
             // One row, as in the approved look; "الكل" opens the rest. A search shows everything it finds.
             val open = q.isNotEmpty() || s in expanded
             for (it in if (open) found else found.take(ROW)) sec.grid.addView(tileFor(it, 66))
@@ -633,7 +721,10 @@ class HomeWindow(private val sys: StarSystem) {
                 pass && matches(a.label, a.packageName)
             }
             phone.grid.removeAllViews()
-            for (a in list) phone.grid.addView(ctx.tile(a.label, a.icon, 66) { appSheet(a) })
+            for (a in list) phone.grid.addView(ctx.tile(a.label, a.icon, 66) { appSheet(a) }.also { t ->
+                val it = Item(HiddenTiles.APP + a.packageName, a.label, null, a.icon) { launch(a) }
+                edit.attach(t, 66, a.packageName !in hidden, onOpen = { appSheet(a) }, onRemove = { askRemove(it) })
+            })
             if (list.isEmpty() && q.isEmpty()) phone.grid.addView(ctx.label(ctx.getString(R.string.lib_empty), 16f, Ui.TEXT2, lines = 2))
         }
         var any = false
@@ -705,15 +796,24 @@ class HomeWindow(private val sys: StarSystem) {
     // ---------------------------------------------------------------- websites
     /** Every site, by kind, in the apps page's look: a section line and one round real icon per site. */
     private fun buildWeb(): View {
-        val col = ctx.vbox(12) {
-            for (cat in WebCatalog.categories) {
-                val grid = TileGrid(ctx, 6, 4, 96, 110)
-                for (a in cat.apps) grid.addView(tileFor(webItem(a), 66))
-                addView(sectionHead(webGlyph(cat.id), cat.name(lang), null), lp(Ui.MATCH, Ui.WRAP))
-                addView(grid, lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
-            }
-        }
+        val col = ctx.vbox(12)
+        webCol = col
+        fillWeb()
         return pagePadding(col)
+    }
+
+    private fun fillWeb() {
+        val col = webCol ?: return
+        val gone = sys.settings.hiddenAll
+        col.removeAllViews()
+        for (cat in WebCatalog.categories) {
+            val apps = cat.apps.filter { !gone.isHidden("web:${it.id}") }
+            if (apps.isEmpty()) continue
+            val grid = TileGrid(ctx, 6, 4, 96, 110)
+            for (a in apps) grid.addView(tileFor(webItem(a), 66))
+            col.addView(sectionHead(webGlyph(cat.id), cat.name(lang), null), lp(Ui.MATCH, Ui.WRAP))
+            col.addView(grid, lp(Ui.MATCH, Ui.WRAP) { marginStart = ctx.dp(6); marginEnd = ctx.dp(6) })
+        }
     }
 
     private fun webGlyph(category: String) = when (category) {

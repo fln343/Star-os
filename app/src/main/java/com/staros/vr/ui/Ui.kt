@@ -235,9 +235,16 @@ fun lp(w: Int, h: Int, weight: Float = 0f, block: LinearLayout.LayoutParams.() -
 fun Context.slider(max: Int, value: Int, onChange: (Int) -> Unit): SeekBar = SeekBar(this).apply {
     this.max = max
     progress = value
-    progressTintList = ColorStateList.valueOf(Ui.ACCENT)
-    progressBackgroundTintList = ColorStateList.valueOf(0x40FFFFFF)
-    thumbTintList = ColorStateList.valueOf(Ui.TEXT)
+    // The approved look: a light line and a white round knob.
+    progressTintList = ColorStateList.valueOf(0xE6FFFFFF.toInt())
+    progressBackgroundTintList = ColorStateList.valueOf(0x4DFFFFFF)
+    thumb = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(0xFFFFFFFF.toInt())
+        setStroke(dp(1), 0x26000000)
+        setSize(dp(28), dp(28))
+    }
+    thumbTintList = null
     setPadding(dp(16), dp(10), dp(16), dp(10))
     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) onChange(p) }
@@ -254,9 +261,9 @@ class Toggle(context: Context, on: Boolean, private val onChange: (Boolean) -> U
 
     init {
         isClickable = true; isFocusable = true
-        layoutParams = LinearLayout.LayoutParams(dp(58), dp(34))
-        addView(knob, LayoutParams(dp(26), dp(26), Gravity.CENTER_VERTICAL))
-        knob.background = round(Ui.TEXT, dp(13).toFloat())
+        layoutParams = LinearLayout.LayoutParams(dp(62), dp(36))
+        addView(knob, LayoutParams(dp(28), dp(28), Gravity.CENTER_VERTICAL))
+        knob.background = round(0xFFFFFFFF.toInt(), dp(14).toFloat(), dp(1), 0x1F000000)
         render(false)
         setOnClickListener { set(!this.on, true) }
     }
@@ -266,10 +273,13 @@ class Toggle(context: Context, on: Boolean, private val onChange: (Boolean) -> U
     }
 
     private fun render(animate: Boolean) {
-        background = if (on) context.glowFill(17f) else round(0x40FFFFFF, dp(17).toFloat())
+        // The approved look: a blue pill when on, a faint one when off, a white knob.
+        background = if (on) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF3F6FE8.toInt(), 0xFF5A8CFF.toInt())).apply {
+            cornerRadius = dp(18).toFloat()
+        } else round(0x40FFFFFF, dp(18).toFloat(), dp(1), 0x29FFFFFF)
         // RTL aware: "on" sits at the end side.
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-        val end = (dp(58) - dp(26) - dp(4)).toFloat()
+        val end = (dp(62) - dp(28) - dp(4)).toFloat()
         val x = if (on != rtl) end else dp(4).toFloat()
         if (animate) knob.animate().translationX(x).setDuration(140).start() else knob.translationX = x
     }
@@ -288,17 +298,18 @@ class Choices(context: Context, private val labels: List<String>, selected: Int,
 
     init {
         orientation = HORIZONTAL
-        background = round(0x14FFFFFF, dp(22).toFloat(), dp(1), 0x14FFFFFF)
+        // The approved look: a faint glass track, the chosen one a white pill with dark bold words.
+        background = round(0x1FFFFFFF, dp(24).toFloat(), dp(1), 0x29FFFFFF)
         setPadding(dp(4), dp(4), dp(4), dp(4))
         labels.forEachIndexed { i, s ->
             val t = context.label(s, 16f, gravity = Gravity.CENTER).apply {
-                setPadding(dp(14), 0, dp(14), 0)
-                background = context.pressable(18f, normal = Color.TRANSPARENT)
+                setPadding(dp(18), 0, dp(18), 0)
+                background = context.pressable(20f, normal = Color.TRANSPARENT, selected = 0xF7FFFFFF.toInt())
                 isClickable = true; isFocusable = true
                 setOnClickListener { pick(i, true) }
             }
             items.add(t)
-            addView(t, LayoutParams(Ui.WRAP, dp(38)))
+            addView(t, LayoutParams(Ui.WRAP, dp(40)))
         }
         pick(selected, false)
     }
@@ -307,7 +318,8 @@ class Choices(context: Context, private val labels: List<String>, selected: Int,
         selected = i
         items.forEachIndexed { k, t ->
             t.isSelected = k == i
-            t.setTextColor(if (k == i) Ui.TEXT else Ui.TEXT2)
+            t.setTextColor(if (k == i) 0xFF15171D.toInt() else Ui.TEXT)
+            t.typeface = Fonts.get(context, k == i)
         }
         if (notify) onPick(i)
     }

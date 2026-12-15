@@ -491,4 +491,16 @@
     <string name="status_percent">%1$d%%</string>
     <string name="status_fps">%1$d FPS</string>
     <string name="status_fps_temp">%1$d FPS · %2$d°</string>
+    <string name="edit_hint">Press any icon to take it off</string>
+    <string name="edit_done">Done</string>
+    <string name="edit_remove_q">Take “%1$s” off?</string>
+    <string name="edit_remove_note">It goes off Star OS. Bring it back any time from Settings → Hidden.</string>
+    <string name="edit_remove_app_note">It goes off Star OS only; it stays on your phone. Bring it back from Settings → Hidden.</string>
+    <string name="edit_remove_yes">Take it off</string>
+    <string name="edit_remove_no">No</string>
+    <string name="hidden_title">Hidden</string>
+    <string name="hidden_hint">What you took off the screens. Bring it back any time.</string>
+    <string name="hidden_empty">Nothing hidden. To take an icon off, hold it for 5 seconds.</string>
+    <string name="hidden_restore">Bring back</string>
+    <string name="hidden_restore_all">Bring all back</string>
 </resources>
