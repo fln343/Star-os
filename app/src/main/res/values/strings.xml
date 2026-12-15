@@ -14,6 +14,14 @@
     <string name="env_sunset">الغروب</string>
     <string name="env_futurecity">مدينة المستقبل</string>
     <string name="env_void">ظلام</string>
+    <string name="env_myphoto">صورتك</string>
+    <string name="places_photo">حط صورة من جوالك</string>
+    <string name="places_photo_change">غيّر صورتك</string>
+    <string name="places_photo_note">صورة 360 تصير مكان كامل، والصورة العادية تصير قدامك. الصورة تبقى في جوالك.</string>
+    <string name="photo_take_out">طلّع الجوال من النظارة واختر صورة، وبعدها رجّعه.</string>
+    <string name="photo_working">أجهّز صورتك…</string>
+    <string name="photo_ready">صورتك صارت مكانك. رجّع الجوال في النظارة.</string>
+    <string name="photo_failed">ما قدرت أفتح الصورة. جرّب صورة ثانية.</string>
     <string name="env_cinema">صالة سينما</string>
     <string name="dock_apps">التطبيقات</string>
     <string name="menu_starvr">Star VR</string>

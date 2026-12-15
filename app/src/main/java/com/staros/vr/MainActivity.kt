@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import com.staros.vr.data.Settings
 import com.staros.vr.ui.BootView
 import com.staros.vr.ui.Choices
+import com.staros.vr.ui.FirstRun
 import com.staros.vr.ui.Glyph
 import com.staros.vr.ui.HelloView
 import com.staros.vr.ui.Ui
@@ -56,10 +57,16 @@ class MainActivity : Activity() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         immersive()
-        when {
-            settings.onboardingDone -> startVr()
-            settings.languageChosen -> showSetup()
-            else -> showBoot()
+        nextStep()
+    }
+
+    /** First launch: headset page, animation + Hello + language, then VR. Later: VR straight away. */
+    private fun nextStep() {
+        when (FirstRun.next(settings.onboardingDone, settings.headsetSet, settings.languageChosen)) {
+            FirstRun.Step.HEADSET -> showSetup()
+            FirstRun.Step.WELCOME -> showBoot()
+            FirstRun.Step.FINISH -> { settings.onboardingDone = true; startVr() }
+            FirstRun.Step.VR -> startVr()
         }
     }
 
@@ -84,7 +91,7 @@ class MainActivity : Activity() {
                 val changed = lang != settings.language
                 settings.language = lang
                 settings.languageChosen = true
-                if (changed) recreate() else showSetup()
+                if (changed) recreate() else nextStep()
             }
         }
         val page = vbox(28) {
@@ -130,8 +137,8 @@ class MainActivity : Activity() {
             addView(hbox(16) {
                 addView(label(getString(R.string.setup_later), 13f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
                 addView(pill(getString(R.string.setup_start), Glyph.Kind.PLAY, primary = true) {
-                    settings.onboardingDone = true
-                    startVr()
+                    settings.headsetSet = true
+                    nextStep()
                 })
             }, lp(Ui.MATCH, Ui.WRAP))
         }
@@ -180,6 +187,13 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         // The home button while Star OS is the launcher: bring the home window back.
         sys?.let { if (intent?.hasCategory(Intent.CATEGORY_HOME) == true) it.bringHome() }
+    }
+
+    @Deprecated("Activity result API; this app has no androidx")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        sys?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

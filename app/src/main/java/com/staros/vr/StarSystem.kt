@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.staros.vr.data.Settings
 import com.staros.vr.env.Environments
+import com.staros.vr.env.PhotoPlace
 import com.staros.vr.env.EnvKind
 import com.staros.vr.input.Injector
 import com.staros.vr.panel.Panel
@@ -303,8 +304,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
     }
 
-    fun setEnvironment(id: String, save: Boolean = true) {
-        val def = Environments.byId(id)
+    fun setEnvironment(id: String, save: Boolean = true, force: Boolean = false) {
+        // "صورتك" with its photo gone (app data cleared) falls back to the default place.
+        val def = Environments.byId(id).let { if (it == Environments.MY_PHOTO && !PhotoPlace.exists(activity)) Environments.DEFAULT else it }
         if (def.kind == EnvKind.CAMERA && !camera.hasPermission()) {
             // Ask only now, when the person turns "بيتي" on.
             askCamera(if (save) "save" else "nosave", R.string.cam_why)
@@ -315,9 +317,45 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (::dock.isInitialized) dock.refresh()
         if (::home.isInitialized) home.onPlaceChanged()
         renderer.ambience.kind = def.ambience
-        gl { renderer.changeEnvironment(def) }
+        gl { renderer.changeEnvironment(def, force) }
         onPassthroughChanged?.invoke(def.kind == EnvKind.CAMERA)
         updateCamera()
+    }
+
+    /**
+     * "حط صورة من جوالك": Android's own photo picker (no storage permission; it shows only the photo
+     * picked). It opens on the phone screen, so the reason comes first, in VR.
+     */
+    fun pickPhoto() {
+        toasts.show(ui.getString(R.string.photo_take_out), 7f)
+        main.postDelayed({
+            if (activity.isFinishing) return@postDelayed
+            val pick = if (android.os.Build.VERSION.SDK_INT >= 33) android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+            else android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
+                type = "image/*"; addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            }
+            try {
+                @Suppress("DEPRECATION") activity.startActivityForResult(pick, REQ_PHOTO)
+            } catch (_: android.content.ActivityNotFoundException) {
+                toasts.show(ui.getString(R.string.photo_failed), 5f)
+            }
+        }, ASK_DELAY_MS)
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode != REQ_PHOTO) return
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) return
+        toasts.show(ui.getString(R.string.photo_working), 4f)
+        Thread({
+            val ok = try { PhotoPlace.make(activity, uri) } catch (t: Throwable) { android.util.Log.w("Star", "photo place", t); false }
+            main.post {
+                if (!ok) { toasts.show(ui.getString(R.string.photo_failed), 5f); return@post }
+                toasts.show(ui.getString(R.string.photo_ready), 5f)
+                setEnvironment(Environments.MY_PHOTO.id, force = true)
+                if (::home.isInitialized) home.onPlacesChanged()
+            }
+        }, "photo-place").start()
     }
 
     /** Switches between "بيتي" and the last place (dock button, double-press Y). */
@@ -959,6 +997,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         const val PAN_EVERY_MS = 120L
         /** Time to read the reason in VR before Android's permission question covers it. */
         const val ASK_DELAY_MS = 3500L
+        const val REQ_PHOTO = 42
 
         /** The phone's own density, with the chosen language and direction (2D screens). */
         fun localeContext(base: Context, lang: String): Context {

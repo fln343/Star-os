@@ -17,6 +17,7 @@ import com.staros.vr.VrWindow
 import com.staros.vr.apps.AppEntry
 import com.staros.vr.env.EnvKind
 import com.staros.vr.env.Environments
+import com.staros.vr.env.PhotoPlace
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
 import com.staros.vr.web.WebCatalog
@@ -141,6 +142,12 @@ class HomeWindow(private val sys: StarSystem) {
 
     /** The place changed (home card shows its name). */
     fun onPlaceChanged() { if (page == Page.HOME) updatePlace() }
+
+    /** "صورتك" was set or changed: the places page shows its card. */
+    fun onPlacesChanged() {
+        pages.remove(Page.PLACES)
+        if (page == Page.PLACES) show(Page.PLACES)
+    }
 
     /** A site was added to or removed from "مواقعك". */
     fun onSitesChanged() {
@@ -497,7 +504,9 @@ class HomeWindow(private val sys: StarSystem) {
     private fun buildPlaces(): View {
         val grid = TileGrid(ctx, 3, 14, 210)
         val cards = HashMap<String, View>()
+        val havePhoto = PhotoPlace.exists(ctx)
         for (def in Environments.PICKER) {
+            if (def == Environments.MY_PHOTO && !havePhoto) continue
             val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(def.tint) }
             val card = FrameLayout(ctx).apply {
                 background = ctx.pressable(20f)
@@ -529,6 +538,12 @@ class HomeWindow(private val sys: StarSystem) {
             addView(ctx.label(ctx.getString(R.string.places_title), 24f, bold = true))
             addView(ctx.label(ctx.getString(R.string.places_note), 16f, Ui.TEXT2, lines = 3))
             addView(View(ctx), lp(1, ctx.dp(14)))
+            addView(ctx.hbox(12) {
+                addView(ctx.pill(ctx.getString(if (havePhoto) R.string.places_photo_change else R.string.places_photo),
+                    Glyph.Kind.LANDSCAPE, primary = !havePhoto) { sys.pickPhoto() })
+                addView(ctx.label(ctx.getString(R.string.places_photo_note), 15f, Ui.TEXT2, lines = 2), lp(0, Ui.WRAP, 1f))
+            }, lp(Ui.MATCH, Ui.WRAP))
+            addView(View(ctx), lp(1, ctx.dp(14)))
             addView(grid, lp(Ui.MATCH, Ui.WRAP))
             addView(ctx.sectionTitle(ctx.getString(R.string.places_sound)))
             addView(vol, lp(Ui.MATCH, Ui.WRAP))
@@ -540,7 +555,9 @@ class HomeWindow(private val sys: StarSystem) {
     private fun loadThumb(name: String, cb: (Bitmap) -> Unit) {
         thumbs.execute {
             val b = try {
-                ctx.assets.open("rooms/$name.jpg").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 }) }
+                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                if (name.startsWith("file:")) java.io.File(ctx.filesDir, name.removePrefix("file:")).inputStream().use { BitmapFactory.decodeStream(it, null, opts) }
+                else ctx.assets.open("rooms/$name.jpg").use { BitmapFactory.decodeStream(it, null, opts) }
             } catch (_: Throwable) { null } ?: return@execute
             // The front quarter of the panorama makes a nice card.
             val w = b.width / 3; val x = b.width / 2 - w / 2

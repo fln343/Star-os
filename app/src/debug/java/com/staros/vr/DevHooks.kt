@@ -76,6 +76,9 @@ object DevHooks {
             if (i.getBooleanExtra("skipTutorial", false)) sys.tutorial?.skip()
             i.getStringExtra("homePage")?.let { p -> sys.showHome(com.staros.vr.ui.HomeWindow.Page.valueOf(p)) }
             i.getStringExtra("env")?.let { e -> sys.setEnvironment(e) }
+            i.getStringExtra("webApp")?.let { id -> com.staros.vr.web.WebCatalog.byId(id)?.let { sys.openWebApp(it) } }
+            if (i.getBooleanExtra("browser", false)) sys.openBrowser()
+            i.getStringExtra("addSite")?.let { u -> sys.addMySite(u, i.getStringExtra("siteTitle") ?: "") }
             if (i.getBooleanExtra("panelshot", false)) panelShots(sys)
             if (i.getBooleanExtra("press", false)) {
                     sys.gl { sys.renderer.input.gaze.pressed = true }
@@ -162,7 +165,7 @@ object DevHooks {
 
     /** Draws every visible window's content, as the headset gets it, into PNGs (UI thread). */
     private fun panelShots(sys: StarSystem) {
-        val dir = java.io.File(sys.activity.getExternalFilesDir(null), "panels").apply { deleteRecursively(); mkdirs() }
+        val dir = java.io.File(sys.activity.filesDir, "panels").apply { deleteRecursively(); mkdirs() }
         var n = 0
         for (w in sys.windows) {
             val p = w.panel
@@ -170,7 +173,14 @@ object DevHooks {
             val v = p.host
             if (v.width <= 0 || v.height <= 0) continue
             val bmp = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
-            v.draw(android.graphics.Canvas(bmp))
+            // A window draws itself into its VR texture, so draw what is inside it here instead.
+            val c = android.graphics.Canvas(bmp)
+            val g = v as android.view.ViewGroup
+            for (k in 0 until g.childCount) {
+                val ch = g.getChildAt(k)
+                if (ch.visibility != android.view.View.VISIBLE) continue
+                c.save(); c.translate(ch.left.toFloat(), ch.top.toFloat()); ch.draw(c); c.restore()
+            }
             java.io.FileOutputStream(java.io.File(dir, "${p.kind}_${p.id}.png")).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             n++
         }

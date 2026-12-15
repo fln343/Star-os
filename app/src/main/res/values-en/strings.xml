@@ -11,6 +11,14 @@
     <string name="env_sunset">Sunset</string>
     <string name="env_futurecity">Future city</string>
     <string name="env_void">Dark</string>
+    <string name="env_myphoto">Your photo</string>
+    <string name="places_photo">Use a photo from your phone</string>
+    <string name="places_photo_change">Change your photo</string>
+    <string name="places_photo_note">A 360 photo becomes a whole place; a normal photo stands in front of you. The photo stays on your phone.</string>
+    <string name="photo_take_out">Take the phone out of the headset, pick a photo, then put it back.</string>
+    <string name="photo_working">Getting your photo ready…</string>
+    <string name="photo_ready">Your photo is your place now. Put the phone back in the headset.</string>
+    <string name="photo_failed">Couldn\'t open that photo. Try another one.</string>
     <string name="env_cinema">Cinema hall</string>
     <string name="dock_apps">Apps</string>
     <string name="menu_starvr">Star VR</string>

@@ -589,8 +589,8 @@ class VrRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
-    fun changeEnvironment(def: EnvDef) {
-        env.request(def)
+    fun changeEnvironment(def: EnvDef, force: Boolean = false) {
+        env.request(def, force)
     }
 
     /** Reads one eye's image (before the lens bend) as RGBA rows, bottom row first. GL thread. */

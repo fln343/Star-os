@@ -15,6 +15,8 @@ class Settings(context: Context) {
 
     var language: String get() = s("language", "ar"); set(v) = put { putString("language", v) }
     var languageChosen: Boolean get() = b("languageChosen", false); set(v) = put { putBoolean("languageChosen", v) }
+    /** The first-launch headset page ("جهّز نظارتك") was done; it never shows again. */
+    var headsetSet: Boolean get() = b("headsetSet", false); set(v) = put { putBoolean("headsetSet", v) }
     var onboardingDone: Boolean get() = b("onboardingDone", false); set(v) = put { putBoolean("onboardingDone", v) }
     var tutorialDone: Boolean get() = b("tutorialDone", false); set(v) = put { putBoolean("tutorialDone", v) }
     /** The home's apps card: 0 play, 1 watch, 2 social, 3 programs. */

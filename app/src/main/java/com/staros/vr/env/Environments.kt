@@ -62,9 +62,11 @@ object Environments {
         towers = true, tint = 0xFF101830.toInt())
     val VOID = EnvDef("void", R.string.env_void, EnvKind.VOID, "void")
     /** A cinema hall to watch in (drawn: rows of seats, a big screen ahead). */
+    /** "صورتك": a photo from the phone (PhotoPlace), kept in the app's own files. */
+    val MY_PHOTO = EnvDef("myphoto", R.string.env_myphoto, EnvKind.PHOTO, "file:" + PhotoPlace.FILE, tint = 0xFF2A3350.toInt())
     val CINEMA = EnvDef("cinema", R.string.env_cinema, EnvKind.DRAWN, "cinema", tint = 0xFF4A1420.toInt())
 
-    val PICKER = listOf(HOME, CINEMA, PALACE, LOUNGE, SUITE, RAINFOREST, FOREST, NIGHT_CITY, SPACE, SUNSET, FUTURE_CITY)
+    val PICKER = listOf(HOME, MY_PHOTO, CINEMA, PALACE, LOUNGE, SUITE, RAINFOREST, FOREST, NIGHT_CITY, SPACE, SUNSET, FUTURE_CITY)
     val DEFAULT = PALACE
 
     fun byId(id: String?) = PICKER.firstOrNull { it.id == id } ?: DEFAULT
@@ -120,8 +122,8 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
     val isBusy get() = loading || bakeFace >= 0
 
     /** Starts switching to [def]. Returns immediately; the new place fades in when ready. */
-    fun request(def: EnvDef) {
-        if (def == current && target == null) return
+    fun request(def: EnvDef, force: Boolean = false) {
+        if (!force && def == current && target == null) return
         target = def
         if (def.kind == EnvKind.PHOTO) {
             loading = true
@@ -134,13 +136,16 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
     }
 
     private fun decodePhoto(name: String): Bitmap? = try {
+        fun open(): java.io.InputStream =
+            if (name.startsWith("file:")) java.io.File(context.filesDir, name.removePrefix("file:")).inputStream()
+            else context.assets.open("rooms/$name.jpg")
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.assets.open("rooms/$name.jpg").use { BitmapFactory.decodeStream(it, null, opts) }
+        open().use { BitmapFactory.decodeStream(it, null, opts) }
         var sample = 1
         val limit = minOf(maxTexture, faceSize * 4)
         while (opts.outWidth / sample > limit) sample *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        context.assets.open("rooms/$name.jpg").use { BitmapFactory.decodeStream(it, null, o2) }
+        open().use { BitmapFactory.decodeStream(it, null, o2) }
     } catch (t: Throwable) {
         Log.e("StarEnv", "photo $name", t); null
     }
