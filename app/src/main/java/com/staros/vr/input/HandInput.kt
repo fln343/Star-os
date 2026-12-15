@@ -30,6 +30,8 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         var palmFired = false
         var lastSeenNs = 0L
         var pose: HandPose? = null
+        /** The hand's turn, smoothed (camera points shake a little). */
+        var turn: Quat? = null
     }
 
     private val left = Side(router.left, right = false)
@@ -68,6 +70,8 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         s.poking = false
         s.palmSince = 0L; s.palmFired = false
         s.pose = null
+        s.turn = null
+        s.pointer.handTurn = null
     }
 
     private fun step(s: Side, p: HandPose, head: Vec3, headQ: Quat, dt: Float) {
@@ -77,6 +81,11 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         val t = pts[HandMath.INDEX_TIP]; s.tip.filter(t.x, t.y, t.z, dt, s.tipF)
         val sh = HandMath.shoulder(head, headQ.yaw(), s.right)
         val ptr = s.pointer
+        HandMath.handTurn(pts)?.let { now ->
+            val was = s.turn
+            s.turn = if (was == null) now else was.slerp(now, 1f - kotlin.math.exp(-dt * TURN_RATE))
+            ptr.handTurn = s.turn
+        }
 
         // Palm up and open: the menu. No clicking while the palm faces up.
         val n = HandMath.palmNormal(pts[HandMath.WRIST], pts[HandMath.INDEX_MCP], pts[HandMath.PINKY_MCP], s.right)
@@ -118,6 +127,8 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         /** A hand not seen for this long is gone. */
         const val LOST_NS = 220_000_000L
         const val PALM_MS = 600L
+        /** How fast the smoothed hand turn follows the camera's (per second). */
+        const val TURN_RATE = 18f
         /** Fingertip this close in front of a window: aim with the fingertip. */
         const val POKE_HOVER_M = 0.06f
         /** ...this close (or through it): touching. */

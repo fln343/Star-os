@@ -122,4 +122,28 @@ class HandMathTest {
         // Output pixel (1,1) reads input (2,2) = index 10, Y = 160.
         assertEquals(160, out[3] and 0xFF)
     }
+
+    @Test fun handTurnFollowsTheHand() {
+        // A right hand, fingers up, palm toward the eyes.
+        val xy = floatArrayOf(0f, 0f, 0.025f, 0.02f, 0.045f, 0.045f, 0.06f, 0.07f, 0.075f, 0.09f,
+            0.03f, 0.09f, 0.035f, 0.13f, 0.038f, 0.155f, 0.04f, 0.175f, 0.008f, 0.095f, 0.008f, 0.14f, 0.008f, 0.168f,
+            0.008f, 0.19f, -0.013f, 0.09f, -0.016f, 0.13f, -0.018f, 0.155f, -0.02f, 0.175f, -0.032f, 0.08f,
+            -0.038f, 0.11f, -0.042f, 0.128f, -0.045f, 0.145f)
+        val hand = Array(21) { Vec3(xy[it * 2], xy[it * 2 + 1], -0.4f) }
+        val a = HandMath.handTurn(hand)!!
+        // Turned 70 degrees about a slanted axis and moved: the turn between the two is exactly that.
+        val r = com.staros.vr.vr.Quat.axisAngle(0.3f, 0.8f, 0.52f, 1.22f).normalized()
+        val moved = Array(21) { r.rotate(hand[it]) + Vec3(0.1f, -0.2f, 0.05f) }
+        val b = HandMath.handTurn(moved)!!
+        val rel = b * a.conjugate()
+        for (v in listOf(Vec3(1f, 0f, 0f), Vec3(0f, 1f, 0f), Vec3(0f, 0f, 1f))) {
+            val want = r.rotate(v); val got = rel.rotate(v)
+            assertEquals(want.x, got.x, 1e-4f); assertEquals(want.y, got.y, 1e-4f); assertEquals(want.z, got.z, 1e-4f)
+        }
+        // Fingers point along the turn's y.
+        val up = a.rotate(Vec3(0f, 1f, 0f))
+        assertTrue(up.y > 0.95f)
+        // All points on one spot: no turn.
+        assertEquals(null, HandMath.handTurn(Array(21) { Vec3() }))
+    }
 }

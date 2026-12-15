@@ -122,6 +122,27 @@ object HandMath {
     /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */
     fun aimPoint(p: Array<Vec3>) = (p[THUMB_MCP] + p[INDEX_MCP]) * 0.5f
 
+    /**
+     * How the hand is turned: its x runs across the knuckles (pinky to index), its y along the palm toward the
+     * fingers, its z out of the palm. Only the change between two of these matters (turning a held thing).
+     * Null when the points give no frame.
+     */
+    fun handTurn(p: Array<Vec3>): com.staros.vr.vr.Quat? {
+        val w = p[WRIST]; val i = p[INDEX_MCP]; val k = p[PINKY_MCP]
+        val y = (i + k) * 0.5f - w
+        val yl = y.length()
+        if (yl < 1e-4f) return null
+        val yn = y * (1f / yl)
+        val a = i - k
+        val x = a - yn * a.dot(yn)
+        val xl = x.length()
+        if (xl < 1e-4f) return null
+        val xn = x * (1f / xl)
+        val zn = xn.cross(yn)
+        // Rotation whose columns are the hand's axes.
+        return com.staros.vr.vr.Quat.fromRowMajor3(floatArrayOf(xn.x, yn.x, zn.x, xn.y, yn.y, zn.y, xn.z, yn.z, zn.z)).normalized()
+    }
+
     /** Pinch point: between thumb tip and index tip. */
     fun pinchPoint(p: Array<Vec3>) = (p[THUMB_TIP] + p[INDEX_TIP]) * 0.5f
 

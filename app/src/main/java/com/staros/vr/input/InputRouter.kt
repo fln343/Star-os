@@ -23,6 +23,8 @@ class Pointer(val kind: Kind) {
     var pressed = false
     /** Hand pinch point in the world, for push/pull distance. */
     var pinchPoint: Vec3? = null
+    /** How the hand is turned (see HandMath.handTurn), smoothed; null for the look or a lost hand. */
+    var handTurn: com.staros.vr.vr.Quat? = null
 
     // Results, read by the renderer for cursors.
     var hoverPanel: Panel? = null

@@ -46,6 +46,8 @@ class ChessScene(
         var x = 0f; var y = 0f; var z = 0f
         var alpha = 1f
         var fromX = 0f; var fromZ = 0f; var animT = 1f; var hop = 0f
+        /** Where a piece let go from the hand starts its way down: height (squares) and turn (world). */
+        var fromY = 0f; var fromRot: Quat? = null
     }
     private val shown = ArrayList<Shown>()
     private val ghosts = ArrayList<Shown>() // taken pieces fading out
@@ -56,6 +58,13 @@ class ChessScene(
     @Volatile var hover = -1; private set
     private var holder = -1   // which pointer holds the piece
     private var near = false  // held by hand closeness (not by ray)
+    // A piece taken with a pinch goes wherever the hand goes, turned as the hand turns: its foot (world), its turn
+    // (world), and how it sat in the hand when taken (the foot from the pinch, in the hand's frame).
+    private val handFoot = Vec3()
+    private var handRot = Quat()
+    private val grabOffset = Vec3()
+    private var grabTurn = Quat()
+    private var grabRot = Quat()
     private val wasPressed = BooleanArray(3)
     private var dwellSquare = -1; private var dwellTime = 0f
     var dwellProgress = 0f; private set
@@ -78,6 +87,9 @@ class ChessScene(
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
 
+    /** The piece in a hand now: its foot and turn in the world (GL thread). */
+    fun inHand(): Pair<Vec3, Quat>? = if (held != null && near && holder >= 0) handFoot.copy3() to handRot else null
+
     /** A new position (UI thread). */
     fun show(s: BoardSnapshot) { incoming = s }
 
@@ -94,7 +106,10 @@ class ChessScene(
     fun glFrame(dt: Float, pointers: List<Pointer>, handsActive: Boolean, dwellOn: Boolean, dwellSeconds: Float, floorY: Float) {
         time += dt
         takeSnapshot()
-        for (s in shown) if (s.animT < 1f) s.animT = (s.animT + dt / ANIM).coerceAtMost(1f)
+        for (s in shown) if (s.animT < 1f) {
+            s.animT = (s.animT + dt / ANIM).coerceAtMost(1f)
+            if (s.animT >= 1f) { s.fromRot = null; s.fromY = 0f }
+        }
         ghosts.removeAll { it.alpha -= dt / 0.3f; it.alpha <= 0f }
         if (pendingTo >= 0) { pendingTime += dt; if (pendingTime > 3f) cancelPending() }
         ensureTable(floorY)
@@ -107,7 +122,11 @@ class ChessScene(
             val up = !p.pressed && wasPressed[i]
             wasPressed[i] = p.pressed
             p.sceneT = 0f
-            if (!p.active) { if (holder == i) drop(-1); continue }
+            if (!p.active) {
+                // A hand lost from view: a piece in it goes quietly home.
+                if (holder == i) { if (near) putDown(interaction.selected) else drop(-1) }
+                continue
+            }
             if (p.kind == Pointer.Kind.GAZE && handsActive) continue
             val mine = holder == i
             if (p.hoverPanel != null && !mine) continue // a window in front takes it
@@ -127,15 +146,22 @@ class ChessScene(
                 val sq = pieceNear(l)
                 if (sq >= 0) {
                     handle(interaction.press(sq))
-                    if (interaction.holding) { holder = i; near = true; startHold(sq) }
+                    if (interaction.holding) { holder = i; near = true; startHold(sq); takeInHand(p, pinch) }
                     continue
                 }
             }
-            if (mine && near && pinch != null) {
-                val l = layout.toLocal(pinch)
-                heldX = l.x; heldZ = l.z; heldY = (l.y - 0.4f).coerceIn(0.15f, 3f)
-                newHover = layout.squareAt(l.x, l.z)
-                if (up) drop(newHover)
+            if (mine && near) {
+                if (pinch != null) {
+                    val turn = p.handTurn ?: grabTurn
+                    handFoot.set(pinch + turn.rotate(grabOffset))
+                    handRot = (turn * grabTurn.conjugate()).normalized() * grabRot
+                }
+                val l = layout.toLocal(handFoot)
+                heldX = l.x; heldY = l.y; heldZ = l.z
+                // Low over the board: it goes on the square under it. Up in the air (looking at it): home again.
+                val over = l.y < DROP_HEIGHT && layout.onBoard(l.x, l.z)
+                newHover = if (over) layout.squareAt(l.x, l.z) else -1
+                if (up) putDown(if (over) newHover else interaction.selected)
                 continue
             }
 
@@ -192,6 +218,31 @@ class ChessScene(
         heldX = layout.localX(sq); heldZ = layout.localZ(sq); heldY = 0.7f
         marksDirty = true
         post { onEvent?.invoke(Event.PICKED) }
+    }
+
+    /** A pinch took [held]: it stays in the hand just as it was taken. */
+    private fun takeInHand(p: Pointer, pinch: Vec3) {
+        val h = held ?: return
+        val foot = layout.toWorld(h.x, 0f, h.z)
+        grabTurn = p.handTurn ?: Quat()
+        grabRot = standing(h)
+        grabOffset.set(grabTurn.conjugate().rotate(foot - pinch))
+        handFoot.set(foot)
+        handRot = grabRot
+    }
+
+    /** How a piece stands on the board (knights look at the other side). */
+    private fun standing(s: Shown): Quat {
+        val faceAway = (s.piece > 0) == layout.whiteNear
+        return Quat.axisAngle(0f, 1f, 0f, layout.yaw) * Quat.axisAngle(0f, 1f, 0f, if (faceAway) 0f else PI.toFloat())
+    }
+
+    /** Lets go of the piece in the hand onto [sq]; it glides from where the hand was to where it ends up. */
+    private fun putDown(sq: Int) {
+        val s = held
+        val fx = heldX; val fy = heldY; val fz = heldZ; val rot = handRot
+        drop(sq)
+        if (s != null) { s.fromX = fx; s.fromY = fy; s.fromZ = fz; s.fromRot = rot; s.hop = 0f; s.animT = 0f }
     }
 
     private fun drop(sq: Int) {
@@ -271,6 +322,8 @@ class ChessScene(
     }
 
     private fun rebuild(s: BoardSnapshot, move: MoveInfo?) {
+        // A piece still gliding down from the hand keeps gliding when the game confirms its move.
+        val gliding = shown.filter { it.animT < 1f && it.fromRot != null }
         shown.clear()
         for (sq in 0 until 64) {
             val p = s.board[sq]
@@ -280,6 +333,8 @@ class ChessScene(
                 val from = if (sq == move.to) move.from else move.rookFrom
                 sh.fromX = layout.localX(from); sh.fromZ = layout.localZ(from); sh.animT = 0f
                 sh.hop = if (abs(p) == Piece.KNIGHT) 1.2f else 0.35f
+            } else gliding.firstOrNull { it.square == sq && it.piece == p }?.let { g ->
+                sh.fromX = g.fromX; sh.fromY = g.fromY; sh.fromZ = g.fromZ; sh.fromRot = g.fromRot; sh.animT = g.animT
             }
             shown.add(sh)
         }
@@ -422,6 +477,8 @@ class ChessScene(
             sp.f1("uSquare", 0f)
             for (s in shown) {
                 val (x, y, z) = posOf(s)
+                // No shadow on the board for a piece held up high or away from it.
+                if (y > 8f || !layout.onBoard(x, z)) continue
                 val r = ChessMeshes.baseRadius(abs(s.piece)) * (2.5f + y * 0.6f)
                 shadowQuad(sp, viewProj, q, x + 0.08f + y * 0.12f, 0.006f, z - 0.1f - y * 0.15f, r, (0.55f / (1f + y)) * dim * s.alpha)
             }
@@ -458,10 +515,18 @@ class ChessScene(
             type * 1.7f + if (white) 0f else 11f)
         pr.f1("uAlpha", s.alpha)
         if (glow != null) pr.f3("uGlow", glow[0], glow[1], glow[2]) else pr.f3("uGlow", 0f, 0f, 0f)
+        if (s === held && near && holder >= 0) {
+            // In the hand: exactly where the hand has it, turned with it.
+            drawMesh(pr, mesh, viewProj, handFoot, handRot, layout.square)
+            pr.f1("uAlpha", 1f)
+            return
+        }
         val (x, y, z) = if (upright) Triple(s.x, s.y, s.z) else posOf(s)
         // Knights look at the other side.
         val faceAway = white == layout.whiteNear
-        val rot = if (upright) q else q * Quat.axisAngle(0f, 1f, 0f, if (faceAway) 0f else PI.toFloat())
+        var rot = if (upright) q else q * Quat.axisAngle(0f, 1f, 0f, if (faceAway) 0f else PI.toFloat())
+        val from = s.fromRot
+        if (!upright && from != null && s.animT < 1f) rot = from.slerp(rot, ease(s.animT))
         drawMesh(pr, mesh, viewProj, layout.toWorld(x, y, z), rot, layout.square)
         pr.f1("uAlpha", 1f)
     }
@@ -472,7 +537,7 @@ class ChessScene(
             val k = ease(s.animT)
             val x = s.fromX + (s.x - s.fromX) * k
             val z = s.fromZ + (s.z - s.fromZ) * k
-            return Triple(x, s.hop * sin(PI.toFloat() * k), z)
+            return Triple(x, s.fromY * (1f - k) + s.hop * sin(PI.toFloat() * k), z)
         }
         if (s.alpha < 1f) return Triple(s.x, -(1f - s.alpha) * 0.4f, s.z)
         return Triple(s.x, s.y, s.z)
@@ -599,6 +664,8 @@ class ChessScene(
         /** The board's thickness, in squares. */
         const val SLAB = 0.45f
         const val ANIM = 0.32f
+        /** A piece let go from the hand lower than this (squares) over the board goes on the square under it. */
+        const val DROP_HEIGHT = 2.5f
         private val PROMOTIONS = intArrayOf(Piece.QUEEN, Piece.ROOK, Piece.BISHOP, Piece.KNIGHT)
         private val GLOW_SELECTED = floatArrayOf(0.10f, 0.45f, 0.25f)
         private val GLOW_HOVER = floatArrayOf(0.12f, 0.22f, 0.30f)
