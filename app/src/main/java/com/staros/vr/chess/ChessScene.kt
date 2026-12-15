@@ -33,6 +33,8 @@ class ChessScene(
     @Volatile var theme = ChessTheme.WOOD
     /** The person put a piece down: the move (UCI) and the snapshot it was made on. UI thread. */
     var onMove: ((String, Int) -> Unit)? = null
+    /** The hands let go of the board after moving or sizing it. UI thread. */
+    var onBoardMoved: (() -> Unit)? = null
     /** Sounds and small events. UI thread. */
     var onEvent: ((Event) -> Unit)? = null
     enum class Event { PICKED, ILLEGAL, PROMOTION }
@@ -65,6 +67,12 @@ class ChessScene(
     private val grabOffset = Vec3()
     private var grabTurn = Quat()
     private var grabRot = Quat()
+    // The board itself held by one or two hands (by its frame or the table): which pointers, and their pinches.
+    private val boardHands = BoardHands(layout)
+    private val boardHolder = intArrayOf(-1, -1)
+    private val boardAt = arrayOf(Vec3(), Vec3())
+    /** A hand is holding the board (GL thread). */
+    val boardHeld get() = boardHands.hands > 0
     private val wasPressed = BooleanArray(3)
     private var dwellSquare = -1; private var dwellTime = 0f
     var dwellProgress = 0f; private set
@@ -117,11 +125,18 @@ class ChessScene(
 
         var newHover = -1
         val promo = interaction.promotion
+        for (k in 0..1) { val h = boardHolder[k]; if (h >= 0) pointers.getOrNull(h)?.pinchPoint?.let { boardAt[k].set(it) } }
         for ((i, p) in pointers.withIndex()) {
             val edge = p.pressed && !wasPressed[i]
             val up = !p.pressed && wasPressed[i]
             wasPressed[i] = p.pressed
             p.sceneT = 0f
+            val slot = boardHolder.indexOf(i)
+            if (slot >= 0) {
+                // Holding the board: nothing else for this hand until it lets go.
+                if (!p.active || !p.pressed) letGoBoard(slot)
+                continue
+            }
             if (!p.active) {
                 // A hand lost from view: a piece in it goes quietly home.
                 if (holder == i) { if (near) putDown(interaction.selected) else drop(-1) }
@@ -139,9 +154,12 @@ class ChessScene(
                 continue
             }
 
-            // A hand close to a piece takes it directly.
             val pinch = p.pinchPoint
-            if (edge && holder < 0 && p.kind != Pointer.Kind.GAZE && pinch != null) {
+            val hand = p.kind != Pointer.Kind.GAZE
+            // One hand already holds the board: a pinch of the other takes it too (to turn it and size it).
+            if (edge && hand && pinch != null && boardHands.hands == 1 && holder != i) { takeBoard(i, pinch, 1f); continue }
+            // A hand close to a piece takes it directly.
+            if (edge && holder < 0 && hand && pinch != null) {
                 val l = layout.toLocal(pinch)
                 val sq = pieceNear(l)
                 if (sq >= 0) {
@@ -149,6 +167,10 @@ class ChessScene(
                     if (interaction.holding) { holder = i; near = true; startHold(sq); takeInHand(p, pinch) }
                     continue
                 }
+            }
+            // A hand on the board's frame or the table takes hold of the board.
+            if (edge && hand && pinch != null && holder != i && atFrame(layout.toLocal(pinch), reach = true)) {
+                takeBoard(i, pinch, 1f); continue
             }
             if (mine && near) {
                 if (pinch != null) {
@@ -167,6 +189,17 @@ class ChessScene(
 
             // Pointing: at a piece or at the board.
             val hit = aim(p)
+            // Pointing at the frame or the table and pinching takes hold of the board from afar.
+            if (edge && hand && pinch != null && holder != i && (hit == null || hit.first < 0)) {
+                val far = layout.rayHit(p.origin, p.dir)
+                val t = layout.rayDistance(p.origin, p.dir)
+                if (far != null && t != null && atFrame(far, reach = false)) {
+                    val reach = maxOf((pinch - p.origin).length(), 0.05f)
+                    takeBoard(i, pinch, (t / reach).coerceIn(1f, 5f))
+                    p.sceneT = t
+                    continue
+                }
+            }
             if (hit == null) {
                 if (mine && up) drop(if (onHome(p, Float.MAX_VALUE)) interaction.selected else -1)
                 continue
@@ -187,6 +220,11 @@ class ChessScene(
                 handle(e)
                 if (interaction.holding) { holder = i; near = false; startHold(interaction.selected) }
             }
+        }
+
+        when (boardHands.hands) {
+            1 -> boardHands.carry(boardAt[0])
+            2 -> boardHands.stretch(boardAt[0], boardAt[1])
         }
 
         // Look and wait (no hands, no buttons): a click on the square under the gaze.
@@ -210,7 +248,40 @@ class ChessScene(
     private fun clearPointers(pointers: List<Pointer>) {
         for ((i, p) in pointers.withIndex()) { p.sceneT = 0f; wasPressed[i] = p.pressed }
         if (holder >= 0) drop(-1)
+        while (boardHands.hands > 0) letGoBoard(0)
         dwellProgress = 0f
+    }
+
+    /**
+     * Is board-local [l] on the frame round the squares or on the table top just past it (not on the squares)?
+     * With [reach], a hand there in person: up to a little above it or below the table's edge.
+     */
+    private fun atFrame(l: Vec3, reach: Boolean): Boolean {
+        val lim = BoardLayout.HALF + BoardLayout.TABLE_REACH
+        if (abs(l.x) > lim || abs(l.z) > lim) return false
+        if (abs(l.x) < 4f && abs(l.z) < 4f) return false
+        return !reach || l.y in -4f..1.5f
+    }
+
+    private fun takeBoard(i: Int, at: Vec3, gain: Float) {
+        when (boardHands.hands) {
+            0 -> { boardHolder[0] = i; boardAt[0].set(at); boardHands.take(at, gain) }
+            1 -> { boardHolder[1] = i; boardAt[1].set(at); boardHands.takeSecond(boardAt[0], at) }
+            else -> return
+        }
+        post { onEvent?.invoke(Event.PICKED) }
+    }
+
+    private fun letGoBoard(slot: Int) {
+        if (boardHands.hands == 2) {
+            if (slot == 0) { boardHolder[0] = boardHolder[1]; boardAt[0].set(boardAt[1]) }
+            boardHolder[1] = -1
+            boardHands.letGoSecond(boardAt[0])
+            return
+        }
+        boardHolder[0] = -1; boardHolder[1] = -1
+        boardHands.letGo()
+        post { onBoardMoved?.invoke() }
     }
 
     private fun startHold(sq: Int) {
@@ -446,7 +517,10 @@ class ChessScene(
         material(pr, floatArrayOf(0.34f, 0.21f, 0.12f), floatArrayOf(0.22f, 0.13f, 0.07f), 1, 0.25f, 30f, 3.3f)
         tableMesh?.let { drawMesh(pr, it, viewProj, layout.toWorld(0f, -SLAB, 0f), q, sq) }
         material(pr, fr, floatArrayOf(fr[0] * 0.7f, fr[1] * 0.7f, fr[2] * 0.7f), if (theme == ChessTheme.WOOD) 1 else 2, 0.3f, 40f, 9.1f)
+        // Held by the hands: the frame lights up a little.
+        if (boardHeld) pr.f3("uGlow", GLOW_HOVER[0], GLOW_HOVER[1], GLOW_HOVER[2])
         slab?.let { drawMesh(pr, it, viewProj, layout.toWorld(0f, 0f, 0f), q, sq) }
+        pr.f3("uGlow", 0f, 0f, 0f)
 
         // The top with its marks.
         boardProg?.let { bp ->

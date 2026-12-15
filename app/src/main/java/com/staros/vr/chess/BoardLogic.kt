@@ -75,6 +75,11 @@ class BoardLayout {
     companion object {
         /** Half the board's width with its frame, in squares. */
         const val HALF = 4.6f
+        /** How small and how big the board may be (metres per square): a 16 cm board up to a 1 m one. */
+        const val MIN_SQUARE = 0.02f
+        const val MAX_SQUARE = 0.12f
+        /** Past the frame, how far (squares) the table top reaches for taking hold of the board. */
+        const val TABLE_REACH = 2f
     }
 }
 

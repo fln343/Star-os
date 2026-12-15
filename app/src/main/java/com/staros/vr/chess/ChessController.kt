@@ -76,6 +76,7 @@ class ChessController(private val sys: StarSystem) {
                 ChessScene.Event.PICKED, ChessScene.Event.PROMOTION -> sys.sounds.click()
             }
         }
+        scene.onBoardMoved = { remember() }
         lichess.onChange = { onChange?.invoke() }
         lichess.onGameStart = { id, _ -> gameStarted(id) }
         lichess.onGameFinish = { id -> if (match?.gameId == id) onChange?.invoke() }
@@ -96,7 +97,7 @@ class ChessController(private val sys: StarSystem) {
         matchStream?.close(); matchStream = null
         lichess.stop()
         sys.main.removeCallbacks(tick)
-        scene.onMove = null; scene.onEvent = null
+        scene.onMove = null; scene.onEvent = null; scene.onBoardMoved = null
         sys.gl {
             sys.renderer.layers.remove(scene)
             scene.glRelease()
@@ -135,12 +136,29 @@ class ChessController(private val sys: StarSystem) {
 
     // ---------------------------------------------------------------- the board in the room
 
-    /** GL thread: the board on a table in front of the person, below their eyes. */
+    /** GL thread: the board on a table in front of the person, below their eyes, as big and as far as last time. */
     private fun placeBoard() {
         val r = sys.renderer
         val f = r.headPose.rotate(Vec3(0f, 0f, -1f))
         val yaw = atan2(-f.x, -f.z)
-        scene.layout.placeInFront(r.headPosition.copy3(), yaw, distance = 0.5f, below = 0.42f)
+        val st = sys.settings
+        scene.layout.square = st.chessSquare.coerceIn(BoardLayout.MIN_SQUARE, BoardLayout.MAX_SQUARE)
+        scene.layout.placeInFront(r.headPosition.copy3(), yaw, distance = st.chessDistance.coerceIn(DIST_MIN, DIST_MAX),
+            below = st.chessBelow.coerceIn(BELOW_MIN, BELOW_MAX))
+    }
+
+    /** The hands (or the buttons) moved or sized the board: it opens like that next time. */
+    private fun remember() = sys.gl {
+        val l = scene.layout
+        val h = sys.renderer.headPosition
+        val sq = l.square; val c = l.center.copy3()
+        val dist = kotlin.math.hypot(c.x - h.x, c.z - h.z)
+        val below = h.y - c.y
+        sys.main.post {
+            sys.settings.chessSquare = sq
+            sys.settings.chessDistance = dist.coerceIn(DIST_MIN, DIST_MAX)
+            sys.settings.chessBelow = below.coerceIn(BELOW_MIN, BELOW_MAX)
+        }
     }
 
     fun recenter() = sys.gl { placeBoard() }
@@ -150,11 +168,19 @@ class ChessController(private val sys: StarSystem) {
         val l = scene.layout
         val c = l.center
         l.center = Vec3(c.x + sin(l.yaw) * m, c.y, c.z + cos(l.yaw) * m)
+        remember()
     }
 
-    fun raise(m: Float) = sys.gl { val c = scene.layout.center; scene.layout.center = Vec3(c.x, c.y + m, c.z) }
+    fun raise(m: Float) = sys.gl {
+        val c = scene.layout.center
+        scene.layout.center = Vec3(c.x, c.y + m, c.z)
+        remember()
+    }
 
-    fun resize(factor: Float) = sys.gl { scene.layout.square = (scene.layout.square * factor).coerceIn(0.03f, 0.09f) }
+    fun resize(factor: Float) = sys.gl {
+        scene.layout.square = (scene.layout.square * factor).coerceIn(BoardLayout.MIN_SQUARE, BoardLayout.MAX_SQUARE)
+        remember()
+    }
 
     fun setTheme(t: ChessTheme) {
         sys.settings.chessTheme = if (t == ChessTheme.MARBLE) "marble" else "wood"
@@ -391,5 +417,10 @@ class ChessController(private val sys: StarSystem) {
     companion object {
         private const val TAG = "Chess"
         private const val MIN_THINK_MS = 450L
+        /** The board opens between these distances in front (metres) and heights below the eyes. */
+        private const val DIST_MIN = 0.25f
+        private const val DIST_MAX = 1.6f
+        private const val BELOW_MIN = -0.2f
+        private const val BELOW_MAX = 1.1f
     }
 }

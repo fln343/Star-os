@@ -63,7 +63,7 @@ class Settings(context: Context) {
     var padRumble: Boolean get() = b("padRumble", true); set(v) = put { putBoolean("padRumble", v) }
     /** SteamVR: tracked hands act as the controllers (off = gamepad only). */
     var steamVrHands: Boolean get() = b("steamVrHands", true); set(v) = put { putBoolean("steamVrHands", v) }
-    /** How your hands look: 0 ghost, 1 solid, 2 robot. */
+    /** How your hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
     var handStyle: Int get() = i("handStyle", 3); set(v) = put { putInt("handStyle", v) }
 
     // Chess ("شطرنج 3D")
@@ -80,6 +80,10 @@ class Settings(context: Context) {
     var chessOnlineTime: Int get() = i("chessOnlineTime", 0); set(v) = put { putInt("chessOnlineTime", v) }
     var chessRated: Boolean get() = b("chessRated", false); set(v) = put { putBoolean("chessRated", v) }
     var chessFriend: String get() = s("chessFriend", ""); set(v) = put { putString("chessFriend", v) }
+    /** Where the hands last left the board: metres per square, how far in front and how far below the eyes. */
+    var chessSquare: Float get() = f("chessSquare", 0.05f); set(v) = put { putFloat("chessSquare", v) }
+    var chessDistance: Float get() = f("chessDistance", 0.5f); set(v) = put { putFloat("chessDistance", v) }
+    var chessBelow: Float get() = f("chessBelow", 0.42f); set(v) = put { putFloat("chessBelow", v) }
 
     // Windows
     /** Window size multiplier; 0 = automatic from the screen's sharpness. */
