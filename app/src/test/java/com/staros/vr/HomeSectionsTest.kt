@@ -25,6 +25,13 @@ class HomeSectionsTest {
         assertEquals(listOf("xbox"), HomeSections.PLAY_WEB)
     }
 
+    @Test fun theFirstRowIsTheApprovedLookAndGmailIsInSocial() {
+        // The apps page shows one row of six per section (the owner's approved look); "الكل" opens the rest.
+        assertEquals(listOf("youtube", "netflix", "shahid", "disney", "osn", "crunchyroll"), HomeSections.WATCH.take(6))
+        assertEquals(listOf("whatsapp", "snapchat", "tiktok", "instagram", "x", "discord"), HomeSections.SOCIAL.take(6))
+        assertTrue("the owner asked for Gmail in تواصل", "gmail" in HomeSections.SOCIAL)
+    }
+
     @Test fun gamesAreTheInstalledGamesButNotHiddenOnes() {
         assertEquals(listOf("com.game.a", "com.game.d"), HomeSections.games(apps, hidden = emptySet(), max = 9))
         assertEquals(listOf("com.game.d"), HomeSections.games(apps, hidden = setOf("com.game.a"), max = 9))

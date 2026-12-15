@@ -10,6 +10,7 @@ import com.staros.vr.VrWindow
 import com.staros.vr.input.Pointer
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
+import com.staros.vr.panel.frost
 import com.staros.vr.vr.SolidObject
 import com.staros.vr.vr.Vec3
 
@@ -59,6 +60,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(48), dp(40), dp(48), dp(32))
             background = ctx.glass(36f, Ui.BG, Ui.BAR)
+            frost(dp(36).toFloat())
             addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(54), dp(54)))
             addView(title, lp(Ui.MATCH, Ui.WRAP))
             addView(body, lp(Ui.MATCH, Ui.WRAP))
@@ -139,6 +141,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(40), dp(34), dp(40), dp(30))
             background = ctx.glass(36f, Ui.BG, Ui.BAR)
+            frost(dp(36).toFloat())
             addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.STAR)) }, lp(dp(50), dp(50)))
             addView(ctx.label(ctx.getString(R.string.tut_start_title), 46f, bold = true, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
             addView(ctx.label(ctx.getString(R.string.tut_start_body), 19f, Ui.TEXT2, lines = 3, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))

@@ -57,7 +57,9 @@ class BatteryRing(context: Context) : View(context) {
         track.strokeWidth = w; fill.strokeWidth = w
         fill.color = if (low) Ui.DANGER else Ui.TEXT
         val s = minOf(width, height).toFloat()
-        r.set((width - s) / 2 + w, (height - s) / 2 + w, (width + s) / 2 - w, (height + s) / 2 - w)
+        // The stroke sits half inside the circle, with a little room (the approved look: r 42 in a 98 box).
+        val inset = w / 2 + dp(2.5f)
+        r.set((width - s) / 2 + inset, (height - s) / 2 + inset, (width + s) / 2 - inset, (height + s) / 2 - inset)
         canvas.drawArc(r, 0f, 360f, false, track)
         if (percent > 0) canvas.drawArc(r, -90f, 360f * percent / 100f, false, fill)
     }

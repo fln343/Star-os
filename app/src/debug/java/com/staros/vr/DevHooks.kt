@@ -84,6 +84,7 @@ object DevHooks {
             i.getStringExtra("homeSection")?.let { s -> sys.bringHome(); sys.home.showSection(com.staros.vr.ui.HomeWindow.Section.valueOf(s)) }
             i.getStringExtra("addSite")?.let { u -> sys.addMySite(u, i.getStringExtra("siteTitle") ?: "") }
             if (i.getBooleanExtra("panelshot", false)) panelShots(sys)
+            if (i.getBooleanExtra("eyeShot", false)) sys.screenshot()
             if (i.getBooleanExtra("press", false)) {
                     sys.gl { sys.renderer.input.gaze.pressed = true }
                     sys.main.postDelayed({ sys.gl { sys.renderer.input.gaze.pressed = false } }, 150)

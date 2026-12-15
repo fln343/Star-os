@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.staros.vr.R
 import com.staros.vr.panel.PanelHost
+import com.staros.vr.panel.frost
 
 /** What the buttons under a window ask for. */
 interface WindowActions {
@@ -64,6 +65,7 @@ class WindowFrame(
     private val focusItem: LinearLayout?
     private val sizeLabel: TextView
     private val moreBtn: FrameLayout
+    private val closeBtn: FrameLayout?
     /** Buttons for people without tracked hands (gaze or tap only). */
     private val noHandItems = ArrayList<View>()
     /** The size in inches, big in the middle, while the hands resize the window. */
@@ -79,8 +81,9 @@ class WindowFrame(
     init {
         orientation = VERTICAL
         contentDescription = title
-        glassBox.background = context.glass(30f, Ui.BG, Ui.BAR)
+        glassBox.background = context.glass(GLASS_RADIUS, Ui.BG, Ui.BAR).apply { setStroke(dp(1), Ui.WIN_EDGE) }
         glassBox.clipToOutline = true
+        glassBox.frost(dp(GLASS_RADIUS).toFloat())
         glassBox.addView(content, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
 
         // The choices that "more" opens, floating over the bottom of the window.
@@ -119,25 +122,43 @@ class WindowFrame(
         }
         glassBox.addView(sizeHint, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
 
-        // The strip under the window.
-        grip.background = round(0xF2FFFFFF.toInt(), dp(6).toFloat())
+        // The strip under the window: only the white bar, like the approved look. Close and
+        // "more" come in beside it when you point near the bottom of the window.
+        grip.background = round(0xE0FFFFFF.toInt(), dp(6).toFloat())
         titleArea = FrameLayout(context).apply {
             contentDescription = context.getString(R.string.win_grab)
-            addView(grip, FrameLayout.LayoutParams(dp(170), dp(12), Gravity.CENTER))
+            addView(grip, FrameLayout.LayoutParams(dp(150), dp(11), Gravity.CENTER))
         }
         moreBtn = circle(Glyph.Kind.MORE, context.getString(R.string.win_more)) { toggleMenu() }
+        closeBtn = if (closable) circle(Glyph.Kind.CLOSE, context.getString(R.string.win_close)) { actions.close() } else null
         bar = context.hbox(14) {
             gravity = Gravity.CENTER
-            if (closable) addView(circle(Glyph.Kind.CLOSE, context.getString(R.string.win_close)) { actions.close() })
+            closeBtn?.let { addView(it) }
             addView(titleArea, lp(dp(250), Ui.MATCH))
             addView(moreBtn)
         }
+        for (c in circles()) { c.alpha = 0f; c.visibility = INVISIBLE }
         addView(glassBox, lp(Ui.MATCH, 0, 1f))
         addView(bar, lp(Ui.MATCH, dp(BAR_DP)))
     }
 
+    private fun circles() = listOfNotNull(closeBtn, moreBtn)
+
+    /** Close and "more" beside the bar: shown while you point near the bottom of the window. */
+    private fun showCircles(show: Boolean) {
+        for (c in circles()) {
+            c.animate().cancel()
+            if (show) {
+                c.visibility = VISIBLE
+                c.animate().alpha(1f).setDuration(160).start()
+            } else c.animate().alpha(0f).setDuration(220).withEndAction { c.visibility = INVISIBLE }.start()
+        }
+    }
+
+    private val hideCircles = Runnable { if (!menuOpen) showCircles(false) }
+
     private fun circle(kind: Glyph.Kind, desc: String, onClick: () -> Unit): FrameLayout =
-        context.iconButton(kind, desc, 50, 24, onClick).apply {
+        context.iconButton(kind, desc, 44, 22, onClick).apply {
             background = context.pressable(25f, normal = Ui.MENU, hover = Ui.MENU_HOVER, pressed = Ui.CARD_PRESS)
         }
 
@@ -195,6 +216,7 @@ class WindowFrame(
         } else if (menuOpen) {
             menuScroll.animate().alpha(0f).translationY(dp(14).toFloat()).setDuration(150)
                 .withEndAction { menuScroll.visibility = GONE }.start()
+            removeCallbacks(hideCircles); postDelayed(hideCircles, 1500)
         }
     }
 
@@ -220,8 +242,11 @@ class WindowFrame(
     /** The page's height over its width (for the size in inches). */
     val contentAspect: Float get() = if (glassBox.width > 0) glassBox.height.toFloat() / glassBox.width else 0.56f
 
-    /** How much of the window's height is the page (the rest is the strip under it). */
-    val contentShare: Float get() = if (height > 0) glassBox.height.toFloat() / height else 0.9f
+    /** How much of the whole window's width is the glass (the home has the clock and status beside it). */
+    val widthShare: Float get() {
+        val host = generateSequence(parent) { it.parent }.firstOrNull { it is PanelHost } as? PanelHost
+        return if (host != null && host.width > 0 && glassBox.width > 0) glassBox.width.toFloat() / host.width else 1f
+    }
 
     /**
      * Cinema mode: the strip under the window (and the glass around the page) fades away so only
@@ -247,6 +272,10 @@ class WindowFrame(
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val near = event.y >= glassBox.bottom - dp(80) && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        removeCallbacks(hideCircles)
+        if (near) { if (circles().any { it.visibility != VISIBLE }) showCircles(true) }
+        else postDelayed(hideCircles, 1500)
         if (autoHideBar) {
             val nearBottom = event.y >= bar.top - dp(90)
             removeCallbacks(fadeBar)
@@ -272,13 +301,16 @@ class WindowFrame(
     }
 
     private fun reportGrab() {
-        val host = parent as? PanelHost ?: return
+        // The home's frame sits inside a bigger page (its clock floats above it): find the window itself.
+        val host = generateSequence(parent) { it.parent }.firstOrNull { it is PanelHost } as? PanelHost ?: return
         if (bar.visibility == VISIBLE) host.setGrabViews(titleArea) else host.grabZones = emptyList()
     }
 
     companion object {
         /** Height of the strip under the window. */
-        const val BAR_DP = 76
+        const val BAR_DP = 50
+        /** Corner radius of a window's glass (the approved look). */
+        const val GLASS_RADIUS = 44f
         private const val ICON = "icon"
         private const val TEXT = "text"
     }

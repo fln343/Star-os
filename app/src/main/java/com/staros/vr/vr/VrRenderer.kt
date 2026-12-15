@@ -141,6 +141,10 @@ class VrRenderer(
     private lateinit var distortion: Program
     private lateinit var solid: Program
     private lateinit var quad: Mesh
+    /** Frosted glass behind the windows (null until GL is ready, or if it could not be made). */
+    private var frost: com.staros.vr.gl.Frost? = null
+    /** The eye being drawn (set in drawEye). */
+    private var eyePos = Vec3(0f, 0f, 0f)
     private lateinit var box: Mesh
     /** The grey shadow hands: one smooth shape per hand, rebuilt each frame (GL thread). */
     private lateinit var handProg: Program
@@ -195,6 +199,7 @@ class VrRenderer(
         solid = lib.program("solid", listOf("solid.vert"), listOf("solid.frag"))
         quad = Mesh.quad()
         box = Mesh.towerBox()
+        frost = try { com.staros.vr.gl.Frost(lib) } catch (t: Throwable) { Log.w(TAG, "no frosted glass", t); null }
         handProg = lib.program("hand", listOf("hand.vert"), listOf("hand.frag"))
         for (i in 0..1) handMeshes[i] = Mesh(handData, HandShape.STRIDE, listOf(0 to 3, 1 to 3, 2 to 1),
             HandShape.INDICES, usage = GLES30.GL_DYNAMIC_DRAW)
@@ -348,11 +353,9 @@ class VrRenderer(
     private fun drawEye(e: Int, q: Quat, flash: Float) {
         val fbo = eyes[e]!!
         val fov = fovs[e]!!
-        fbo.bind()
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val half = settings.ipdMm / 2000f
         val eye = headPosition + q.rotate(Vec3(if (e == 0) -half else half, 0f, 0f))
+        eyePos = eye
         Mat4.view(view, eye, q)
         System.arraycopy(view, 0, viewRot, 0, 16)
         viewRot[12] = 0f; viewRot[13] = 0f; viewRot[14] = 0f
@@ -360,6 +363,15 @@ class VrRenderer(
         Mat4.mul(viewProj, proj, view)
         val dim = fade
         val st = streamTex
+        // Frosted glass: the place alone, small and blurred, for the windows' glass to show.
+        val blur = if (st == null && desktop.panels.any { it.isShown }) frost?.let { f ->
+            f.begin(e, fbo.width, fbo.height)
+            drawPlace(e, dim, flash)
+            f.end(e)
+        } ?: 0 else 0
+        fbo.bind()
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         if (st != null) {
             drawStream(st[e], dim)
             if (stream?.showWindows == true) {
@@ -370,20 +382,25 @@ class VrRenderer(
             fbo.finish()
             return
         }
+        drawPlace(e, dim, flash)
+        for (l in layers) l.glDraw(viewProj, eye, dim, panelLight)
+        desktop.draw(viewProj, eye, dim, panelLight, blur, fbo.width, fbo.height)
+        drawHands(eye, dim)
+        drawPointers(eye)
+        fbo.finish()
+    }
+
+    /** The place (or the camera) and its solid objects, for the eye whose matrices are set. */
+    private fun drawPlace(e: Int, dim: Float, flash: Float) {
         val def: EnvDef = env.current
         if (def.kind == EnvKind.CAMERA) drawPassthrough(e, dim * envDimNow, 1f)
         else {
-            env.draw(viewProj, viewRot, proj, eye, time, dim * envDimNow, floorY, flash)
+            env.draw(viewProj, viewRot, proj, eyePos, time, dim * envDimNow, floorY, flash)
             // Walking near the play-area edge: the real room fades in so you do not hit anything.
             val b = boundaryFade
             if (b > 0.01f) drawPassthrough(e, dim, b)
         }
-        drawSolids(eye, dim)
-        for (l in layers) l.glDraw(viewProj, eye, dim, panelLight)
-        desktop.draw(viewProj, eye, dim, panelLight)
-        drawHands(eye, dim)
-        drawPointers(eye)
-        fbo.finish()
+        drawSolids(eyePos, dim)
     }
 
     /** The SteamVR picture for one eye, filling the view. */
@@ -613,6 +630,7 @@ class VrRenderer(
         layers.clear()
         for (e in 0..1) { meshes[e]?.release(); eyes[e]?.release() }
         reticle.release(); distortion.release(); solid.release(); quad.release(); box.release()
+        frost?.release(); frost = null
         handProg.release()
         for (i in 0..1) { handMeshes[i]?.release(); handMeshes[i] = null }
         passProg?.release(); passProg = null

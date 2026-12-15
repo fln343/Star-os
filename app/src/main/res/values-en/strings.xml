@@ -24,6 +24,7 @@
     <string name="menu_starvr">Star VR</string>
     <string name="home_change">Change</string>
     <string name="home_all">All</string>
+    <string name="home_less">Less</string>
     <string name="tab_play">Play</string>
     <string name="tab_watch">Watch</string>
     <string name="tab_social">Social</string>

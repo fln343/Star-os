@@ -200,7 +200,7 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     }
 
     /** Draws every window for one eye. Depth is tested against the place but not written. */
-    fun draw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray) {
+    fun draw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray, blur: Int = 0, eyeW: Int = 1, eyeH: Int = 1) {
         val list = panels.filter { it.isShown }
         if (list.isEmpty()) return
         val sorted = list.sortedWith(compareBy<Panel> { it.onTop }.thenByDescending { (it.geometry.position - eye).length() })
@@ -210,6 +210,10 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         program.use()
         program.i1("uTex", 0)
         program.f3("uLight", light[0], light[1], light[2])
+        program.i1("uBlur", 1)
+        program.f2("uInvEye", 1f / eyeW, 1f / eyeH)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, blur)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         for (p in sorted) {
             if (p.onTop) GLES30.glDisable(GLES30.GL_DEPTH_TEST) else GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -221,8 +225,13 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
             program.f1("uArc", g.arc)
             program.f1("uRadius", min(p.cornerRadius, min(g.width, g.height) * 0.25f))
             program.f1("uOpacity", p.opacity)
-            program.f1("uHover", p.hover)
+            // Glass windows draw their own light edge; a glow round the whole window area would show
+            // as a box around the home (its clock and status sit outside the glass).
+            program.f1("uHover", if (p.host.frostRects.isEmpty()) p.hover else 0f)
             program.f1("uDim", dim * p.dim)
+            program.f1("uBgDim", p.dim)
+            program.f2("uPx", p.host.logicalW.toFloat(), p.host.logicalH.toFloat())
+            setFrost(if (blur != 0) p.host.frostRects else NO_FROST)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, p.texture!!.texture)
             grid.draw()
         }
@@ -231,7 +240,25 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    private val frostRect = FloatArray(PanelHost.MAX_FROST * 4)
+    private val frostRad = FloatArray(PanelHost.MAX_FROST)
+
+    /** A window's glass areas (see PanelHost.frostRects) for panel.frag. */
+    private fun setFrost(r: FloatArray) {
+        val n = minOf(r.size / 5, PanelHost.MAX_FROST)
+        for (i in 0 until n) {
+            for (k in 0..3) frostRect[i * 4 + k] = r[i * 5 + k]
+            frostRad[i] = r[i * 5 + 4]
+        }
+        GLES30.glUniform1i(program.loc("uFrostN"), n)
+        if (n > 0) {
+            GLES30.glUniform4fv(program.loc("uFrostRect"), n, frostRect, 0)
+            GLES30.glUniform1fv(program.loc("uFrostRad"), n, frostRad, 0)
+        }
+    }
+
     companion object {
+        private val NO_FROST = FloatArray(0)
         /** Windows that pop in and shrink away (not the dock, the boot logo or notices). */
         private val POPS = setOf(Panel.Kind.WINDOW, Panel.Kind.HOME, Panel.Kind.KEYBOARD)
     }

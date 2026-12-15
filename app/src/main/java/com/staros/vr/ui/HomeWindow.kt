@@ -3,7 +3,9 @@ package com.staros.vr.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.text.format.DateFormat
+import android.widget.TextView
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -21,9 +23,12 @@ import com.staros.vr.env.Environments
 import com.staros.vr.env.PhotoPlace
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
+import com.staros.vr.panel.frost
 import com.staros.vr.web.WebApp
 import com.staros.vr.web.WebCatalog
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -36,8 +41,12 @@ import java.util.concurrent.Executors
 class HomeWindow(private val sys: StarSystem) {
     private val ctx = sys.ui
     private val lang = sys.settings.language
+    /** The app's language (the date is written in it). */
+    private val locale: Locale = ctx.resources.configuration.locales[0]
     val window: VrWindow
     private val frame: WindowFrame
+    /** The whole window: the clock and the phone's status float above the glass, as in the approved look. */
+    private val root = FrameLayout(ctx)
     private val pageHost = FrameLayout(ctx)
     private val pages = HashMap<Page, View>()
     var page = Page.HOME
@@ -57,45 +66,79 @@ class HomeWindow(private val sys: StarSystem) {
     private val thumbs = Executors.newSingleThreadExecutor()
     private var starVr: StarVrPage? = null
     private var overlay: View? = null
+    private var glassAnim: android.animation.ValueAnimator? = null
 
     enum class Page { HOME, LIBRARY, STARVR, WEB, PLACES, SETTINGS, ABOUT }
     enum class Section { WATCH, PLAY, SOCIAL, SITES, PHONE }
-    private class Sec(val box: View, val grid: TileGrid)
+    /** A section of the apps page; [allText] is its "الكل / أقل" link. */
+    private class Sec(val box: View, val grid: TileGrid, val allText: TextView?) { var more = false }
+    /** Sections opened with "الكل" (they show every app, not just the first row). */
+    private val expanded = HashSet<Section>()
 
     // Declared before init: Kotlin initialises properties in source order, and init already uses these.
-    private val clock = ctx.label("", 46f, bold = true, gravity = Gravity.CENTER).apply {
+    private val clock = ctx.label("", 54f, bold = true, gravity = Gravity.CENTER).apply {
         layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR
+        includeFontPadding = false
+        strongShadow()
     }
-    private val date = ctx.label("", 15f, Ui.TEXT2, gravity = Gravity.CENTER)
-    private val greeting = ctx.label("", 28f, bold = true)
+    private val date = ctx.label("", 15f, bold = true, gravity = Gravity.CENTER).apply { alpha = 0.95f; strongShadow() }
+    private val greeting = ctx.label("", 26f, bold = true)
     private val statusWifi = ctx.glyphView(Glyph.Kind.WIFI, 24)
     private val statusPad = ctx.glyphView(Glyph.Kind.GAMEPAD, 24)
-    private val statusFps = ctx.label("", 16f, Ui.ACCENT)
-    private val statusBattery = ctx.label("", 19f, bold = true)
-    private val continueBox = ctx.vbox(14)
+    private val statusFps = ctx.label("", 17f, bold = true)
+    private val statusBattery = ctx.label("", 20f, bold = true)
+    private val continueBox = ctx.vbox(12)
     private val ring = BatteryRing(ctx)
-    private val ringPercent = ctx.label("", 24f, bold = true, gravity = Gravity.CENTER)
-    private val ringSub = ctx.label("", 13f, Ui.TEXT2, gravity = Gravity.CENTER)
-    private val padRow = ctx.label("", 15f)
-    private val handsRow = ctx.label("", 15f)
-    private val netRow = ctx.label("", 15f)
+    private val ringPercent = ctx.label("", 24f, bold = true, gravity = Gravity.CENTER).apply { includeFontPadding = false }
+    private val ringSub = ctx.label("", 12f, bold = true, gravity = Gravity.CENTER).apply { alpha = 0.9f; includeFontPadding = false }
+    private val padRow = ctx.label("", 13.5f, bold = true)
+    private val handsRow = ctx.label("", 13.5f, bold = true)
+    private val netRow = ctx.label("", 13.5f, bold = true)
     private val placeImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val placeName = ctx.label("", 17f, bold = true)
-    private val suggestGrid by lazy { TileGrid(ctx, 8, 6, 138) }
+    private val placeName = ctx.label("", 15f, bold = true)
+    private val suggestGrid by lazy { TileGrid(ctx, 8, 0, 104, 110) }
 
     init {
         frame = WindowFrame(ctx, ctx.getString(R.string.app_name), closable = false)
         frame.content.addView(pageHost, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-        window = sys.open(Panel.Kind.HOME, frame, 1220, 780,
-            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = 2.05f, width = 2.05f, aspect = 780f / 1220f,
+        root.addView(ctx.vbox(4) {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(clock)
+            addView(date)
+        }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(14) })
+        root.addView(statusPill(), FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(56), Gravity.TOP or Gravity.RIGHT).apply { topMargin = ctx.dp(20) })
+        root.addView(frame, FrameLayout.LayoutParams(ctx.dp(WIN_W), ctx.dp(HOME_H + WindowFrame.BAR_DP),
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(WIN_TOP) })
+        window = sys.open(Panel.Kind.HOME, root, PANEL_W, PANEL_H,
+            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = 2.05f, width = 2.05f * PANEL_W / WIN_W, aspect = PANEL_H.toFloat() / PANEL_W,
                 curved = sys.settings.curvedByDefault, curvature = sys.settings.curvature), visible = false)
         window.frame = frame
         frame.curved = sys.settings.curvedByDefault
         frame.actions = window.actions(onClose = {})
+        clock.every(15_000, sys) { tickClock(); refreshStatus() }
         show(Page.HOME)
         sys.apps.listen { refreshApps() }
         sys.apps.start()
     }
+
+    /** The glass pill with the network and the battery (top right, above the window). */
+    private fun statusPill() = ctx.hbox(18) {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        setPadding(dp(24), 0, dp(24), 0)
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x42FFFFFF, 0x1FFFFFFF)).apply {
+            cornerRadius = dp(28).toFloat(); setStroke(dp(1), Ui.GLASS_EDGE)
+        }
+        frost(dp(28).toFloat())
+        addView(statusFps)
+        addView(statusPad)
+        addView(statusWifi)
+        addView(ctx.hbox(8) {
+            addView(ctx.glyphView(Glyph.Kind.BATTERY, 26))
+            addView(statusBattery)
+        })
+    }
+
+    private fun TextView.strongShadow() = setShadowLayer(ctx.dp(6).toFloat(), 0f, ctx.dp(1).toFloat(), 0xC0000000.toInt())
 
     fun show(p: Page) {
         page = p
@@ -108,10 +151,26 @@ class HomeWindow(private val sys: StarSystem) {
             v.alpha = 0f; v.translationY = ctx.dp(14).toFloat()
             v.animate().alpha(1f).translationY(0f).setDuration(220).start()
         }
+        glassHeight(if (p == Page.HOME) HOME_H else PAGE_H)
         if (p == Page.HOME) refreshHome()
         if (p == Page.STARVR) starVr?.onShown()
         if (p == Page.SETTINGS) (v.tag as? SettingsPage)?.onShown()
         onPageChanged?.invoke()
+    }
+
+    /** The home is shorter than the other pages (as in the approved look): the glass grows or shrinks smoothly. */
+    private fun glassHeight(dpH: Int) {
+        val lp = frame.layoutParams ?: return
+        val to = ctx.dp(dpH + WindowFrame.BAR_DP)
+        if (lp.height == to) return
+        glassAnim?.cancel()
+        if (!frame.isAttachedToWindow) { lp.height = to; frame.layoutParams = lp; return }
+        glassAnim = android.animation.ValueAnimator.ofInt(lp.height, to).apply {
+            duration = 260
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { a -> lp.height = a.animatedValue as Int; frame.layoutParams = lp }
+            start()
+        }
     }
 
     /** The apps page, scrolled to one of its sections (the dock's "شاهد" and "العب"). */
@@ -169,13 +228,13 @@ class HomeWindow(private val sys: StarSystem) {
         Page.ABOUT -> titled(R.string.menu_about, buildAbout())
     }
 
-    private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(34), ctx.dp(10), ctx.dp(34), ctx.dp(30)) }
+    private fun pagePadding(v: View): ScrollView = ctx.scroll(v).also { v.setPadding(ctx.dp(28), ctx.dp(4), ctx.dp(28), ctx.dp(24)) }
 
     /** A page's name on top (on the reading side), the page under it. */
     private fun titled(title: Int, body: View, end: View? = null): View = ctx.vbox {
-        addView(ctx.hbox(16) {
-            setPadding(dp(34), dp(24), dp(34), dp(6))
-            addView(ctx.label(ctx.getString(title), 30f, bold = true), lp(0, Ui.WRAP, 1f))
+        addView(ctx.hbox(12) {
+            setPadding(dp(28), dp(22), dp(28), dp(8))
+            addView(ctx.label(ctx.getString(title), 26f, bold = true), lp(0, Ui.WRAP, 1f))
             if (end != null) addView(end)
         }, lp(Ui.MATCH, Ui.WRAP))
         addView(body, lp(Ui.MATCH, 0, 1f))
@@ -183,108 +242,102 @@ class HomeWindow(private val sys: StarSystem) {
 
     // ---------------------------------------------------------------- home page
 
-    private fun card(block: LinearLayout.() -> Unit): LinearLayout = ctx.vbox {
-        background = round(0x14FFFFFF, ctx.dp(28).toFloat(), ctx.dp(1), 0x26FFFFFF)
-        setPadding(dp(24), dp(20), dp(24), dp(20))
+    /** A card on the glass: a little lighter, a thin light edge (the approved look). */
+    private fun plat(padTop: Int = 18, padBottom: Int = 18, block: LinearLayout.() -> Unit): LinearLayout = ctx.vbox(12) {
+        background = round(Ui.CARD, ctx.dp(28).toFloat(), ctx.dp(1), Ui.CARD_EDGE)
+        setPadding(dp(22), dp(padTop), dp(22), dp(padBottom))
         block()
     }
 
-    private fun cardTitle(g: Glyph.Kind, text: Int) = ctx.hbox(10) {
-        addView(ctx.glyphView(g, 22))
-        addView(ctx.label(ctx.getString(text), 19f, bold = true))
+    /** A card's title: a small line icon and bold words, and an optional link at the far end. */
+    private fun head(g: Glyph.Kind, text: Int, end: View? = null) = ctx.hbox(9) {
+        addView(ctx.glyphView(g, 20))
+        addView(ctx.label(ctx.getString(text), 18f, bold = true), lp(0, Ui.WRAP, 1f))
+        if (end != null) addView(end)
     }
 
-    private fun link(text: String, onClick: () -> Unit) = ctx.hbox(4) {
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = ctx.pressable(16f, normal = android.graphics.Color.TRANSPARENT)
+    /** "كل التطبيقات ‹": bold words and a chevron that points the way you read. */
+    private fun link(text: String, sp: Float = 14f, onClick: () -> Unit) = ctx.hbox(4) {
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+        background = ctx.pressable(14f, normal = android.graphics.Color.TRANSPARENT)
         isClickable = true; isFocusable = true
         contentDescription = text
-        addView(ctx.label(text, 16f, Ui.TEXT2))
-        addView(ctx.glyphView(Glyph.Kind.CHEVRON, 16, Ui.TEXT2).apply { if (layoutDirection == View.LAYOUT_DIRECTION_RTL) scaleX = -1f })
+        alpha = 0.92f
+        addView(ctx.label(text, sp, bold = true))
+        addView(ctx.glyphView(Glyph.Kind.NEXT, sp.toInt()))
         setOnClickListener { onClick() }
     }
 
     private fun buildHome(): View {
-        val status = ctx.hbox(14) {
-            setPadding(dp(20), 0, dp(22), 0)
-            background = round(0x1FFFFFFF, ctx.dp(26).toFloat(), ctx.dp(1), 0x33FFFFFF)
-            addView(statusFps)
-            addView(statusPad)
-            addView(statusWifi)
-            addView(ctx.glyphView(Glyph.Kind.BATTERY, 26))
-            addView(statusBattery)
+        val cont = plat {
+            addView(head(Glyph.Kind.PLAY, R.string.home_continue))
+            addView(continueBox, lp(Ui.MATCH, 0, 1f))
         }
-        val header = FrameLayout(ctx).apply {
-            addView(ctx.hbox(10) {
-                addView(greeting)
-                addView(ctx.glyphView(Glyph.Kind.SPARK, 22))
-            }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.START or Gravity.CENTER_VERTICAL))
-            addView(ctx.vbox {
-                gravity = Gravity.CENTER_HORIZONTAL
-                addView(clock)
-                addView(date)
-            }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
-            addView(status, FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(52), Gravity.END or Gravity.CENTER_VERTICAL))
-        }
-        val cont = card {
-            addView(cardTitle(Glyph.Kind.PLAY, R.string.home_continue))
-            addView(continueBox, lp(Ui.MATCH, 0, 1f) { topMargin = dp(12) })
-        }
-        fun statusLine(g: Glyph.Kind, text: View) = ctx.hbox(10) {
-            addView(ctx.glyphView(g, 20, Ui.TEXT2))
+        fun statusLine(g: Glyph.Kind, text: View) = ctx.hbox(7) {
+            addView(ctx.glyphView(g, 17))
             addView(text)
         }
-        val device = card {
-            addView(cardTitle(Glyph.Kind.BATTERY, R.string.home_device))
-            addView(ctx.hbox(18) {
+        val device = plat {
+            addView(head(Glyph.Kind.BATTERY, R.string.home_device))
+            addView(ctx.hbox(14) {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(FrameLayout(ctx).apply {
                     addView(ring, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-                    addView(ctx.vbox {
+                    addView(ctx.vbox(2) {
                         gravity = Gravity.CENTER
                         addView(ringPercent.apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR })
                         addView(ringSub)
                     }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
-                }, lp(dp(142), dp(142)))
-                addView(ctx.vbox(14) {
+                }, lp(dp(98), dp(98)))
+                addView(ctx.vbox(9) {
                     addView(statusLine(Glyph.Kind.GAMEPAD, padRow))
                     addView(statusLine(Glyph.Kind.HAND, handsRow))
                     addView(statusLine(Glyph.Kind.WIFI, netRow))
                 }, lp(0, Ui.WRAP, 1f))
-            }, lp(Ui.MATCH, 0, 1f) { topMargin = dp(10) })
+            }, lp(Ui.MATCH, 0, 1f))
         }
-        val place = card {
-            addView(cardTitle(Glyph.Kind.LANDSCAPE, R.string.home_place_title))
+        val place = plat {
+            addView(head(Glyph.Kind.PLACE, R.string.home_place_title))
             addView(FrameLayout(ctx).apply {
                 background = round(0x22FFFFFF, ctx.dp(18).toFloat())
+                foreground = round(android.graphics.Color.TRANSPARENT, ctx.dp(18).toFloat(), ctx.dp(1), 0x66FFFFFF)
                 clipToOutline = true
                 addView(placeImg, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-            }, lp(Ui.MATCH, 0, 1f) { topMargin = dp(12) })
+            }, lp(Ui.MATCH, dp(84)))
             addView(ctx.hbox(10) {
                 addView(placeName, lp(0, Ui.WRAP, 1f))
-                addView(ctx.pill(ctx.getString(R.string.home_change)) { show(Page.PLACES) }.apply { layoutParams = lp(Ui.WRAP, dp(44)) })
-            }, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(12) })
+                addView(LinearLayout(ctx).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14), 0, dp(14), 0)
+                    background = ctx.pressable(15f, normal = 0x33FFFFFF)
+                    isClickable = true; isFocusable = true
+                    contentDescription = ctx.getString(R.string.home_change)
+                    addView(ctx.label(ctx.getString(R.string.home_change), 13.5f, bold = true))
+                    setOnClickListener { show(Page.PLACES) }
+                }, lp(Ui.WRAP, dp(30)))
+            }, lp(Ui.MATCH, Ui.WRAP))
         }
-        val suggested = card {
-            addView(ctx.hbox(10) {
-                addView(ctx.glyphView(Glyph.Kind.SPARK, 22))
-                addView(ctx.label(ctx.getString(R.string.home_suggested), 19f, bold = true), lp(0, Ui.WRAP, 1f))
+        val suggested = plat(padTop = 16) {
+            addView(ctx.hbox(9) {
+                addView(ctx.glyphView(Glyph.Kind.SPARK, 20))
+                addView(ctx.label(ctx.getString(R.string.home_suggested), 18f, bold = true), lp(0, Ui.WRAP, 1f))
                 addView(link(ctx.getString(R.string.home_all_apps)) { show(Page.LIBRARY) })
             })
-            addView(suggestGrid, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(12) })
+            addView(suggestGrid, lp(Ui.MATCH, Ui.WRAP))
         }
         val col = ctx.vbox(18) {
-            setPadding(dp(34), dp(20), dp(34), dp(28))
-            addView(header, lp(Ui.MATCH, dp(96)))
-            addView(ctx.hbox(18) {
-                gravity = Gravity.TOP
-                addView(cont, lp(0, Ui.MATCH, 1.3f))
-                addView(device, lp(0, Ui.MATCH, 1f))
-                addView(place, lp(0, Ui.MATCH, 1f))
-            }, lp(Ui.MATCH, dp(272)))
+            setPadding(dp(28), dp(22), dp(28), dp(22))
+            addView(ctx.hbox(10) {
+                addView(greeting)
+                addView(ctx.glyphView(Glyph.Kind.SPARK, 22))
+            })
+            addView(ctx.hbox(20) {
+                addView(cont, lp(0, Ui.MATCH, 510f))
+                addView(device, lp(0, Ui.MATCH, 267f))
+                addView(place, lp(0, Ui.MATCH, 267f))
+            }, lp(Ui.MATCH, dp(196)))
             addView(suggested, lp(Ui.MATCH, Ui.WRAP))
         }
-        clock.every(15_000, sys) { tickClock(); refreshStatus() }
         return ctx.scroll(col)
     }
 
@@ -346,52 +399,51 @@ class HomeWindow(private val sys: StarSystem) {
         val recent = sys.recentApps.mapNotNull { e -> item(e.key)?.let { it to e.at } }
         val first = recent.firstOrNull()
         if (first == null) {
-            continueBox.addView(ctx.label(ctx.getString(R.string.home_continue_empty), 16f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
+            continueBox.addView(ctx.label(ctx.getString(R.string.home_continue_empty), 15f, Ui.TEXT2, lines = 3), lp(Ui.MATCH, Ui.WRAP))
             return
         }
         val (last, at) = first
-        continueBox.addView(ctx.hbox(18) {
-            addView(iconFor(last), lp(dp(96), dp(96)))
+        continueBox.addView(ctx.hbox(16) {
+            addView(iconFor(last), lp(dp(76), dp(76)))
             addView(ctx.vbox(4) {
-                addView(ctx.label(last.name, 24f, bold = true))
-                addView(ctx.label(ctx.getString(R.string.home_opened, agoText(at)), 15f, Ui.TEXT2))
+                addView(ctx.label(last.name, 21f, bold = true))
+                addView(ctx.label(ctx.getString(R.string.home_opened, agoText(at)), 14f).apply { alpha = 0.9f })
             }, lp(0, Ui.WRAP, 1f))
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(24), 0, dp(20), 0)
+                setPadding(dp(22), 0, dp(22), 0)
                 background = lightPill()
                 isClickable = true; isFocusable = true
                 contentDescription = ctx.getString(R.string.home_continue_go)
-                addView(ctx.label(ctx.getString(R.string.home_continue_go), 18f, Ui.INK, bold = true))
-                addView(ctx.glyphView(Glyph.Kind.CHEVRON, 18, Ui.INK).apply { if (layoutDirection == View.LAYOUT_DIRECTION_RTL) scaleX = -1f },
-                    lp(dp(18), dp(18)) { marginStart = dp(8) })
+                addView(ctx.label(ctx.getString(R.string.home_continue_go), 16f, Ui.INK, bold = true))
+                addView(ctx.glyphView(Glyph.Kind.NEXT, 16, Ui.INK), lp(dp(16), dp(16)) { marginStart = dp(8) })
                 setOnClickListener { last.open() }
-            }, lp(Ui.WRAP, dp(54)))
+            }, lp(Ui.WRAP, dp(46)))
         }, lp(Ui.MATCH, Ui.WRAP))
         val before = recent.drop(1).take(3)
         if (before.isEmpty()) return
-        continueBox.addView(ctx.hbox(10) {
-            addView(ctx.label(ctx.getString(R.string.home_before), 15f, Ui.TEXT2))
-            for ((b, _) in before) addView(ctx.hbox(8) {
-                setPadding(dp(8), 0, dp(14), 0)
-                background = ctx.pressable(20f)
+        continueBox.addView(ctx.hbox(8) {
+            addView(ctx.label(ctx.getString(R.string.home_before), 13.5f, bold = true))
+            for ((b, _) in before) addView(ctx.hbox(6) {
+                setPaddingRelative(dp(4), 0, dp(11), 0)
+                background = ctx.pressable(15f, normal = 0x24FFFFFF)
                 isClickable = true; isFocusable = true
                 contentDescription = b.name
-                addView(iconFor(b), lp(dp(28), dp(28)))
-                addView(ctx.label(b.name, 15f))
+                addView(iconFor(b).apply { foreground = null }, lp(dp(22), dp(22)))
+                addView(ctx.label(b.name, 13.5f, bold = true))
                 setOnClickListener { b.open() }
-            }, lp(Ui.WRAP, dp(42)))
+            }, lp(Ui.WRAP, dp(30)))
         }, lp(Ui.MATCH, Ui.WRAP))
     }
 
     /** White pill with dark text (the main action on a card). */
     private fun lightPill() = android.graphics.drawable.StateListDrawable().apply {
-        val r = ctx.dp(27).toFloat()
+        val r = ctx.dp(23).toFloat()
         addState(intArrayOf(android.R.attr.state_pressed), round(0xFFD5D9E8.toInt(), r))
         addState(intArrayOf(android.R.attr.state_hovered), round(0xFFFFFFFF.toInt(), r, ctx.dp(3), 0x668FB4FF))
         addState(intArrayOf(android.R.attr.state_focused), round(0xFFFFFFFF.toInt(), r, ctx.dp(2), Ui.ACCENT))
-        addState(intArrayOf(), round(0xF2FFFFFF.toInt(), r))
+        addState(intArrayOf(), round(0xFFFFFFFF.toInt(), r))
     }
 
     /** Eight to try: your pinned apps first, then Star OS's favourites. */
@@ -402,27 +454,32 @@ class HomeWindow(private val sys: StarSystem) {
             listOf("web:youtube", "web:xbox", "web:netflix", "roblox", "chess", "web:whatsapp", "web:shahid", "web:tiktok", "steamvr", "web:gmail")
         for (k in keys.distinct()) {
             if (grid.childCount >= 8) break
-            item(k)?.let { grid.addView(tileFor(it, 92)) }
+            item(k)?.let { grid.addView(tileFor(it, 72)) }
         }
     }
 
     private fun tickClock() {
         val c = Calendar.getInstance()
-        clock.text = DateFormat.format(if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm", c)
-        date.text = DateFormat.format("EEEE d MMMM", c)
+        val t = if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm"
+        // The time in Latin digits, the day and month in the app's language (as in the approved look).
+        clock.text = SimpleDateFormat(t, Locale.US).format(c.time)
+        date.text = SimpleDateFormat("EEEE d MMMM", locale).format(c.time)
         val h = c.get(Calendar.HOUR_OF_DAY)
         greeting.text = ctx.getString(R.string.home_hi, ctx.getString(if (h in 5..11) R.string.home_morning else R.string.home_evening))
     }
 
-    /** Battery, network, controller and hands, on the header pill and the device card. */
+    /** "85%": Latin digits, as in the approved look. */
+    private fun percent(p: Int) = String.format(Locale.US, "%d%%", p)
+
+    /** Battery, network, controller and hands, on the status pill and the device card. */
     fun refreshStatus() {
         val b = PhoneStatus.battery(ctx)
         val low = b != null && b.percent <= 15 && !b.charging
-        statusBattery.text = b?.let { ctx.getString(R.string.status_percent, it.percent) } ?: ""
+        statusBattery.text = b?.let { percent(it.percent) } ?: ""
         statusBattery.setTextColor(if (low) Ui.DANGER else Ui.TEXT)
         ring.percent = b?.percent ?: 0
         ring.low = low
-        ringPercent.text = b?.let { ctx.getString(R.string.status_percent, it.percent) } ?: "–"
+        ringPercent.text = b?.let { percent(it.percent) } ?: "–"
         ringSub.text = ctx.getString(if (b?.charging == true) R.string.home_charging else R.string.home_battery)
         val net = PhoneStatus.net(ctx)
         statusWifi.alpha = if (net == PhoneStatus.Net.NONE) 0.3f else 1f
@@ -466,41 +523,56 @@ class HomeWindow(private val sys: StarSystem) {
 
     // ---------------------------------------------------------------- apps page
     private fun buildLibrary(): View {
-        val search = InputField(ctx, sys, ctx.getString(R.string.apps_search), onSubmit = {}, onChange = { libraryQuery = it; fillLibrary() })
+        val search = InputField(ctx, sys, ctx.getString(R.string.apps_search), onSubmit = {}, onChange = { libraryQuery = it; fillLibrary() }).compact()
         searchField = search
         val tabs = Choices(ctx, listOf(ctx.getString(R.string.lib_all), ctx.getString(R.string.lib_games),
             ctx.getString(R.string.lib_apps), ctx.getString(R.string.lib_hidden)), libraryFilter) { libraryFilter = it; fillLibrary() }
         libraryTabs = tabs
         val none = ctx.label(ctx.getString(R.string.apps_none), 17f, Ui.TEXT2, lines = 2).apply { setPadding(dp(4), dp(20), dp(4), dp(8)) }
         libraryNone = none
-        val col = ctx.vbox {
-            addSection(Section.WATCH, Glyph.Kind.FILM, R.string.tab_watch, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
-            addSection(Section.PLAY, Glyph.Kind.GAMEPAD, R.string.tab_play, link(ctx.getString(R.string.home_all)) { show(Page.STARVR) })
-            addSection(Section.SOCIAL, Glyph.Kind.SMILE, R.string.tab_social, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
-            addSection(Section.SITES, Glyph.Kind.GLOBE, R.string.apps_sites, link(ctx.getString(R.string.home_all)) { show(Page.WEB) })
+        /** "الكل": opens the rest of a section in place (then "أقل" closes it), or the page with more. */
+        fun all(s: Section, go: () -> Unit) = link(ctx.getString(R.string.home_all), 13.5f) {
+            val sec = sections[s]
+            if (sec != null && (sec.more || s in expanded)) {
+                if (!expanded.remove(s)) expanded += s
+                fillLibrary()
+            } else go()
+        }
+        val col = ctx.vbox(12) {
+            addSection(Section.WATCH, Glyph.Kind.FILM, R.string.tab_watch, all(Section.WATCH) { show(Page.WEB) })
+            addSection(Section.PLAY, Glyph.Kind.GAMEPAD, R.string.tab_play, all(Section.PLAY) { show(Page.STARVR) })
+            addSection(Section.SOCIAL, Glyph.Kind.CHAT, R.string.tab_social, all(Section.SOCIAL) { show(Page.WEB) })
+            addSection(Section.SITES, Glyph.Kind.GLOBE, R.string.apps_sites, all(Section.SITES) { show(Page.WEB) })
             addSection(Section.PHONE, Glyph.Kind.GRID, R.string.apps_phone, tabs)
-            addView(ctx.label(ctx.getString(R.string.lib_note), 15f, Ui.TEXT2, lines = 2).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+            addView(ctx.label(ctx.getString(R.string.lib_note), 14f, Ui.TEXT2, lines = 2).apply { setPadding(dp(6), dp(4), dp(6), 0) })
             addView(none)
         }
         val sc = pagePadding(col)
         libraryScroll = sc
         fillLibrary()
-        return titled(R.string.apps_title, sc, search.apply { layoutParams = lp(ctx.dp(420), ctx.dp(52)) })
+        return titled(R.string.apps_title, sc, search.apply { layoutParams = lp(ctx.dp(300), ctx.dp(44)) })
     }
 
+    /** A section of the apps page: a line icon, its name, a soft line fading out, and "الكل ‹" (the approved look). */
     private fun LinearLayout.addSection(s: Section, g: Glyph.Kind, title: Int, end: View) {
-        val grid = TileGrid(ctx, 6, 8, 146)
-        val box = ctx.vbox {
-            addView(ctx.hbox(12) {
-                setPadding(dp(4), dp(16), dp(4), dp(8))
-                addView(ctx.glyphView(g, 24))
-                addView(ctx.label(ctx.getString(title), 22f, bold = true))
-                addView(View(ctx).apply { setBackgroundColor(Ui.LINE) }, lp(0, dp(1), 1f) { marginStart = dp(10); marginEnd = dp(10) })
+        val grid = TileGrid(ctx, 6, 4, 96, 110)
+        val rtl = ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val box = ctx.vbox(6) {
+            addView(ctx.hbox(10) {
+                setPadding(dp(4), dp(6), dp(4), dp(2))
+                addView(ctx.glyphView(g, 20))
+                addView(ctx.label(ctx.getString(title), 19f, bold = true))
+                addView(View(ctx).apply {
+                    background = GradientDrawable(if (rtl) GradientDrawable.Orientation.RIGHT_LEFT else GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(0x4DFFFFFF, 0x00FFFFFF))
+                }, lp(0, dp(1), 1f) { marginStart = dp(12); marginEnd = dp(12) })
                 addView(end)
             }, lp(Ui.MATCH, Ui.WRAP))
-            addView(grid, lp(Ui.MATCH, Ui.WRAP))
+            addView(grid, lp(Ui.MATCH, Ui.WRAP) { marginStart = dp(6); marginEnd = dp(6) })
         }
-        sections[s] = Sec(box, grid)
+        // The link's words are its first child (see link()); the phone section has its filter instead.
+        val allText = if (s == Section.PHONE) null else (end as? LinearLayout)?.getChildAt(0) as? TextView
+        sections[s] = Sec(box, grid, allText)
         addView(box, lp(Ui.MATCH, Ui.WRAP))
     }
 
@@ -517,17 +589,23 @@ class HomeWindow(private val sys: StarSystem) {
         fun fill(s: Section, items: List<Item>) {
             val sec = sections[s] ?: return
             sec.grid.removeAllViews()
-            for (it in items) if (matches(it.name, it.key)) sec.grid.addView(tileFor(it, 92))
+            val found = items.filter { matches(it.name, it.key) }
+            // One row, as in the approved look; "الكل" opens the rest. A search shows everything it finds.
+            val open = q.isNotEmpty() || s in expanded
+            for (it in if (open) found else found.take(ROW)) sec.grid.addView(tileFor(it, 66))
+            sec.more = found.size > ROW
+            sec.allText?.text = ctx.getString(if (q.isEmpty() && s in expanded && sec.more) R.string.home_less else R.string.home_all)
         }
         fun web(ids: List<String>) = ids.mapNotNull { WebCatalog.byId(it) }.map { webItem(it) }
         fill(Section.WATCH, web(HomeSections.WATCH))
         val play = ArrayList<Item>()
+        // The approved order: Xbox, SteamVR, Roblox, 3D chess, Star VR, Chess.com.
         play += web(HomeSections.PLAY_WEB)
-        // Xbox games you played go straight into the game (Xbox's real icon, the game's name).
-        for (g in sys.recentGames.take(4)) play += Item("xbox:${g.key}", g.title, "xbox.com", null) { sys.openRecentGame(g) }
         listOf("steamvr", "roblox", "chess").mapNotNullTo(play) { item(it) }
         play += Item("starvr", ctx.getString(R.string.menu_starvr), null, starBitmap()) { show(Page.STARVR) }
         play += web(listOf("chess"))
+        // Xbox games you played go straight into the game (Xbox's real icon, the game's name).
+        for (g in sys.recentGames.take(4)) play += Item("xbox:${g.key}", g.title, "xbox.com", null) { sys.openRecentGame(g) }
         fill(Section.PLAY, play)
         fill(Section.SOCIAL, web(HomeSections.SOCIAL))
         val sites = ArrayList<Item>()
@@ -544,7 +622,7 @@ class HomeWindow(private val sys: StarSystem) {
                 pass && matches(a.label, a.packageName)
             }
             phone.grid.removeAllViews()
-            for (a in list) phone.grid.addView(ctx.tile(a.label, a.icon, 92) { appSheet(a) })
+            for (a in list) phone.grid.addView(ctx.tile(a.label, a.icon, 66) { appSheet(a) })
             if (list.isEmpty() && q.isEmpty()) phone.grid.addView(ctx.label(ctx.getString(R.string.lib_empty), 16f, Ui.TEXT2, lines = 2))
         }
         var any = false
@@ -575,6 +653,7 @@ class HomeWindow(private val sys: StarSystem) {
         val box = ctx.vbox(12) {
             setPadding(dp(28), dp(24), dp(28), dp(24))
             background = ctx.glass(26f, Ui.SHEET, Ui.SHEET_TOP)
+            frost(dp(26).toFloat())
             addView(ctx.hbox(16) {
                 addView(ImageView(ctx).apply { setImageDrawable(BitmapDrawable(resources, a.icon)) }, lp(dp(64), dp(64)))
                 addView(ctx.label(a.label, 22f, bold = true), lp(0, Ui.WRAP, 1f))
@@ -655,6 +734,7 @@ class HomeWindow(private val sys: StarSystem) {
         val box = ctx.vbox(8) {
             setPadding(dp(24), dp(20), dp(24), dp(20))
             background = ctx.glass(26f, Ui.SHEET, Ui.SHEET_TOP)
+            frost(dp(26).toFloat())
             addView(ctx.label(ctx.getString(R.string.web_my_sites_edit), 20f, bold = true))
             for (a in mine) {
                 val iv = ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.GLOBE, 0x59FFFFFF)) }
@@ -783,5 +863,19 @@ class HomeWindow(private val sys: StarSystem) {
             }
         }
         return pagePadding(col)
+    }
+
+    companion object {
+        /** The approved look, in dp: the glass window, the home's height, the other pages' height. */
+        private const val WIN_W = 1140
+        private const val HOME_H = 494
+        private const val PAGE_H = 580
+        /** Room above the window for the clock and the phone's status. */
+        private const val WIN_TOP = 112
+        /** The whole window: the glass, the clock above it, the status pill out to the right. */
+        private const val PANEL_W = WIN_W + 2 * 114
+        private const val PANEL_H = WIN_TOP + PAGE_H + WindowFrame.BAR_DP + 8
+        /** Apps in one row of a section. */
+        private const val ROW = 6
     }
 }

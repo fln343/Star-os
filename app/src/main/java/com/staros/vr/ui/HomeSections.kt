@@ -12,8 +12,9 @@ object HomeSections {
     data class App(val packageName: String, val isGame: Boolean)
 
     val PLAY_WEB = listOf("xbox")
-    val WATCH = listOf("youtube", "netflix", "crunchyroll", "osn", "disney", "shahid", "prime", "spotify")
-    val SOCIAL = listOf("whatsapp", "instagram", "snapchat", "tiktok", "x", "telegram", "discord", "gmail")
+    // In the approved look's order (its first row of six), then the rest.
+    val WATCH = listOf("youtube", "netflix", "shahid", "disney", "osn", "crunchyroll", "prime", "spotify")
+    val SOCIAL = listOf("whatsapp", "snapchat", "tiktok", "instagram", "x", "discord", "telegram", "gmail")
 
     /** The phone's games, minus the ones the person hid. */
     fun games(apps: List<App>, hidden: Set<String>, max: Int): List<String> =

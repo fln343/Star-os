@@ -10,14 +10,15 @@ import com.staros.vr.VrWindow
 import com.staros.vr.env.Environments
 import com.staros.vr.panel.Panel
 import com.staros.vr.panel.PanelGeometry
+import com.staros.vr.panel.frost
 import com.staros.vr.web.WebCatalog
 
 /**
  * The dock under the home window: one curved strip of frosted glass that bends around you, with
  * the places to go (home, apps, watch, play, Xbox, VR, places, settings), each a circle with its
  * name under it; the page you are on is a white circle. A round "new screen" button sits on one
- * side and "tools" (keyboard, your room, arrange, recenter, screenshot) on the other: tools swap
- * the strip's buttons in place, and "back" swaps them back.
+ * side; "tools" (keyboard, your room, arrange, recenter, screenshot) comes in on the other while
+ * you point at the dock: tools swap the strip's buttons in place, and "back" swaps them back.
  */
 class Dock(private val sys: StarSystem) {
     private val ctx = sys.ui
@@ -27,6 +28,11 @@ class Dock(private val sys: StarSystem) {
     private val nav = ctx.hbox(4) { gravity = Gravity.CENTER }
     private val tools = ctx.hbox(4) { gravity = Gravity.CENTER; visibility = View.GONE }
     private val room: LinearLayout
+    private val toolsBtn: FrameLayout
+    private val hideTools = Runnable {
+        if (tools.visibility == View.VISIBLE) return@Runnable
+        toolsBtn.animate().alpha(0f).setDuration(220).withEndAction { toolsBtn.visibility = View.INVISIBLE }.start()
+    }
 
     init {
         item(nav, Go.HOME, Glyph.Kind.HOME, R.string.dock_home) { sys.showHome(HomeWindow.Page.HOME) }
@@ -35,10 +41,8 @@ class Dock(private val sys: StarSystem) {
         item(nav, Go.PLAY, Glyph.Kind.GAMEPAD, R.string.tab_play) { sys.bringHome(); sys.home.showSection(HomeWindow.Section.PLAY) }
         item(nav, Go.XBOX, Glyph.Kind.CLOUD, R.string.dock_xbox) { WebCatalog.byId("xbox")?.let { sys.openWebApp(it) } }
         item(nav, Go.VR, Glyph.Kind.VR, R.string.dock_vr) { sys.showHome(HomeWindow.Page.STARVR) }
-        item(nav, Go.PLACES, Glyph.Kind.LANDSCAPE, R.string.menu_places) { sys.showHome(HomeWindow.Page.PLACES) }
+        item(nav, Go.PLACES, Glyph.Kind.PLACE, R.string.menu_places) { sys.showHome(HomeWindow.Page.PLACES) }
         item(nav, Go.SETTINGS, Glyph.Kind.GEAR, R.string.menu_settings) { sys.showHome(HomeWindow.Page.SETTINGS) }
-        // Xbox shows its real icon once downloaded (the cloud is only there until then).
-        sys.icons.get("xbox.com") { b -> if (b != null) items[Go.XBOX]?.let { circleOf(it).setRoundIcon(b) } }
 
         item(tools, null, Glyph.Kind.BACK, R.string.dock_back) { showTools(false) }
         item(tools, null, Glyph.Kind.KEYBOARD, R.string.dock_keyboard) { sys.toggleKeyboard() }
@@ -50,15 +54,34 @@ class Dock(private val sys: StarSystem) {
 
         val strip = FrameLayout(ctx).apply {
             background = ctx.glass(52f)
+            frost(dp(52).toFloat())
             setPadding(dp(18), 0, dp(18), 0)
             addView(nav, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
             addView(tools, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         }
-        val row = ctx.hbox(16) {
+        toolsBtn = side(Glyph.Kind.MORE, R.string.dock_tools) { showTools(tools.visibility != View.VISIBLE) }.apply {
+            alpha = 0f; visibility = View.INVISIBLE
+        }
+        val row = object : LinearLayout(ctx) {
+            // "Tools" comes in while you point at the dock (the approved look has only the
+            // new-screen circle), and goes away a moment after.
+            override fun dispatchHoverEvent(event: android.view.MotionEvent): Boolean {
+                removeCallbacks(hideTools)
+                if (event.actionMasked == android.view.MotionEvent.ACTION_HOVER_EXIT) postDelayed(hideTools, 1500)
+                else if (toolsBtn.visibility != View.VISIBLE) {
+                    toolsBtn.animate().cancel(); toolsBtn.visibility = View.VISIBLE
+                    toolsBtn.animate().alpha(1f).setDuration(160).start()
+                }
+                return super.dispatchHoverEvent(event)
+            }
+        }.apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            // As in the approved look: the new-screen circle at the dock's end (left in Arabic),
+            // "tools" at its start, shown only while you point at the dock.
+            addView(toolsBtn, lp(dp(96), dp(96)))
+            addView(strip, lp(0, dp(112), 1f) { marginStart = dp(16); marginEnd = dp(16) })
             addView(side(Glyph.Kind.NEW_SCREEN, R.string.quick_new_screen) { sys.newScreen() }, lp(dp(96), dp(96)))
-            addView(strip, lp(0, dp(112), 1f))
-            addView(side(Glyph.Kind.MORE, R.string.dock_tools) { showTools(tools.visibility != View.VISIBLE) }, lp(dp(96), dp(96)))
         }
         // Curved: the strip bends around you like the windows do.
         window = sys.open(Panel.Kind.DOCK, row, 1180, 120,
@@ -72,9 +95,10 @@ class Dock(private val sys: StarSystem) {
     private fun item(into: LinearLayout, go: Go?, g: Glyph.Kind, label: Int, onClick: () -> Unit): LinearLayout {
         val circle = ctx.roundIcon().apply {
             background = round(android.graphics.Color.TRANSPARENT, 9999f)
+            foreground = null
             (getChildAt(0) as android.widget.ImageView).apply {
                 setImageDrawable(Glyph(g))
-                val p = ctx.dp(15); setPadding(p, p, p, p)
+                val p = ctx.dp(14.5f); setPadding(p, p, p, p)
             }
         }
         val v = ctx.vbox(2) {
@@ -83,7 +107,7 @@ class Dock(private val sys: StarSystem) {
             isClickable = true; isFocusable = true
             contentDescription = ctx.getString(label)
             addView(circle, lp(dp(58), dp(58)))
-            addView(ctx.label(ctx.getString(label), 14f, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            addView(ctx.label(ctx.getString(label), 16f, bold = true, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
             setOnClickListener { onClick() }
         }
         into.addView(v, lp(0, Ui.MATCH, 1f))
@@ -95,7 +119,9 @@ class Dock(private val sys: StarSystem) {
 
     /** The round buttons on the dock's two sides. */
     private fun side(g: Glyph.Kind, label: Int, onClick: () -> Unit) = FrameLayout(ctx).apply {
-        background = ctx.pressable(48f, normal = Ui.GLASS, hover = Ui.MENU_HOVER)
+        background = ctx.pressable(48f, normal = Ui.GLASS, hover = Ui.CARD_PRESS)
+        foreground = round(android.graphics.Color.TRANSPARENT, ctx.dp(48).toFloat(), ctx.dp(1), Ui.GLASS_EDGE)
+        frost(ctx.dp(48).toFloat())
         isClickable = true; isFocusable = true
         contentDescription = ctx.getString(label)
         addView(ctx.glyphView(g, 34), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
@@ -128,7 +154,6 @@ class Dock(private val sys: StarSystem) {
             HomeWindow.Page.WEB -> Go.APPS
         }
         for ((go, v) in items) {
-            if (go == Go.XBOX) continue
             val on = go == at
             val circle = circleOf(v)
             circle.background = round(if (on) 0xF2FFFFFF.toInt() else android.graphics.Color.TRANSPARENT, 9999f)
@@ -142,6 +167,6 @@ class Dock(private val sys: StarSystem) {
 
     private fun glyphOf(go: Go) = when (go) {
         Go.HOME -> Glyph.Kind.HOME; Go.APPS -> Glyph.Kind.GRID; Go.WATCH -> Glyph.Kind.FILM; Go.PLAY -> Glyph.Kind.GAMEPAD
-        Go.XBOX -> Glyph.Kind.CLOUD; Go.VR -> Glyph.Kind.VR; Go.PLACES -> Glyph.Kind.LANDSCAPE; Go.SETTINGS -> Glyph.Kind.GEAR
+        Go.XBOX -> Glyph.Kind.CLOUD; Go.VR -> Glyph.Kind.VR; Go.PLACES -> Glyph.Kind.PLACE; Go.SETTINGS -> Glyph.Kind.GEAR
     }
 }

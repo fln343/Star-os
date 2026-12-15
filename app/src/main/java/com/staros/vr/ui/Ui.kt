@@ -25,31 +25,35 @@ import android.widget.TextView
  */
 object Ui {
     /** A window: frosted glass you see the room through, a little lighter at the top. */
-    const val BG = 0xA8444757.toInt()
-    const val BAR = 0xAD65687C.toInt()
+    // The approved look: white over the blurred place (frosted in VR), a soft light edge.
+    const val BG = 0x4F5C5D67
+    const val BAR = 0x648E8F96
     /** Cards and bars that float on the place on their own (the dock). */
-    const val GLASS = 0x9E414454.toInt()
-    const val GLASS_TOP = 0xA862657A.toInt()
-    const val GLASS_EDGE = 0x5CFFFFFF
+    const val GLASS = 0x24FFFFFF
+    const val GLASS_TOP = 0x4DFFFFFF
+    const val GLASS_EDGE = 0x57FFFFFF
+    /** The edge of a window's glass. */
+    const val WIN_EDGE = 0x61FFFFFF
     /** Round buttons and menus over a window: a little more solid so they read on any page. */
-    const val MENU = 0xC75B5E71.toInt()
-    const val MENU_TOP = 0xCF75788C.toInt()
-    const val MENU_HOVER = 0xE08C8FA3.toInt()
+    const val MENU = 0xB8626470.toInt()
+    const val MENU_TOP = 0xC27A7C88.toInt()
+    const val MENU_HOVER = 0xD9909299.toInt()
     /** A sheet that opens over a page (an app's options): frosted, nearly solid, to read easily. */
-    const val SHEET = 0xF2494C5E.toInt()
-    const val SHEET_TOP = 0xF4616478.toInt()
+    const val SHEET = 0xF0484951.toInt()
+    const val SHEET_TOP = 0xF25E5F68.toInt()
     /** A card on a window (the home page's cards, a settings row). */
-    const val CARD = 0x1FFFFFFF
+    const val CARD = 0x1AFFFFFF
+    const val CARD_EDGE = 0x29FFFFFF
     const val CARD_HOVER = 0x2EFFFFFF
     const val CARD_PRESS = 0x4DFFFFFF
-    const val TEXT = 0xFFF3F5FF.toInt()
-    const val TEXT2 = 0xFFB9C0DC.toInt()
+    const val TEXT = 0xFFFFFFFF.toInt()
+    const val TEXT2 = 0xE6FFFFFF.toInt()
     const val ACCENT = 0xFF8FB4FF.toInt()
     const val ACCENT_BG = 0x665A82F0
     const val GLOW_A = 0xD96E96FF.toInt()
     const val GLOW_B = 0xBF3C5FE6.toInt()
     const val GLOW_EDGE = 0xB3AAC8FF.toInt()
-    const val LINE = 0x24FFFFFF
+    const val LINE = 0x2EFFFFFF
     const val DANGER = 0xFFFF7A7A.toInt()
     const val OK = 0xFF7BE0A5.toInt()
     /** Text on a light chip. */
@@ -109,6 +113,8 @@ fun Context.label(text: CharSequence = "", sp: Float = 16f, color: Int = Ui.TEXT
         if (lines > 0) { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }
         this.gravity = gravity
         includeFontPadding = true
+        // White text gets the soft shadow of the approved look, so it reads on any place.
+        if (Color.alpha(color) > 128 && Color.luminance(color) > 0.6f) setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0x59000000)
     }
 
 fun Context.glyphView(kind: Glyph.Kind, sizeDp: Int, color: Int = Ui.TEXT): ImageView =

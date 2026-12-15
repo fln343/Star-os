@@ -248,6 +248,7 @@ class InputField(context: Context, private val sys: StarSystem, hintText: String
                  private val onChange: (String) -> Unit = {}) : FrameLayout(context), TextTarget {
     private val text: TextView = context.label("", 17f)
     private val hintTv: TextView = context.label(hintText, 17f, Ui.TEXT2)
+    private val icon = ImageView(context).apply { setImageDrawable(Glyph(Glyph.Kind.SEARCH, Ui.TEXT2)) }
     var value = ""
         private set
     override val hint: String = hintText
@@ -265,7 +266,7 @@ class InputField(context: Context, private val sys: StarSystem, hintText: String
         isClickable = true; isFocusable = true
         setPadding(dp(18), 0, dp(18), 0)
         val row = context.hbox(10) {
-            addView(ImageView(context).apply { setImageDrawable(Glyph(Glyph.Kind.SEARCH, Ui.TEXT2)) }, lp(dp(22), dp(22)))
+            addView(icon, lp(dp(22), dp(22)))
             addView(FrameLayout(context).apply { addView(hintTv); addView(text) }, lp(0, Ui.WRAP, 1f))
         }
         addView(row, LayoutParams(Ui.MATCH, Ui.MATCH))
@@ -278,6 +279,19 @@ class InputField(context: Context, private val sys: StarSystem, hintText: String
     }
 
     fun set(v: String) { value = v; render(); onChange(value) }
+
+    /** The apps page's search in the approved look: smaller words and icon on a light glass pill. */
+    fun compact(): InputField {
+        text.textSize = 14f; hintTv.textSize = 14f
+        hintTv.setTextColor(0xD9FFFFFF.toInt())
+        icon.setImageDrawable(Glyph(Glyph.Kind.SEARCH, Ui.TEXT))
+        icon.layoutParams = icon.layoutParams.apply { width = dp(18); height = dp(18) }
+        background = context.pressable(22f, normal = 0x24FFFFFF).let { bg ->
+            android.graphics.drawable.LayerDrawable(arrayOf(bg, round(android.graphics.Color.TRANSPARENT, dp(22).toFloat(), dp(1), 0x33FFFFFF)))
+        }
+        setPadding(dp(16), 0, dp(16), 0)
+        return this
+    }
 
     private fun render() {
         hintTv.visibility = if (value.isEmpty()) VISIBLE else GONE

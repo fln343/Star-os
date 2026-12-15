@@ -17,7 +17,9 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
         HOME, GRID, GLOBE, LANDSCAPE, GEAR, INFO, CLOSE, MINUS, PLUS, NEAR, FAR, CURVE, FLAT, BACK, FORWARD,
         RELOAD, SEARCH, KEYBOARD, CAMERA, RECENTER, WIFI, GAMEPAD, STAR, ROOM, DESKTOP, CINEMA, CHECK,
         PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC, KNIGHT,
-        MORE, FOCUS, SMILE, FILM, CLOUD, VR, NEW_SCREEN, SPARK, BATTERY
+        MORE, FOCUS, SMILE, FILM, CLOUD, VR, NEW_SCREEN, SPARK, BATTERY,
+        /** "Go on" chevron: points to where reading goes (left in Arabic, right in English). */
+        NEXT, CHAT, PLACE
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -34,6 +36,7 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
         canvas.save()
         canvas.translate(b.left + (b.width() - 24f * s) / 2f, b.top + (b.height() - 24f * s) / 2f)
         canvas.scale(s, s)
+        if (isAutoMirrored && layoutDirection == android.util.LayoutDirection.RTL) canvas.scale(-1f, 1f, 12f, 12f)
         paint.color = color
         paint.strokeWidth = 1.9f
         paint.style = Paint.Style.STROKE
@@ -106,12 +109,19 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
             Kind.VR -> { p.moveTo(5f, 7.5f); p.lineTo(19f, 7.5f); p.quadTo(21.5f, 7.5f, 21.5f, 10f); p.lineTo(21.5f, 15f); p.quadTo(21.5f, 17.5f, 19f, 17.5f); p.lineTo(15.5f, 17.5f); p.lineTo(13.5f, 14.5f); p.lineTo(10.5f, 14.5f); p.lineTo(8.5f, 17.5f); p.lineTo(5f, 17.5f); p.quadTo(2.5f, 17.5f, 2.5f, 15f); p.lineTo(2.5f, 10f); p.quadTo(2.5f, 7.5f, 5f, 7.5f); p.close() }
             Kind.NEW_SCREEN -> { r.set(2.5f, 6.5f, 16.5f, 17.5f); p.addRoundRect(r, 1.8f, 1.8f, Path.Direction.CW); p.moveTo(6.5f, 21f); p.lineTo(12.5f, 21f); p.moveTo(19.5f, 2.5f); p.lineTo(19.5f, 8.5f); p.moveTo(16.5f, 5.5f); p.lineTo(22.5f, 5.5f) }
             Kind.SPARK -> { p.moveTo(12f, 3f); p.quadTo(13f, 11f, 21f, 12f); p.quadTo(13f, 13f, 12f, 21f); p.quadTo(11f, 13f, 3f, 12f); p.quadTo(11f, 11f, 12f, 3f); p.close() }
+            Kind.NEXT -> { p.moveTo(9f, 6f); p.lineTo(15f, 12f); p.lineTo(9f, 18f) }
+            Kind.CHAT -> { p.moveTo(4f, 5f); p.lineTo(20f, 5f); p.lineTo(20f, 16f); p.lineTo(9f, 16f); p.lineTo(4f, 20f); p.close() }
+            Kind.PLACE -> { p.moveTo(3f, 20f); p.lineTo(9f, 8f); p.lineTo(13f, 15f); p.lineTo(16f, 11f); p.lineTo(21f, 20f); p.close() }
             Kind.BATTERY -> { r.set(2.5f, 7f, 19f, 17f); p.addRoundRect(r, 2f, 2f, Path.Direction.CW); p.moveTo(21.5f, 10.5f); p.lineTo(21.5f, 13.5f); p.moveTo(6f, 10.5f); p.lineTo(6f, 13.5f); p.moveTo(9.5f, 10.5f); p.lineTo(9.5f, 13.5f) }
             Kind.PC -> { r.set(3f, 4f, 21f, 15f); p.addRoundRect(r, 1.5f, 1.5f, Path.Direction.CW); p.moveTo(8f, 20f); p.lineTo(16f, 20f); p.moveTo(12f, 15f); p.lineTo(12f, 20f); p.moveTo(8.5f, 9.5f); p.lineTo(10.5f, 11.5f); p.lineTo(15.5f, 7.5f) }
         }
+        // The sparkle is a solid star, like the approved look's.
+        if (kind == Kind.SPARK) paint.style = Paint.Style.FILL
         canvas.drawPath(p, paint)
         canvas.restore()
     }
+
+    override fun isAutoMirrored() = kind == Kind.NEXT
 
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A view tagged with this is frosted glass: the blurred place shows through it in VR. -->
+    <item name="frost" type="id" />
+</resources>

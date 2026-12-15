@@ -37,6 +37,11 @@ fun android.content.Context.roundIcon(): FrameLayout = FrameLayout(this).apply {
     clipToOutline = true
     background = round(0x1FFFFFFF, 9999f)
     addView(ImageView(this@roundIcon), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+    // A thin light ring, like the approved look's icons.
+    foreground = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setStroke(dp(1.5f), 0x80FFFFFF.toInt())
+    }
 }
 
 /** Puts [b] in a holder made by [roundIcon]. */

@@ -21,6 +21,7 @@ import android.widget.FrameLayout
  */
 @SuppressLint("ViewConstructor")
 class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameLayout(context) {
+
     /** Set on the UI thread only. */
     var surface: Surface? = null
         set(value) { field = value; invalidate() }
@@ -32,6 +33,12 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
     @Volatile var paused = false
 
     @Volatile var lastDrawError: String? = null
+
+    /**
+     * The window's frosted-glass areas, read by the GL thread: left, top, right, bottom and corner
+     * radius (window pixels) for each view tagged with [frost], at most [MAX_FROST].
+     */
+    @Volatile var frostRects: FloatArray = FloatArray(0)
 
     /** How many times this window was drawn (debug builds report it; costs nothing). */
     @Volatile var draws = 0
@@ -51,6 +58,7 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
             try { s.lockCanvas(null) } catch (t2: Throwable) { lastDrawError = t2.toString(); return }
         }
         draws++
+        frostRects = collectFrost()
         try {
             c.drawColor(0, PorterDuff.Mode.CLEAR)
             val save = c.save()
@@ -62,6 +70,24 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
         } finally {
             try { s.unlockCanvasAndPost(c) } catch (_: Throwable) {}
         }
+    }
+
+    private fun collectFrost(): FloatArray {
+        val out = ArrayList<Float>(MAX_FROST * 5)
+        fun walk(v: View, x: Float, y: Float, alpha: Float) {
+            if (out.size >= MAX_FROST * 5 || v.visibility != VISIBLE) return
+            val a = alpha * v.alpha
+            if (a < 0.05f) return
+            val left = x + v.left + v.translationX
+            val top = y + v.top + v.translationY
+            val r = v.getTag(com.staros.vr.R.id.frost) as? Float
+            if (r != null && v.width > 0 && v.height > 0) {
+                out += left; out += top; out += left + v.width; out += top + v.height; out += r
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), left - v.scrollX, top - v.scrollY, a)
+        }
+        for (i in 0 until childCount) walk(getChildAt(i), 0f, 0f, 1f)
+        return out.toFloatArray()
     }
 
     override fun onDescendantInvalidated(child: View, target: View) {
@@ -130,9 +156,14 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
     }
 
     companion object {
+        /** Glass areas one window can have (the shader's array size). */
+        const val MAX_FROST = 6
         /** UI thread: a tap landed on a button of some window. */
         var onTap: (() -> Unit)? = null
         /** Logical px a press may move and still be a tap. */
         const val TAP_SLOP = 14f
     }
 }
+
+/** Makes this view frosted glass in VR (the blurred place shows through it), with corners of [radiusPx]. */
+fun View.frost(radiusPx: Float) = setTag(com.staros.vr.R.id.frost, radiusPx)

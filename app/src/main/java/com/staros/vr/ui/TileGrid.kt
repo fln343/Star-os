@@ -9,12 +9,24 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-/** Lays children out in equal columns, rows as needed (right-to-left in Arabic). */
-class TileGrid(context: Context, private val columns: Int, private val gapDp: Int = 12, private val tileHeightDp: Int = 150) : ViewGroup(context) {
+/**
+ * Lays children out in columns, rows as needed (right-to-left in Arabic). With [tileWidthDp] the
+ * tiles keep that width and the columns spread from edge to edge (the approved look); otherwise
+ * the columns share the width equally.
+ */
+class TileGrid(context: Context, private val columns: Int, private val gapDp: Int = 12, private val tileHeightDp: Int = 150,
+               private val tileWidthDp: Int = 0) : ViewGroup(context) {
+    private fun tileWidth(w: Int): Int =
+        if (tileWidthDp > 0) minOf(dp(tileWidthDp), w / columns) else (w - dp(gapDp) * (columns - 1)) / columns
+
+    /** Space between columns. */
+    private fun spacing(w: Int, cw: Int): Int =
+        if (tileWidthDp > 0 && columns > 1) (w - cw * columns) / (columns - 1) else dp(gapDp)
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val gap = dp(gapDp)
-        val cw = (w - gap * (columns - 1)) / columns
+        val cw = tileWidth(w)
         val ch = dp(tileHeightDp)
         for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY))
         val rows = (childCount + columns - 1) / columns
@@ -24,12 +36,13 @@ class TileGrid(context: Context, private val columns: Int, private val gapDp: In
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         val gap = dp(gapDp)
-        val cw = (w - gap * (columns - 1)) / columns
+        val cw = tileWidth(w)
+        val sp = spacing(w, cw)
         val ch = dp(tileHeightDp)
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
         for (i in 0 until childCount) {
             val col = i % columns; val row = i / columns
-            val x = if (rtl) w - (col + 1) * cw - col * gap else col * (cw + gap)
+            val x = if (rtl) w - (col + 1) * cw - col * sp else col * (cw + sp)
             val y = row * (ch + gap)
             getChildAt(i).layout(x, y, x + cw, y + ch)
         }
@@ -42,12 +55,12 @@ fun Context.tile(name: String, icon: Bitmap?, iconDp: Int = 76, onClick: () -> U
     if (icon != null) holder.setRoundIcon(icon) else holder.setRoundPlaceholder()
     return vbox(8) {
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(6), dp(10), dp(6), dp(6))
+        setPadding(dp(2), dp(4), dp(2), dp(4))
         background = pressable(20f, normal = android.graphics.Color.TRANSPARENT)
         isClickable = true; isFocusable = true
         contentDescription = name
         addView(holder, LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)))
-        addView(label(name, 16f, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+        addView(label(name, 14f, bold = true, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
         setOnClickListener { onClick() }
         tag = holder
     }

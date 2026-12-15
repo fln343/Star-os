@@ -91,7 +91,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
     /** The page's diagonal in inches at the size it is going to (read on the UI thread). */
     fun inchesNow(): Int {
         val f = frame
-        val w = panel.target.width
+        val w = panel.target.width * (f?.widthShare ?: 1f)
         val aspect = f?.contentAspect ?: panel.target.aspect
         return ScreenSize.inches(w, aspect)
     }

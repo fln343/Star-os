@@ -1,5 +1,6 @@
 package com.staros.vr.web
 
+import com.staros.vr.panel.frost
 import android.content.Intent
 import android.net.Uri
 import android.view.Gravity
@@ -275,6 +276,7 @@ class WebWindow(
         val box = ctx.vbox(14) {
             setPadding(dp(26), dp(22), dp(26), dp(22))
             background = ctx.glass(24f, Ui.SHEET, Ui.SHEET_TOP)
+            frost(dp(24).toFloat())
             addView(ctx.label(ctx.getString(R.string.web_where_watch), 22f, bold = true))
             addView(ctx.hbox(10) {
                 for (id in CinemaPlaces.CHOICES) {
