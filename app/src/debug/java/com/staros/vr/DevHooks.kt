@@ -85,6 +85,7 @@ object DevHooks {
             i.getStringExtra("addSite")?.let { u -> sys.addMySite(u, i.getStringExtra("siteTitle") ?: "") }
             if (i.getBooleanExtra("panelshot", false)) panelShots(sys)
             i.getStringExtra("hideKey")?.let { k -> sys.settings.hiddenAll = sys.settings.hiddenAll.hide(k); sys.home.afterHiddenChanged() }
+            if (i.hasExtra("introSlow")) com.staros.vr.ui.StarVrIntro.slow = i.getFloatExtra("introSlow", 1f)
             if (i.hasExtra("editMode")) sys.home.editMode(i.getBooleanExtra("editMode", false))
             if (i.hasExtra("settingsSection")) sys.home.settingsSection(i.getIntExtra("settingsSection", 0))
             if (i.getBooleanExtra("eyeShot", false)) sys.screenshot()

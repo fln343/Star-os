@@ -69,6 +69,8 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
         private const val WIDTH_M = 4.2f
         /** Seconds, start to end. */
         const val TOTAL = 3.7f
+        /** Plays it this many times slower (debug builds set it to photograph each moment). */
+        @Volatile var slow = 1f
     }
 
     /** The animation itself, drawn by hand (ours). */
@@ -98,7 +100,7 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
             for (i in 0 until 28) { a[i * 3] = r.nextFloat(); a[i * 3 + 1] = r.nextFloat() * 0.9f; a[i * 3 + 2] = r.nextFloat() }
         }
         private val animator = ValueAnimator.ofFloat(0f, TOTAL).apply {
-            duration = (TOTAL * 1000).toLong()
+            duration = (TOTAL * 1000 * slow).toLong()
             interpolator = LinearInterpolator()
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -117,7 +119,7 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
         /** A tap skips to the fade at the end. */
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_UP && animator.isRunning && t < FADE_AT) animator.currentPlayTime = (FADE_AT * 1000).toLong()
+            if (e.actionMasked == MotionEvent.ACTION_UP && animator.isRunning && t < FADE_AT) animator.currentPlayTime = (FADE_AT * 1000 * slow).toLong()
             return true
         }
 
@@ -141,7 +143,7 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
             // 2) The star falls from the top and lands at the middle, with a trail behind it.
             val cx = w / 2f
             val landY = h * 0.40f
-            val size = minOf(w, h) * 0.075f
+            val size = minOf(w, h) * 0.06f
             val fall = span(t, 0.8f, 1.5f)
             if (fall <= 0f) return
             val y = -size + (landY + size) * easeOutBack(fall)
@@ -172,16 +174,23 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
             // 3) "Welcome to Star VR" comes up under it, then the line under that.
             val tIn = easeOut(span(t, 1.7f, 2.3f))
             if (tIn > 0f) {
-                title.textSize = h * 0.085f
+                fitText(title, welcome, h * 0.05f, w * TEXT_W)
                 title.alpha = (255 * tIn * out).toInt()
-                c.drawText(welcome, cx, h * 0.62f + (1f - tIn) * h * 0.04f, title)
+                c.drawText(welcome, cx, h * 0.57f + (1f - tIn) * h * 0.03f, title)
             }
             val sIn = easeOut(span(t, 2.0f, 2.6f))
             if (sIn > 0f) {
-                sub.textSize = h * 0.038f
+                fitText(sub, subText, h * 0.028f, w * TEXT_W * 0.8f)
                 sub.alpha = (217 * sIn * out).toInt()
-                c.drawText(subText, cx, h * 0.71f + (1f - sIn) * h * 0.03f, sub)
+                c.drawText(subText, cx, h * 0.625f + (1f - sIn) * h * 0.02f, sub)
             }
+        }
+
+        /** Sets the paint to [size], smaller if [text] would come out wider than [maxW]. */
+        private fun fitText(p: Paint, text: String, size: Float, maxW: Float) {
+            p.textSize = size
+            val tw = p.measureText(text)
+            if (tw > maxW) p.textSize = size * maxW / tw
         }
 
         /** A five-point star (ours), point up. */
@@ -207,6 +216,11 @@ class StarVrIntro(private val sys: StarSystem, private val onDone: () -> Unit) {
             return 1f + (k + 1f) * u * u * u + k * u * u
         }
 
-        companion object { const val FADE_AT = 3.15f }
+        companion object {
+            const val FADE_AT = 3.15f
+            /** The panel spans about 120 deg; an eye sees roughly its middle half. Text stays inside
+             *  the middle 30 %, so the words are whole in any headset. */
+            const val TEXT_W = 0.30f
+        }
     }
 }

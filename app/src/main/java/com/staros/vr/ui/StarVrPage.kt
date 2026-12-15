@@ -50,7 +50,7 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
         val col = ctx.vbox {
             setPadding(dp(28), dp(22), dp(28), dp(22))
             addView(header, lp(Ui.MATCH, Ui.WRAP))
-            addView(row, lp(Ui.MATCH, dp(262)) { topMargin = dp(18) })
+            addView(row, lp(Ui.MATCH, dp(318)) { topMargin = dp(20) })
             addView(gamesBox, lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(18) })
             addView(View(ctx), lp(1, 0, 1f))
             addView(ctx.hbox(8) {
@@ -143,20 +143,20 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
         val glow = GradientDrawable().apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
             colors = intArrayOf((accent and 0x00FFFFFF) or 0x66000000, accent and 0x00FFFFFF)
-            gradientRadius = ctx.dp(120).toFloat()
+            gradientRadius = ctx.dp(150).toFloat()
             setGradientCenter(0.5f, 0.32f)
             cornerRadius = ctx.dp(28).toFloat()
         }
         val v = ctx.vbox(4) {
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(12), dp(24), dp(12), dp(16))
+            setPadding(dp(12), dp(30), dp(12), dp(18))
             background = LayerDrawable(arrayOf(ctx.pressable(28f, normal = Ui.CARD), glow,
                 round(android.graphics.Color.TRANSPARENT, dp(28).toFloat(), dp(1), Ui.CARD_EDGE)))
             isClickable = true; isFocusable = true
             contentDescription = name
-            addView(holder, lp(dp(104), dp(104)))
-            addView(ctx.label(name, 18f, bold = true, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(16) })
-            addView(ctx.label(line, 13.5f, Ui.TEXT2, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
+            addView(holder, lp(dp(124), dp(124)))
+            addView(ctx.label(name, 19f, bold = true, lines = 1, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP) { topMargin = dp(18) })
+            addView(ctx.label(line, 14f, Ui.TEXT2, lines = 2, gravity = Gravity.CENTER), lp(Ui.MATCH, Ui.WRAP))
             setOnClickListener { onClick() }
         }
         v.layoutParams = LinearLayout.LayoutParams(0, Ui.MATCH, 1f)
