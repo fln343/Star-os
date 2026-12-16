@@ -247,14 +247,18 @@
     <string name="setup_start">ابدأ</string>
     <string name="tut_skip">تخطي</string>
     <string name="tut_welcome_title">هلا فيك في Star OS</string>
-    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة. اضغط الزر: اقرص بأصابعك، أو المس الشاشة، أو زر A، أو طالعه ثانية.</string>
+    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. اضغط الزر: اقرص بأصابعك (الإبهام والسبابة)، أو المس الشاشة، أو زر A.</string>
     <string name="tut_btn_cube">طلّع المكعب</string>
+    <string name="tut_btn_go">يلا نبدأ</string>
+    <string name="tut_hands_title">يدينك هي كل شي</string>
+    <string name="tut_hands_body">اقرص (الإبهام والسبابة) = تضغط.\nاقبض يدك على الشاشة = تمسكها وتحركها، ادفع يدك تبعد وشدها تقرب.\nيدينك الثنتين: بعّدهم تكبر الشاشة، وقرّبهم تصغر.\nلف معصميك لجوا = الشاشة تصير كيرفت، ولبرا = ترجع مستوية.\nارفع كفك لفوق = تجيك القائمة.\nجرّب الحين على هذي اللوحة.</string>
     <string name="tut_scale_title">كبّره وصغّره</string>
-    <string name="tut_scale_hands">اقرص بيدينك الثنتين عند المكعب وبعّدهم عن بعض عشان يكبر، وقرّبهم عشان يصغر. أو استخدم الأزرار.</string>
+    <string name="tut_scale_hands">المكعب على الأرض قدامك: امشِ له. امسكه بيدينك الثنتين: بعّدهم يكبر، وقرّبهم يصغر.</string>
     <string name="tut_scale_buttons">كبّره بزر «أكبر» وبعدين صغّره بزر «أصغر».</string>
-    <string name="tut_hit_title">اضربه أو اشوته!</string>
-    <string name="tut_hit_hands">اضربه بيدك بقوة كأنك تشوته.</string>
     <string name="tut_hit_look">طالع المكعب واضغط، أو طالعه شوي.</string>
+    <string name="tut_throw_title">شيله وارمه!</string>
+    <string name="tut_throw_hands">اقبض يدك على المكعب وشيله، وبعدين ارمه وافتح يدك. تبي واحد ثاني؟ اضغط «مكعب ثاني».</string>
+    <string name="tut_btn_another">مكعب ثاني</string>
     <string name="tut_walk_title">فيه لوحة على يمينك</string>
     <string name="tut_walk_body">لف يمينك وامشِ شوي لين توصل اللوحة اللي مكتوب فيها «تبدأ؟».</string>
     <string name="tut_walk_3dof">لف يمينك وطالع اللوحة. جوالك يعرف وين تطالع بس ما يعرف إنك تمشي، فتقدر تضغط «قرّب اللوحة».</string>

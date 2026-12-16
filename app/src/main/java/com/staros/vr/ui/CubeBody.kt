@@ -7,7 +7,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** The tutorial cube: sits still until hit, then flies, spins, bounces on the floor and settles. */
+/** The tutorial cube: sits on the floor until taken or hit; carried in a hand; thrown, it flies, spins, bounces and settles. */
 class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
     var size = size
         private set
@@ -20,6 +20,11 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
         private set
     var landed = false
         private set
+    /** In a hand: it goes where the hand takes it. */
+    var held = false
+        private set
+    /** Resting cubes sit on the floor (6DoF, where the floor is real), not in the air. */
+    var restsOnFloor = false
 
     fun scaleTo(s: Float) { size = s.coerceIn(MIN_SIZE, MAX_SIZE) }
 
@@ -34,8 +39,33 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
         landed = false
     }
 
+    /** Taken in a hand. */
+    fun hold() { held = true; flying = false; vel.set(Vec3()); spin = 0f }
+
+    /** Carried: follows the hand, never into the floor. */
+    fun moveTo(p: Vec3) {
+        pos.set(p)
+        if (pos.y - size / 2f < floorY) pos.y = floorY + size / 2f
+    }
+
+    /** Let go with the hand's speed [v] (m/s): a throw, or just a drop. */
+    fun letGo(v: Vec3) {
+        held = false
+        val speed = v.length()
+        vel.set(if (speed > MAX_THROW) v * (MAX_THROW / speed) else v)
+        val axis = v.cross(Vec3(0f, 1f, 0f))
+        spinAxis = if (axis.length() > 1e-3f) axis.normalized() else Vec3(1f, 0f, 0f)
+        spin = -2.5f * min(speed, MAX_THROW)
+        flying = true
+        landed = false
+    }
+
     fun step(dt: Float) {
-        if (!flying) return
+        if (held) return
+        if (!flying) {
+            if (restsOnFloor) pos.y = floorY + size / 2f
+            return
+        }
         vel.y -= GRAVITY * dt
         pos.x += vel.x * dt; pos.y += vel.y * dt; pos.z += vel.z * dt
         val half = size / 2f
@@ -97,5 +127,7 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
         const val MIN_SIZE = 0.08f
         const val MAX_SIZE = 0.9f
         const val ROOM_RADIUS = 4f
+        /** A hard throw, not a jump across the house when tracking glitches. */
+        const val MAX_THROW = 7f
     }
 }

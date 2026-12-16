@@ -74,7 +74,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
         override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, 0.3f) }
         override fun toggleCurve() {
             val f = frame
-            val next = !(f?.curved ?: false)
+            val next = !(f?.curved ?: panel.target.curved)
             f?.curved = next
             system.gl {
                 panel.target.curved = next
