@@ -45,7 +45,11 @@ class Settings(context: Context) {
     var environment: String get() = s("environment", "palace"); set(v) = put { putString("environment", v) }
     var ambienceVolume: Float get() = f("ambienceVolume", 0.6f); set(v) = put { putFloat("ambienceVolume", v) }
     var boundaryRadius: Float get() = f("boundaryRadius", 1.5f); set(v) = put { putFloat("boundaryRadius", v) }
-    var boundaryOn: Boolean get() = b("boundaryOn", true); set(v) = put { putBoolean("boundaryOn", v) }
+    /**
+     * The real room fades in when you walk away from your windows. Off by default (a new key, so the old
+     * "on" does not stick): with walking always on it showed the camera in the middle of work.
+     */
+    var boundaryOn: Boolean get() = b("boundaryOn2", false); set(v) = put { putBoolean("boundaryOn2", v) }
     /** Walking with ARCore (6DoF), when the phone has it. */
     /** Windows come with you when you walk to another spot or room. */
     var windowsFollow: Boolean get() = b("windowsFollow", true); set(v) = put { putBoolean("windowsFollow", v) }

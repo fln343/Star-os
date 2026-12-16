@@ -107,7 +107,7 @@ class VrRenderer(
     private val trackedPosition = Vec3()
     @Volatile private var wantRecenterPosition = false
     /** Play-area edge: past it the real room shows through (6DoF only). */
-    @Volatile var boundaryOn = true
+    @Volatile var boundaryOn = false
     @Volatile var boundaryRadius = 1.5f
     /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
     @Volatile var hands: com.staros.vr.input.HandTracker? = null
@@ -343,7 +343,8 @@ class VrRenderer(
             positionTracked = true
             val f = a.floorY
             if (!f.isNaN()) floorY += (f - fusion.originY() - floorY) * (1f - kotlin.math.exp(-dt * 3f))
-            val r = kotlin.math.sqrt(headPosition.x * headPosition.x + headPosition.z * headPosition.z)
+            // Measured from where your windows are (they follow you), not from where you started.
+            val r = kotlin.math.hypot(headPosition.x - walkabout.center.x, headPosition.z - walkabout.center.z)
             boundaryFade = if (boundaryOn) PoseFusion.boundaryFade(r, boundaryRadius) else 0f
         } else if (a == null || !a.running) {
             if (positionTracked) { positionTracked = false; fusion.reset(); floorY = DEFAULT_FLOOR_Y }
