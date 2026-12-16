@@ -195,7 +195,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.onReady = { main.post { onGlReady() } }
         renderer.inputSetup = { input ->
             input.onMoved = { p -> onPanelMoved(p) }
-            input.onScaling = { p -> windows.firstOrNull { it.panel === p }?.let { w -> w.frame?.showSizeHint(w.inchesNow()) } }
+            // Bending a window with both hands curves or flattens it (no numbers pop up while resizing).
+            input.onBend = { p, curved ->
+                windows.firstOrNull { it.panel === p }?.let { w ->
+                    if ((w.frame?.curved ?: p.target.curved) != curved) { w.actions().toggleCurve(); sounds.open() }
+                }
+            }
             input.onFocus = { p -> onPanelFocused(p) }
             input.onGaze = { p, x, y -> dwell(p, x, y) }
         }
@@ -552,7 +557,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private val dwell = com.staros.vr.input.Dwell()
 
     private fun dwell(panel: Panel?, x: Float, y: Float) {
-        val v = panel?.host?.clickableAt(x, y)
+        // With hand tracking on nothing is pressed by looking at it: hands press.
+        val v = if (handsWantCamera) null else panel?.host?.clickableAt(x, y)
         renderer.reticleActive = v != null
         val click = dwell.update(v, SystemClock.uptimeMillis(), settings.dwell, settings.dwellSeconds)
         renderer.dwellProgress = dwell.progress

@@ -26,8 +26,12 @@ class Pointer(val kind: Kind) {
     /** Screen taps and button presses begun (see PressEdge): set with [pressed] = true. */
     @Volatile var pressesBegun = 0
     internal var pressesSeen = 0
+    /** When this pointer last pressed (uptime ms): the look's dot shows only for a while after a screen tap. */
+    var lastPressMs = 0L
     /** Hand pinch point in the world, for push/pull distance. */
     var pinchPoint: Vec3? = null
+    /** The press began as a closed hand: it grabs whatever it is on (a window anywhere, the dock, a cube). */
+    var fist = false
     /** How the hand is turned (see HandMath.handTurn), smoothed; null for the look or a lost hand. */
     var handTurn: com.staros.vr.vr.Quat? = null
 
@@ -59,6 +63,9 @@ class Pointer(val kind: Kind) {
     internal var logDistSpeed = 0f
     internal var scaleStartWidth = 0f
     internal var scaleStartSpan = 0f
+    /** Each hand's turn about the vertical when two hands took hold (for bending the window). */
+    internal var bendStartYaw = 0f
+    internal var bent = false
     internal var hovered = false
     internal var lastHoverX = -1f
     internal var lastHoverY = -1f
@@ -79,9 +86,8 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     var focused: Panel? = null
         private set
 
-    /** Called on the UI thread, a few times a second, while two hands resize a window. */
-    var onScaling: ((Panel) -> Unit)? = null
-    private var scalingPostedMs = 0L
+    /** Called on the UI thread when two hands bend a window: true = curved, false = flat. */
+    var onBend: ((Panel, Boolean) -> Unit)? = null
     /** Called on the UI thread with a panel after the person moved or resized it. */
     var onMoved: ((Panel) -> Unit)? = null
     /** Called on the UI thread when a window was clicked (to give it keyboard focus). */
@@ -93,26 +99,49 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
 
     fun update() {
         for (p in pointers) step(p)
-        // Two hands grabbing the same window: scale it.
+        // Two hands holding the same window: spread them to make it bigger, bring them together for smaller,
+        // turn both wrists in (like bending a sheet) to curve it, out to flatten it.
         val l = left; val r = right
+        val eye = gaze.origin
         if (l.pressed && r.pressed && l.capture != null && l.capture === r.capture) {
             val panel = l.capture!!
             val lp = l.pinchPoint; val rp = r.pinchPoint
             if (lp != null && rp != null && panel.resizable) {
-                val span = (lp - rp).length()
+                // The angle between the hands as seen from the eyes: the camera sees directions exactly,
+                // while its guess of each hand's distance shakes (and would make the window jump).
+                val span = TwoHands.span(eye, lp, rp)
                 if (l.mode != Pointer.Mode.SCALE || r.mode != Pointer.Mode.SCALE) {
                     cancelTouch(l); cancelTouch(r)
                     l.mode = Pointer.Mode.SCALE; r.mode = Pointer.Mode.SCALE
-                    l.scaleStartWidth = panel.target.width; l.scaleStartSpan = maxOf(span, 0.05f)
+                    l.scaleStartWidth = panel.target.width; l.scaleStartSpan = maxOf(span, TwoHands.MIN_SPAN)
+                    l.bendStartYaw = l.handTurn?.let { TwoHands.yawOf(it) } ?: Float.NaN
+                    r.bendStartYaw = r.handTurn?.let { TwoHands.yawOf(it) } ?: Float.NaN
+                    l.bent = false
                     panel.held = true
                 }
                 // The window glides to the new size (Desktop eases it), so the hands' shake is smoothed out.
-                panel.target.width = (l.scaleStartWidth * span / l.scaleStartSpan).coerceIn(PanelGeometry.MIN_WIDTH, PanelGeometry.MAX_WIDTH)
-                val now = SystemClock.uptimeMillis()
-                if (now - scalingPostedMs > 80) {
-                    scalingPostedMs = now
-                    onScaling?.let { cb -> post(Runnable { cb(panel) }) }
+                panel.target.width = TwoHands.width(l.scaleStartWidth, l.scaleStartSpan, span, panel.target.distance)
+                val turned = TwoHands.bend(l.handTurn, l.bendStartYaw, r.handTurn, r.bendStartYaw)
+                if (turned != null && !l.bent) {
+                    val curve = when {
+                        turned > TwoHands.BEND_RAD && !panel.target.curved -> true
+                        turned < -TwoHands.BEND_RAD && panel.target.curved -> false
+                        else -> null
+                    }
+                    if (curve != null) {
+                        l.bent = true
+                        onBend?.let { cb -> post(Runnable { cb(panel, curve) }) }
+                    }
                 }
+            }
+        }
+        // One of two hands let go: the other carries on moving the window from where it is now.
+        for (p in listOf(l, r)) {
+            val other = if (p === l) r else l
+            val panel = p.capture
+            if (p.mode == Pointer.Mode.SCALE && panel != null && p.pressed && !(other.pressed && other.capture === panel)) {
+                other.takeIf { it.mode == Pointer.Mode.SCALE && it.capture !== panel }?.mode = Pointer.Mode.NONE
+                beginGrab(p, panel)
             }
         }
         // Hover rims.
@@ -147,7 +176,9 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             else setHover(p, null, 0f, 0f)
         }
         val begun = p.pressesBegun
-        when (PressEdge.of(p.pressed, p.wasPressed, begun, p.pressesSeen)) {
+        val edge = PressEdge.of(p.pressed, p.wasPressed, begun, p.pressesSeen)
+        if (edge == PressEdge.Kind.PRESS || edge == PressEdge.Kind.TAP) p.lastPressMs = SystemClock.uptimeMillis()
+        when (edge) {
             PressEdge.Kind.PRESS -> press(p)
             PressEdge.Kind.HOLD -> if (p.capture != null) drag(p)
             PressEdge.Kind.RELEASE -> release(p)
@@ -189,21 +220,27 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             focused = panel
             onFocus?.let { cb -> post(Runnable { cb(panel) }) }
         }
-        if (panel.grabbable && panel.host.inGrabZone(x, y)) {
-            p.mode = Pointer.Mode.GRAB
-            panel.held = true
-            val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
-            p.grabYaw = VrMath.angleDiff(panel.target.yaw, yaw)
-            p.grabPitch = panel.target.pitch - pitch
-            p.grabDist = panel.target.distance
-            p.grabReach = p.pinchPoint?.let { (it - p.origin).length() } ?: 0f
-            p.lastMoveMs = SystemClock.uptimeMillis(); p.lastLogDist = ln(p.grabDist); p.logDistSpeed = 0f
+        // A window's bar, or a closed hand anywhere on a window or the dock: take hold of it.
+        if (panel.grabbable && (panel.host.inGrabZone(x, y) || p.fist)) {
+            beginGrab(p, panel)
             return
         }
         p.mode = Pointer.Mode.TOUCH
         p.downTime = SystemClock.uptimeMillis()
         val host = panel.host; val dt = p.downTime
         post(Runnable { Injector.touch(host, MotionEvent.ACTION_DOWN, x, y, dt) })
+    }
+
+    /** [p] takes hold of [panel] where it is now (pressing on its bar, a closed hand, or one of two hands letting go). */
+    private fun beginGrab(p: Pointer, panel: Panel) {
+        p.mode = Pointer.Mode.GRAB
+        panel.held = true
+        val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
+        p.grabYaw = VrMath.angleDiff(panel.target.yaw, yaw)
+        p.grabPitch = panel.target.pitch - pitch
+        p.grabDist = panel.target.distance
+        p.grabReach = p.pinchPoint?.let { (it - p.origin).length() } ?: 0f
+        p.lastMoveMs = SystemClock.uptimeMillis(); p.lastLogDist = ln(p.grabDist); p.logDistSpeed = 0f
     }
 
     private fun drag(p: Pointer) {
@@ -219,7 +256,8 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                 if (pin != null && p.grabReach > 0f) {
                     // Push the hand away to send the window further, pull to bring it closer.
                     val reach = (pin - p.origin).length()
-                    g.distance = Motion.pushPull(p.grabDist, reach - p.grabReach).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+                    g.distance = Motion.pushPull(p.grabDist, Motion.deadZone(reach - p.grabReach))
+                        .coerceIn(Motion.nearestFor(g.width), PanelGeometry.MAX_DISTANCE)
                     val now = SystemClock.uptimeMillis()
                     val dt = (now - p.lastMoveMs).coerceAtLeast(1L) / 1000f
                     val logD = ln(g.distance)
@@ -257,7 +295,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                     if (p.mode == Pointer.Mode.GRAB && p.pinchPoint != null &&
                         SystemClock.uptimeMillis() - p.lastMoveMs < 120) {
                         val t = panel.target
-                        t.distance = Motion.fling(t.distance, p.logDistSpeed).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+                        t.distance = Motion.fling(t.distance, p.logDistSpeed).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)
                     }
                     if (pointers.none { it !== p && it.capture === panel }) {
                         panel.held = false
@@ -292,8 +330,8 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         val target = panel ?: focused ?: return
         if (!target.resizable) return
         val t = target.target
-        t.width = (t.width * factor).coerceIn(PanelGeometry.MIN_WIDTH, PanelGeometry.MAX_WIDTH)
-        t.distance = (t.distance + dDistance).coerceIn(PanelGeometry.MIN_DISTANCE, PanelGeometry.MAX_DISTANCE)
+        t.width = (t.width * factor).coerceIn(PanelGeometry.MIN_WIDTH, minOf(PanelGeometry.MAX_WIDTH, TwoHands.widest(t.distance)))
+        t.distance = (t.distance + dDistance).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)
         onMoved?.let { cb -> post(Runnable { cb(target) }) }
     }
 
@@ -307,4 +345,52 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             if (p.hoverPanel === panel) { p.hoverPanel = null; p.hovered = false }
         }
     }
+}
+
+/**
+ * Two hands on one window, as pure maths (tested without a headset). Sizes follow the angle between the hands as
+ * the eyes see it, never their guessed distances, and stay within what is comfortable to look at.
+ */
+object TwoHands {
+    /** Hands closer together than this (about 8 degrees) count as this far apart, so a small start cannot explode. */
+    const val MIN_SPAN = 0.14f
+    /** One two-handed move can make a window at most this many times bigger or smaller. */
+    const val MAX_RATIO = 3f
+    /** Turning both wrists in (or out) by this much bends (or flattens) the window: about 25 degrees. */
+    const val BEND_RAD = 0.44f
+
+    /** Angle between the hands seen from [eye], radians. */
+    fun span(eye: Vec3, a: Vec3, b: Vec3): Float {
+        val da = (a - eye).normalized(); val db = (b - eye).normalized()
+        return kotlin.math.acos(da.dot(db).coerceIn(-1f, 1f))
+    }
+
+    /** The widest a window [distance] metres away may be: about 95 degrees of view, never wrapped round your head. */
+    fun widest(distance: Float) = distance * Motion.WIDEST_PER_METRE
+
+    /** Width for hands now [span] apart that were [startSpan] apart when the window was [startWidth] wide. */
+    fun width(startWidth: Float, startSpan: Float, span: Float, distance: Float): Float {
+        val ratio = (maxOf(span, MIN_SPAN * 0.5f) / maxOf(startSpan, MIN_SPAN)).coerceIn(1f / MAX_RATIO, MAX_RATIO)
+        val most = minOf(PanelGeometry.MAX_WIDTH, widest(distance)).coerceAtLeast(PanelGeometry.MIN_WIDTH)
+        return (startWidth * ratio).coerceIn(PanelGeometry.MIN_WIDTH, most)
+    }
+
+    /**
+     * How far both hands have turned inward about the vertical since they took hold (radians, + = in, like bending
+     * a sheet's edges towards you): the right hand turned left and the left hand turned right, averaged.
+     * Null when a hand's turn is unknown or its knuckles point too far up or down to tell.
+     */
+    fun bend(left: com.staros.vr.vr.Quat?, leftStart: Float, right: com.staros.vr.vr.Quat?, rightStart: Float): Float? {
+        if (left == null || right == null || leftStart.isNaN() || rightStart.isNaN()) return null
+        if (!level(left) || !level(right)) return null
+        return (VrMath.angleDiff(yawOf(right), rightStart) - VrMath.angleDiff(yawOf(left), leftStart)) * 0.5f
+    }
+
+    /** Which way a hand's knuckle line points in the horizontal plane (radians, counter-clockwise seen from above). */
+    fun yawOf(turn: com.staros.vr.vr.Quat): Float {
+        val x = turn.rotate(Vec3(1f, 0f, 0f))
+        return kotlin.math.atan2(-x.z, x.x)
+    }
+
+    private fun level(turn: com.staros.vr.vr.Quat) = kotlin.math.abs(turn.rotate(Vec3(1f, 0f, 0f)).y) < 0.7f
 }

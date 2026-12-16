@@ -69,8 +69,6 @@ class WindowFrame(
     /** Buttons for people without tracked hands (gaze or tap only). */
     private val noHandItems = ArrayList<View>()
     /** The size in inches, big in the middle, while the hands resize the window. */
-    private val sizeHint: TextView
-    private val hideHint = Runnable { sizeHint.animate().alpha(0f).setDuration(400).start() }
     var curved = false
         set(v) {
             field = v
@@ -114,13 +112,6 @@ class WindowFrame(
         glassBox.addView(menuScroll, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(16); leftMargin = dp(12); rightMargin = dp(12)
         })
-
-        sizeHint = context.label("", 34f, Ui.TEXT, bold = true, gravity = Gravity.CENTER).apply {
-            setPadding(dp(30), dp(12), dp(30), dp(12))
-            background = context.glass(30f, Ui.MENU, Ui.MENU_TOP)
-            alpha = 0f
-        }
-        glassBox.addView(sizeHint, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
 
         // The strip under the window: only the white bar, like the approved look. Close and
         // "more" come in beside it when you point near the bottom of the window.
@@ -226,17 +217,6 @@ class WindowFrame(
         val n = actions.inches()
         sizeLabel.text = if (n > 0) context.getString(R.string.win_inches, n) else ""
         sizeLabel.visibility = if (n > 0) VISIBLE else GONE
-    }
-
-    /** Shows the size in inches in the middle of the window for a moment (while resizing by hand). */
-    fun showSizeHint(inches: Int) {
-        if (inches <= 0) return
-        sizeHint.text = context.getString(R.string.win_inches, inches)
-        sizeHint.animate().cancel()
-        sizeHint.alpha = 1f
-        removeCallbacks(hideHint)
-        postDelayed(hideHint, 900)
-        if (menuOpen) updateSize()
     }
 
     /** The page's height over its width (for the size in inches). */

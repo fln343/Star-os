@@ -29,8 +29,42 @@ class HandMathTest {
     @Test fun depthFromSize() {
         val (img, world) = flatHand(0.15f, 0.45f)
         assertEquals(0.45f, HandMath.handDepth(img, world, hFov, vFov), 0.005f)
-        val (img2, world2) = flatHand(0.15f, 0.9f, 0.3f, 0.6f)
-        assertEquals(0.9f, HandMath.handDepth(img2, world2, hFov, vFov), 0.01f)
+        val (img2, world2) = flatHand(0.15f, 0.8f, 0.3f, 0.6f)
+        assertEquals(0.8f, HandMath.handDepth(img2, world2, hFov, vFov), 0.01f)
+    }
+
+    @Test fun depthStaysWithinReach() {
+        // A tiny hand in the picture is a far guess; a hand is never further than an arm (or closer than 15 cm).
+        val (img, world) = flatHand(0.15f, 3f)
+        assertEquals(HandMath.FARTHEST_M, HandMath.handDepth(img, world, hFov, vFov), 1e-5f)
+        val (img2, world2) = flatHand(0.15f, 0.05f)
+        assertEquals(HandMath.NEAREST_M, HandMath.handDepth(img2, world2, hFov, vFov), 1e-5f)
+    }
+
+    @Test fun depthFilterCalmsShakeButFollowsARealMove() {
+        val f = HandMath.DepthFilter()
+        val step = 33_000_000L
+        var t = 1_000_000_000L
+        // A still hand at 0.45 m whose guess shakes by +-6 % from picture to picture.
+        var worst = 0f
+        for (i in 0 until 60) {
+            val raw = 0.45f * (if (i % 2 == 0) 1.06f else 0.94f)
+            val d = f.filter(raw, t); t += step
+            if (i > 10) worst = maxOf(worst, kotlin.math.abs(d - 0.45f))
+        }
+        assertTrue("still hand shakes $worst m", worst < 0.012f)
+        // Pushing the hand out to 0.65 m over a third of a second: the filter gets there soon after.
+        var d = 0f
+        for (i in 0 until 10) { d = f.filter(0.45f + 0.2f * minOf(1f, (i + 1) / 10f), t); t += step }
+        for (i in 0 until 8) { d = f.filter(0.65f, t); t += step }
+        assertEquals(0.65f, d, 0.02f)
+    }
+
+    @Test fun depthFilterStartsFreshAfterTheHandWasGone() {
+        val f = HandMath.DepthFilter()
+        f.filter(0.3f, 1_000_000_000L)
+        // Seen again a second later somewhere else: no gliding over from the old distance.
+        assertEquals(0.7f, f.filter(0.7f, 2_000_000_000L), 1e-4f)
     }
 
     @Test fun unprojectCentreAndCorner() {

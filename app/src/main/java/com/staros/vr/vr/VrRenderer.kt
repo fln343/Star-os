@@ -586,6 +586,13 @@ class VrRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    /** The look's dot: always without hand tracking; with it, only shortly after a screen tap or button press. */
+    fun gazeDotShown(): Boolean {
+        if (hands == null) return true
+        if (input.handsActive) return false
+        return android.os.SystemClock.uptimeMillis() - input.gaze.lastPressMs < GAZE_DOT_MS
+    }
+
     private fun drawPointers(eye: Vec3) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -593,7 +600,9 @@ class VrRenderer(
         reticle.use()
         for (p in input.pointers) {
             if (!p.active) continue
-            if (p.kind == Pointer.Kind.GAZE && input.handsActive) continue
+            // With hand tracking on there is no dot in the middle of the view: you point with your hands.
+            // It comes back for a while only after a tap on the headset's button or a gamepad press.
+            if (p.kind == Pointer.Kind.GAZE && !gazeDotShown()) continue
             val scene = p.sceneT
             val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
@@ -658,6 +667,8 @@ class VrRenderer(
         private val HAND_CYAN = floatArrayOf(0.2f, 0.85f, 1f, 1f)
         private val HAND_PINCH = floatArrayOf(0.45f, 0.75f, 1f, 1f)
         const val HAND_STYLE_SHADOW = 3
+        /** How long the look's dot stays after a screen tap when hand tracking is on. */
+        const val GAZE_DOT_MS = 8000L
         /** The grey shadow hand: grey, a little see-through; a touch more solid while pinching. */
         private val HAND_GREY = floatArrayOf(0.6f, 0.62f, 0.66f, 0.55f)
         private val HAND_GREY_HOLD = floatArrayOf(0.68f, 0.7f, 0.74f, 0.7f)

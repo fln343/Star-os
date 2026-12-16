@@ -25,6 +25,11 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         val tip = OneEuro3(1.5f, 0.05f)
         val aimF = Vec3(); val pinchF = Vec3(); val tipF = Vec3()
         val pinch = HandMath.Pinch()
+        val grip = HandMath.Grip()
+        val holdAt = OneEuro3(1.2f, 0.03f)
+        val holdF = Vec3()
+        /** What the current press began as: a closed hand grabs, a pinch clicks (or grabs a window's bar). */
+        var pressFist = false
         var poking = false
         var palmSince = 0L
         var palmFired = false
@@ -65,8 +70,9 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.aim.reset(); s.pinchAt.reset(); s.tip.reset()
-        s.pinch.reset()
+        s.aim.reset(); s.pinchAt.reset(); s.tip.reset(); s.holdAt.reset()
+        s.pinch.reset(); s.grip.reset(); s.pressFist = false
+        s.pointer.fist = false
         s.poking = false
         s.palmSince = 0L; s.palmFired = false
         s.pose = null
@@ -100,26 +106,35 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         s.palmSince = 0L; s.palmFired = false
 
         val pinched = s.pinch.update(p.pinchGap)
-        // Near: is the fingertip at a window's surface?
+        val fist = s.grip.update(p.reach)
+        val holding = pinched || fist
+        // Near: is the fingertip at a window's surface? Only windows within arm's reach can be touched.
         val tipDir = (s.tipF - sh).normalized()
         val reachTip = (s.tipF - sh).length()
-        val near = if (!pinched && ptr.capture == null || s.poking) desktop.hit(sh, tipDir) else null
+        val near = if (!holding && ptr.capture == null || s.poking) desktop.hit(sh, tipDir)?.takeIf { it.second.t < POKE_REACH_M } else null
         val gap = if (near != null) near.second.t - reachTip else Float.MAX_VALUE
-        if (!pinched && (s.poking || gap < POKE_HOVER_M)) {
+        if (!holding && (s.poking || gap < POKE_HOVER_M)) {
             // Touch mode: the ray goes through the fingertip; pressing = the tip reaching the surface.
             if (s.poking && gap > POKE_RELEASE_M) s.poking = false
             else if (!s.poking && gap < POKE_PRESS_M) s.poking = true
             ptr.origin.set(sh); ptr.dir.set(tipDir)
             ptr.pressed = s.poking
+            ptr.fist = false
             ptr.pinchPoint = null
             ptr.active = true
             return
         }
         s.poking = false
+        // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
+        if (holding && !ptr.pressed) s.pressFist = fist || HandMath.othersCurled(p.reach)
+        if (!holding) s.pressFist = false
+        val hold = HandMath.palmCentre(pts); s.holdAt.filter(hold.x, hold.y, hold.z, dt, s.holdF)
         ptr.origin.set(sh)
         ptr.dir.set((s.aimF - sh).normalized())
-        ptr.pressed = pinched
-        ptr.pinchPoint = s.pinchF.copy3()
+        ptr.pressed = holding
+        ptr.fist = s.pressFist
+        // Where the hand holds: between the pinching fingertips, or the palm of a closed hand.
+        ptr.pinchPoint = if (s.pressFist) s.holdF.copy3() else s.pinchF.copy3()
         ptr.active = true
     }
 
@@ -129,6 +144,8 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         const val PALM_MS = 600L
         /** How fast the smoothed hand turn follows the camera's (per second). */
         const val TURN_RATE = 18f
+        /** Only windows nearer than this (from the shoulder) can be touched with a fingertip. */
+        const val POKE_REACH_M = 0.75f
         /** Fingertip this close in front of a window: aim with the fingertip. */
         const val POKE_HOVER_M = 0.06f
         /** ...this close (or through it): touching. */

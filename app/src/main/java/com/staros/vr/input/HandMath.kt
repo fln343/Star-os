@@ -62,8 +62,12 @@ object HandMath {
             real += sqrt(dx * dx + dy * dy)
         }
         if (ang < 1e-5f) return 0.5f
-        return (real / ang).coerceIn(0.12f, 1.4f)
+        return (real / ang).coerceIn(NEAREST_M, FARTHEST_M)
     }
+
+    /** A hand is never nearer the camera than this, or further than an arm's length (metres). */
+    const val NEAREST_M = 0.15f
+    const val FARTHEST_M = 0.85f
 
     /** Camera-space point (x right, y up, looking along -z) of an upright picture point at [depth]. */
     fun unproject(u: Float, v: Float, depth: Float, hFov: Float, vFov: Float): Vec3 =
@@ -73,8 +77,9 @@ object HandMath {
      * All 21 points in camera space: picture position, at the hand's depth plus each point's own
      * metric depth offset (MediaPipe: larger z = further from the camera).
      */
-    fun handPoints(img: FloatArray, world: FloatArray, hFov: Float, vFov: Float, out: Array<Vec3>) {
-        val d = handDepth(img, world, hFov, vFov)
+    fun handPoints(img: FloatArray, world: FloatArray, hFov: Float, vFov: Float, out: Array<Vec3>,
+                   depth: Float = handDepth(img, world, hFov, vFov)) {
+        val d = depth
         var cz = 0f
         for (i in 0 until COUNT) cz += world[i * 3 + 2]
         cz /= COUNT
@@ -90,6 +95,26 @@ object HandMath {
      */
     fun isRightHand(mediaPipeLabel: String) = mediaPipeLabel.equals("Left", ignoreCase = true)
 
+    /**
+     * How far a hand is, smoothed. The camera's guess (from the hand's size in the picture) shakes a few percent
+     * from picture to picture; the hand's direction does not. Smoothing the distance alone keeps the pointer quick
+     * and steady, and pushing or pulling a window calm. Works in log space, so near and far hands feel the same.
+     */
+    class DepthFilter(minCutoff: Float = 1.0f, beta: Float = 0.6f) {
+        private val f = OneEuro(minCutoff, beta)
+        private var lastNs = 0L
+        fun filter(depth: Float, timeNs: Long): Float {
+            val d = depth.coerceIn(NEAREST_M, FARTHEST_M)
+            // A hand seen again after a while starts fresh (it may be somewhere else now).
+            if (lastNs != 0L && (timeNs - lastNs > GAP_NS || timeNs < lastNs)) f.reset()
+            val dt = if (lastNs == 0L) 0f else ((timeNs - lastNs) / 1e9f).coerceIn(0.001f, 0.5f)
+            lastNs = timeNs
+            return kotlin.math.exp(f.filter(kotlin.math.ln(d), dt))
+        }
+        fun reset() { f.reset(); lastNs = 0L }
+        companion object { const val GAP_NS = 400_000_000L }
+    }
+
     /** Pinch with a gap between "closed" and "open" so it does not flicker. */
     class Pinch(private val closeM: Float = 0.028f, private val openM: Float = 0.045f) {
         var closed = false
@@ -100,6 +125,45 @@ object HandMath {
         }
         fun reset() { closed = false }
     }
+
+    /**
+     * How far each long finger reaches out (index, middle, ring, little): fingertip to wrist over the palm's
+     * length, from MediaPipe's metric points ([world] = x, y, z triples), so it does not depend on how far the
+     * hand is. About 1.5..2.2 when straight, 0.6..1.0 when curled into the palm. Writes four values into [out].
+     */
+    fun fingerReach(world: FloatArray, out: FloatArray) {
+        val palm = dist(world, WRIST, MIDDLE_MCP)
+        if (palm < 1e-4f) { out.fill(2f); return }
+        val tips = intArrayOf(INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP)
+        for (k in 0..3) out[k] = dist(world, tips[k], WRIST) / palm
+    }
+
+    private fun dist(w: FloatArray, a: Int, b: Int): Float {
+        val dx = w[a * 3] - w[b * 3]; val dy = w[a * 3 + 1] - w[b * 3 + 1]; val dz = w[a * 3 + 2] - w[b * 3 + 2]
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    /**
+     * A closed hand (grabbing), with a gap between closing and opening so it does not flicker:
+     * closed when all four fingers are curled in, open again when they reach out.
+     * Measured on photos of real hands: a fist 0.68..1.0, a pointing hand's other fingers 0.65..0.93,
+     * an open hand 1.4..2.2.
+     */
+    class Grip(private val closeAt: Float = 1.15f, private val openAt: Float = 1.35f) {
+        var closed = false
+            private set
+        fun update(reach: FloatArray): Boolean {
+            closed = if (closed) reach.average() < openAt else reach.all { it < closeAt }
+            return closed
+        }
+        fun reset() { closed = false }
+    }
+
+    /** Middle, ring and little fingers curled in: a pinch made from a closing hand is a grab, not a click. */
+    fun othersCurled(reach: FloatArray) = reach[1] < 1.2f && reach[2] < 1.2f && reach[3] < 1.2f
+
+    /** Middle of the palm (where a closed hand holds things). */
+    fun palmCentre(p: Array<Vec3>) = (p[WRIST] + p[INDEX_MCP] + p[MIDDLE_MCP] + p[PINKY_MCP]) * 0.25f
 
     /** Which way the palm faces (unit vector), from the wrist and the index and little-finger knuckles. */
     fun palmNormal(wrist: Vec3, indexMcp: Vec3, pinkyMcp: Vec3, right: Boolean): Vec3 {

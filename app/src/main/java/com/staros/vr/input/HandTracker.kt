@@ -21,6 +21,8 @@ class HandPose(val right: Boolean) {
     val points = Array(HandMath.COUNT) { Vec3() }
     /** Thumb tip to index tip, metres (from MediaPipe's metric points). */
     var pinchGap = 1f
+    /** How far each long finger reaches out (see HandMath.fingerReach); open by default. */
+    val reach = FloatArray(4) { 2f }
     /** When the camera took the picture (SystemClock.elapsedRealtimeNanos). */
     var timeNs = 0L
 }
@@ -213,6 +215,8 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     private val world = FloatArray(HandMath.COUNT * 3)
     private val tmp = FloatArray(2)
     private val cam = Array(HandMath.COUNT) { Vec3() }
+    private val depthLeft = HandMath.DepthFilter()
+    private val depthRight = HandMath.DepthFilter()
 
     private fun onResult(r: HandLandmarkerResult) {
         busySinceMs = 0L
@@ -226,13 +230,17 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             val l = lms[k]; val wl = wls.getOrNull(k) ?: continue
             if (l.size < HandMath.COUNT || wl.size < HandMath.COUNT) continue
             val label = hs.getOrNull(k)?.firstOrNull()?.categoryName() ?: continue
-            val pose = HandPose(HandMath.isRightHand(label))
+            val right = HandMath.isRightHand(label)
+            // Two hands of the same side means one is wrong: keep the first (most confident).
+            if (out.any { it.right == right }) continue
+            val pose = HandPose(right)
             for (i in 0 until HandMath.COUNT) {
                 HandMath.upright(l[i].x(), l[i].y(), f.upright, tmp)
                 img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
                 world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
             }
-            HandMath.handPoints(img, world, hFov, vFov, cam)
+            val depth = (if (right) depthRight else depthLeft).filter(HandMath.handDepth(img, world, hFov, vFov), f.timeNs)
+            HandMath.handPoints(img, world, hFov, vFov, cam, depth)
             for (i in 0 until HandMath.COUNT) {
                 // Camera space -> head (the phone camera sits a little in front of the eyes) -> world.
                 pose.points[i].set(f.headP + f.headQ.rotate(cam[i] + CAMERA_IN_HEAD))
@@ -241,9 +249,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             val dy = world[HandMath.THUMB_TIP * 3 + 1] - world[HandMath.INDEX_TIP * 3 + 1]
             val dz = world[HandMath.THUMB_TIP * 3 + 2] - world[HandMath.INDEX_TIP * 3 + 2]
             pose.pinchGap = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            HandMath.fingerReach(world, pose.reach)
             pose.timeNs = f.timeNs
-            // Two hands of the same side means one is wrong: keep the first (most confident).
-            if (out.none { it.right == pose.right }) out.add(pose)
+            out.add(pose)
         }
         latest = out
         latestTimeNs = f.timeNs

@@ -34,7 +34,8 @@ class Panel(
     /** Where [dim] is heading (focus mode fades the others out). */
     var dimTarget = 1f
     var cornerRadius = 0.022f
-    var grabbable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
+    /** Can be taken hold of: by its bar, or anywhere with a closed hand (the dock has no bar: a closed hand only). */
+    var grabbable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD || kind == Kind.DOCK
     var resizable = kind == Kind.WINDOW || kind == Kind.HOME || kind == Kind.KEYBOARD
     /** Drawn after everything else (keyboard, dialogs, toasts). */
     var onTop = kind == Kind.KEYBOARD || kind == Kind.DIALOG || kind == Kind.TOAST || kind == Kind.CONTROLS
