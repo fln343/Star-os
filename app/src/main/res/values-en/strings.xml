@@ -251,6 +251,7 @@
     <string name="tut_hands_body">Pinch (thumb and finger) = press.\nClose your hand on a screen = hold it and move it; push your hand to send it away, pull to bring it close.\nBoth hands: apart to make it bigger, together to make it smaller.\nTurn both wrists in = the screen curves; out = flat again.\nPalm up = the menu comes to you.\nTry it now on this board.</string>
     <string name="tut_scale_title">Make it bigger and smaller</string>
     <string name="tut_scale_hands">The cube is on the floor in front of you: walk to it. Hold it with both hands: apart to grow it, together to shrink it.</string>
+    <string name="tut_scale_hands_3dof">The cube is in front of you: reach for it. Hold it with both hands: apart to grow it, together to shrink it.</string>
     <string name="tut_scale_buttons">Grow it with \"Bigger\", then shrink it with \"Smaller\".</string>
     <string name="tut_hit_look">Look at the cube and press, or keep looking at it.</string>
     <string name="tut_throw_title">Pick it up and throw it!</string>
@@ -266,7 +267,7 @@
     <string name="set_head_predict">Smoother head turns</string>
     <string name="set_head_predict_sub">Draws the picture where your head will be a moment later, so turning feels instant</string>
     <string name="set_6dof">Real walking (6DoF)</string>
-    <string name="set_6dof_sub">Walk with your body, not only turn your head. Uses the camera and Google Play Services for AR.</string>
+    <string name="set_6dof_sub">Walk with your body, not only turn your head. Uses the camera and Google Play Services for AR. On some phones the hands do not work while it is on.</string>
     <string name="set_ar_install">Install Google Play Services for AR</string>
     <string name="set_ar_unsupported">Your phone does not support ARCore, so Star OS stays on head turning (3DoF).</string>
     <string name="set_ar_missing">Needs \"Google Play Services for AR\" from the store. Install it and come back here.</string>
@@ -303,6 +304,7 @@
     <string name="cam_facing_unknown">facing unknown</string>
     <string name="cam_facts">(%1$s, %2$s, light %3$d, detail %4$d, ARCore: %5$s)</string>
     <string name="walk_diag">Walking: %1$s</string>
+    <string name="walk_shared_problem">Shared camera did not work: %1$s</string>
     <string name="walk_ok">on, following your steps</string>
     <string name="walk_off">off in settings</string>
     <string name="walk_checking">checking ARCore…</string>

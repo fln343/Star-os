@@ -57,8 +57,11 @@ class Settings(context: Context) {
     var cameraTurn: Int get() = i("cameraTurn", 0); set(v) = put { putInt("cameraTurn", v) }
     /** Head turns drawn a moment ahead (HeadPredictor). */
     var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
-    /** On from the start (Star OS is built on walking); a new key so an old "off" from before does not stick. */
-    var sixDof: Boolean get() = b("sixDof2", true); set(v) = put { putBoolean("sixDof2", v) }
+    /**
+     * Off from the start: on the owner's phone the hands work only while walking is off (ARCore's camera
+     * pictures are too dark for them). A new key, so the old "on from the start" does not stick.
+     */
+    var sixDof: Boolean get() = b("sixDof3", false); set(v) = put { putBoolean("sixDof3", v) }
 
     // Performance ("تحسين الأداء")
     var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }

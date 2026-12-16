@@ -254,6 +254,7 @@
     <string name="tut_hands_body">اقرص (الإبهام والسبابة) = تضغط.\nاقبض يدك على الشاشة = تمسكها وتحركها، ادفع يدك تبعد وشدها تقرب.\nيدينك الثنتين: بعّدهم تكبر الشاشة، وقرّبهم تصغر.\nلف معصميك لجوا = الشاشة تصير كيرفت، ولبرا = ترجع مستوية.\nارفع كفك لفوق = تجيك القائمة.\nجرّب الحين على هذي اللوحة.</string>
     <string name="tut_scale_title">كبّره وصغّره</string>
     <string name="tut_scale_hands">المكعب على الأرض قدامك: امشِ له. امسكه بيدينك الثنتين: بعّدهم يكبر، وقرّبهم يصغر.</string>
+    <string name="tut_scale_hands_3dof">المكعب قدامك: مد يدينك له. امسكه بيدينك الثنتين: بعّدهم يكبر، وقرّبهم يصغر.</string>
     <string name="tut_scale_buttons">كبّره بزر «أكبر» وبعدين صغّره بزر «أصغر».</string>
     <string name="tut_hit_look">طالع المكعب واضغط، أو طالعه شوي.</string>
     <string name="tut_throw_title">شيله وارمه!</string>
@@ -269,7 +270,7 @@
     <string name="set_head_predict">حركة راس أنعم</string>
     <string name="set_head_predict_sub">يرسم الصورة وين بيكون راسك بعد لحظة، عشان ما تحس بتأخير وانت تلف</string>
     <string name="set_6dof">المشي الحقيقي (6DoF)</string>
-    <string name="set_6dof_sub">تمشي بجسمك في المكان، مو بس تلف راسك. يستخدم الكاميرا وخدمات Google Play للواقع المعزز.</string>
+    <string name="set_6dof_sub">تمشي بجسمك في المكان، مو بس تلف راسك. يستخدم الكاميرا وخدمات Google Play للواقع المعزز. على بعض الجوالات اليدين ما تشتغل وهو شغال.</string>
     <string name="set_ar_install">ثبّت خدمات Google Play للواقع المعزز</string>
     <string name="set_ar_unsupported">جوالك ما يدعم ARCore، فيبقى النظام على لف الراس (3DoF).</string>
     <string name="set_ar_missing">يحتاج تطبيق «خدمات Google Play للواقع المعزز» من المتجر. ثبّته وارجع هنا.</string>
@@ -306,6 +307,7 @@
     <string name="cam_facing_unknown">ما انعرف اتجاهها</string>
     <string name="cam_facts">(%1$s، %2$s، النور %3$d، التفاصيل %4$d، ARCore: %5$s)</string>
     <string name="walk_diag">المشي: %1$s</string>
+    <string name="walk_shared_problem">الكاميرا المشتركة ما زبطت: %1$s</string>
     <string name="walk_ok">شغال ويتتبع خطواتك</string>
     <string name="walk_off">مطفي من الإعدادات</string>
     <string name="walk_checking">يتأكد من ARCore…</string>

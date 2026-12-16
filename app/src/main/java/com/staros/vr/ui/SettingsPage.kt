@@ -423,6 +423,7 @@ class SettingsPage(private val sys: StarSystem) {
             text = listOfNotNull(
                 ctx.getString(R.string.hands_diag, src, facing, pics, found, chip, light.coerceAtLeast(0)),
                 ctx.getString(R.string.walk_diag, ctx.getString(sys.walkingState())),
+                sys.ar.sharedProblem?.let { ctx.getString(R.string.walk_shared_problem, it) },
                 ctx.getString(R.string.hands_blocked).takeIf { com.staros.vr.input.HandMath.cameraBlocked(light, sys.hands.spread) && pics > 0 },
                 sys.hands.error?.take(120),
             ).joinToString("\n")

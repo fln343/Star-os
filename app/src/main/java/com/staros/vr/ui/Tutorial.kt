@@ -123,7 +123,11 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             }
             Step.SCALE -> {
                 title.text = ctx.getString(R.string.tut_scale_title)
-                body.text = ctx.getString(if (hands) R.string.tut_scale_hands else R.string.tut_scale_buttons)
+                body.text = ctx.getString(when {
+                    !hands -> R.string.tut_scale_buttons
+                    six -> R.string.tut_scale_hands
+                    else -> R.string.tut_scale_hands_3dof
+                })
                 actions.addView(ctx.pill(ctx.getString(R.string.win_smaller), Glyph.Kind.MINUS) { sys.gl { scaleBy(1f / 1.25f) } })
                 actions.addView(ctx.pill(ctx.getString(R.string.win_bigger), Glyph.Kind.PLUS) { sys.gl { scaleBy(1.25f) } })
                 // Never stuck on a step: the next one is always one press away.
