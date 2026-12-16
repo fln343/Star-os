@@ -298,6 +298,10 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
      * Draws the place for one eye. [viewRot] is the view matrix without translation.
      * [floorY] is the floor height (0 in 3DoF; ARCore floor in 6DoF).
      */
+    /** How far the place is turned about you (radians, as window yaw): the cinema turns its screen to face you. GL thread. */
+    var yaw = 0f
+    private val turnedRot = FloatArray(16)
+
     fun draw(viewProj: FloatArray, viewRot: FloatArray, proj: FloatArray, eye: Vec3, time: Float, dim: Float, floorY: Float, flash: Float) {
         val d = dim * fade
         val def = current
@@ -306,7 +310,12 @@ class EnvironmentRenderer(private val context: Context, private val lib: ShaderL
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(false)
         skyProg.use()
-        skyProg.mat4("uViewRot", viewRot)
+        val rot = if (yaw == 0f) viewRot else {
+            System.arraycopy(viewRot, 0, turnedRot, 0, 16)
+            android.opengl.Matrix.rotateM(turnedRot, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            turnedRot
+        }
+        skyProg.mat4("uViewRot", rot)
         skyProg.mat4("uProj", proj)
         skyProg.f1("uDim", d * (1f + flash))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)

@@ -68,7 +68,8 @@ vec3 sky(vec3 d) {
         col = mix(curtain, vec3(0.015), frame);
         vec2 q = vec2(sx / 7.0, (sy - 3.95) / 3.95);
         float vig = 1.0 - 0.35 * dot(q, q);
-        col = mix(col, vec3(0.30, 0.33, 0.40) * vig, inScreen);
+        // The screen itself is dark: your own screen is put right over it (one screen, the one you use).
+        col = mix(col, vec3(0.025, 0.027, 0.035) * vig, inScreen);
     } else if (tf.z <= tf.x && tf.z <= tf.y) {
         // Back wall with the projector window.
         col = vec3(0.045, 0.035, 0.05);

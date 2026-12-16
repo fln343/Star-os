@@ -33,6 +33,7 @@ class HandInput(private val router: InputRouter) {
         /** What the current press began as: a closed hand grabs, a pinch clicks (or grabs a window's bar). */
         var pressFist = false
         var palmSince = 0L
+        val palmAt = Vec3()
         var palmFired = false
         var lastSeenNs = 0L
         var pose: HandPose? = null
@@ -90,12 +91,15 @@ class HandInput(private val router: InputRouter) {
             ptr.handTurn = s.turn
         }
 
-        // Palm up and open: the menu. No clicking while the palm faces up.
+        // Palm up, open and held still a moment: the menu. No clicking while the palm faces up. Strict, so that
+        // scrolling, pressing or moving a screen never brings the menu over what you were doing by surprise.
         val n = HandMath.palmNormal(pts[HandMath.WRIST], pts[HandMath.INDEX_MCP], pts[HandMath.PINKY_MCP], s.right)
-        val palmUp = n.y > 0.72f && HandMath.isOpen(pts) && p.pinchGap > 0.05f
+        val palmUp = n.y > PALM_UP && HandMath.isOpen(pts) && p.pinchGap > 0.05f && !ptr.pressed
         val nowMs = SystemClock.uptimeMillis()
+        val centre = HandMath.palmCentre(pts)
+        if (palmUp && s.palmSince != 0L && (centre - s.palmAt).length() > PALM_STILL_M) s.palmSince = 0L
         if (palmUp) {
-            if (s.palmSince == 0L) s.palmSince = nowMs
+            if (s.palmSince == 0L) { s.palmSince = nowMs; s.palmAt.set(centre) }
             if (!s.palmFired && nowMs - s.palmSince > palmMs) { s.palmFired = true; onPalmUp?.invoke() }
             ptr.active = false; ptr.pressed = false
             return
@@ -132,7 +136,11 @@ class HandInput(private val router: InputRouter) {
     companion object {
         /** A hand not seen for this long is gone. */
         const val LOST_NS = 220_000_000L
-        const val PALM_MS = 600L
+        const val PALM_MS = 1100L
+        /** Palm facing this nearly straight up (its normal's height). */
+        const val PALM_UP = 0.85f
+        /** The hand moving more than this while palm up starts the wait again: a still, deliberate gesture only. */
+        const val PALM_STILL_M = 0.06f
         /** How fast the smoothed hand turn follows the camera's (per second). */
         const val TURN_RATE = 18f
     }

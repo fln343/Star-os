@@ -345,6 +345,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     fun setEnvironment(id: String, save: Boolean = true, force: Boolean = false) {
+        // Any other place: the cinema hall's seat is left (the screen goes back, the place faces ahead).
+        if (id != com.staros.vr.env.Environments.CINEMA.id) leaveCinemaSeat(stopping = false)
         // "صورتك" with its photo gone (app data cleared) falls back to the default place.
         val def = Environments.byId(id).let { if (it == Environments.MY_PHOTO && !PhotoPlace.exists(activity)) Environments.DEFAULT else it }
         if (def.kind == EnvKind.CAMERA && !camera.hasPermission()) {
@@ -1087,6 +1089,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** A window went into cinema mode: dim the place around it. */
     fun startWatching(w: WebWindow) {
         watching.add(w)
+        lastWatched = w
         applyDims()
         dockAside(w.window.panel)
     }
@@ -1120,10 +1123,45 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (id != settings.environment) watchedIn = id
         setEnvironment(id, save = false)
         applyDims()
+        if (id == com.staros.vr.env.Environments.CINEMA.id) seatInCinema() else leaveCinemaSeat(stopping = false)
+    }
+
+    /** The film you watch last. */
+    private var lastWatched: WebWindow? = null
+    /** In the cinema hall: the screen on the hall's screen, and where it was before (to give it back). GL thread. */
+    private var cinemaSeat: Pair<WebWindow, com.staros.vr.panel.PanelGeometry>? = null
+
+    /** The cinema hall turns its screen to face you, and your screen goes right onto it: one screen, the one you use. */
+    private fun seatInCinema() {
+        val w = lastWatched?.takeIf { it in watching } ?: return
+        val (yaw, _) = PanelGeometry.yawPitchOf(renderer.headPose.rotate(Vec3(0f, 0f, -1f)))
+        gl {
+            val t = w.window.panel.target
+            if (cinemaSeat?.first !== w) cinemaSeat = w to com.staros.vr.panel.PanelGeometry().also { it.copyFrom(t) }
+            val seat = com.staros.vr.web.CinemaHall.seat(t.aspect)
+            renderer.env.yaw = yaw
+            renderer.cinemaHall = true
+            t.yaw = yaw; t.pitch = seat.pitch; t.distance = seat.distance; t.width = seat.width
+        }
+    }
+
+    /** Out of the hall: the screen goes back to where it was ([stopping]: the film is over too, so its own size). */
+    private fun leaveCinemaSeat(stopping: Boolean) {
+        gl {
+            renderer.cinemaHall = false
+            renderer.env.yaw = 0f
+            val (w, before) = cinemaSeat ?: return@gl
+            cinemaSeat = null
+            val t = w.window.panel.target
+            t.copyFrom(before)
+            // Cinema mode had made it bigger and further; that ends with the film.
+            if (stopping) { t.width /= 1.55f; t.distance = (t.distance - 0.5f).coerceAtLeast(0.6f) }
+        }
     }
 
     fun stopWatching(w: WebWindow) {
         watching.remove(w)
+        if (cinemaSeat?.first === w) leaveCinemaSeat(stopping = true)
         if (watching.isNotEmpty()) return
         applyDims()
         dockBack()

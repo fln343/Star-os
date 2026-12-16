@@ -137,6 +137,8 @@ class VrRenderer(
     /** Your screens come to where you look (turned away from them, or lying down). */
     private val viewFollow = com.staros.vr.panel.ViewFollow()
     private val followScreens = ArrayList<com.staros.vr.panel.ViewFollow.Screen>()
+    /** Watching in the cinema hall: when your screens come round to you, the hall comes with them. */
+    @Volatile var cinemaHall = false
     /** The GPU's name, for choosing a quality preset. */
     private val panelLight = floatArrayOf(1f, 1f, 1f)
     private val handLight = floatArrayOf(1f, 1f, 1f)
@@ -287,7 +289,10 @@ class VrRenderer(
         if (!practising && windowsFollow) {
             val (hy, hp) = com.staros.vr.panel.PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
             followScreens.clear(); desktop.followScreens(followScreens)
-            viewFollow.update(hy, hp, followScreens, dt, desktop.panels.any { it.held })?.let { (dy, dp) -> desktop.turnAll(dy, dp) }
+            viewFollow.update(hy, hp, followScreens, dt, desktop.panels.any { it.held })?.let { (dy, dp) ->
+                desktop.turnAll(dy, dp)
+                if (cinemaHall) env.yaw += dy
+            }
         }
 
         input.gaze.origin.set(headPosition)
