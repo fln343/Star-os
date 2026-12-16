@@ -191,6 +191,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
         renderer.boundaryOn = settings.boundaryOn
         renderer.cameraTurn = settings.cameraTurn
+        hands.autoTurnOn = settings.cameraTurn == 0
         renderer.windowsFollow = settings.windowsFollow
         renderer.boundaryRadius = settings.boundaryRadius
         trackDisplayRotation()
@@ -254,7 +255,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         hands.rate = settings.handRate
         ar.imageEveryMs = 1000L / settings.handRate.coerceIn(10, 30)
         ar.imageListener = if (handsWantCamera) { img ->
-            hands.offer(img, cameraUpright(backSensor), ar.imageHFov, ar.imageVFov)
+            hands.offer(img, cameraUpright(ar.sensorOrientation.takeIf { it >= 0 } ?: backSensor), ar.imageHFov, ar.imageVFov)
         } else null
         if (handsWantCamera && resumed) hands.start() else hands.stop()
         renderer.hands = if (handsWantCamera) hands else null
@@ -681,8 +682,9 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private val dwell = com.staros.vr.input.Dwell()
 
     private fun dwell(panel: Panel?, x: Float, y: Float) {
-        // While hands are in use nothing is pressed by looking at it: hands press.
-        val v = if (handsInUse()) null else panel?.host?.clickableAt(x, y)
+        // While hands are in use nothing is pressed by looking at it: hands press. The lesson's board
+        // is the exception: it must never leave anyone stuck, whatever the camera sees.
+        val v = if (handsInUse() && panel?.kind != Panel.Kind.TUTORIAL) null else panel?.host?.clickableAt(x, y)
         renderer.reticleActive = v != null
         val click = dwell.update(v, SystemClock.uptimeMillis(), settings.dwell, settings.dwellSeconds)
         renderer.dwellProgress = dwell.progress

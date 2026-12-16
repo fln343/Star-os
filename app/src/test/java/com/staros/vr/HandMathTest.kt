@@ -103,9 +103,9 @@ class HandMathTest {
         assertFalse(p.update(0.05f))    // opens
     }
 
-    @Test fun backCameraHandednessIsSwapped() {
-        assertTrue(HandMath.isRightHand("Left"))
-        assertFalse(HandMath.isRightHand("Right"))
+    @Test fun backCameraHandednessIsTakenAsGiven() {
+        assertTrue(HandMath.isRightHand("Right"))
+        assertFalse(HandMath.isRightHand("Left"))
     }
 
     @Test fun palmUpPointsUp() {
@@ -223,5 +223,31 @@ class HandMathTest {
         assertEquals(24 to 30, C.pickFps(listOf(7 to 30, 24 to 30)))
         assertEquals(30 to 30, C.pickFps(listOf(30 to 30, 60 to 60)))
         assertEquals(60 to 60, C.pickFps(listOf(60 to 60)))
+    }
+
+    @Test fun anUpsideDownPictureIsFoundFromTheHands() {
+        val v = HandMath.UprightVotes()
+        // Fingers above the wrist: the picture is upright, nothing to fix, ever.
+        repeat(100) { assertEquals(0, v.add(0.01f, -0.1f)) }
+        // Fingers below the wrist in hand after hand: turn it half way round.
+        var fix = 0
+        repeat(60) { if (fix == 0) fix = v.add(-0.01f, 0.1f) }
+        assertEquals(180, fix)
+    }
+
+    @Test fun aSidewaysPictureIsFoundToo() {
+        val v = HandMath.UprightVotes()
+        var fix = 0
+        // Fingers point right of the wrist: the picture is a quarter turn clockwise; turn it back.
+        repeat(60) { if (fix == 0) fix = v.add(0.1f, 0.0f) }
+        assertEquals(270, fix)
+    }
+
+    @Test fun mixedHandsChangeNothing() {
+        val v = HandMath.UprightVotes()
+        // Hands waved about: up most of the time, down now and then.
+        repeat(200) { assertEquals(0, if (it % 3 == 0) v.add(0f, 0.1f) else v.add(0f, -0.1f)) }
+        // Tiny hands (far, or a fist seen end on) do not vote.
+        repeat(100) { assertEquals(0, v.add(0f, 0.01f)) }
     }
 }

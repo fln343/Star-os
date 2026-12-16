@@ -54,6 +54,15 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     /** Mean brightness 0..255 of the last picture: near 0 = the camera is covered (headset front) or the room is dark. */
     @Volatile var brightness = -1
         private set
+    /**
+     * Extra clockwise turn of the camera picture (0, 90, 180, 270), found from the hands themselves
+     * ([HandMath.UprightVotes]). Off while the person set the turn by hand in settings.
+     */
+    @Volatile var autoTurn = 0
+        private set
+    @Volatile var autoTurnOn = true
+    private val votes = HandMath.UprightVotes()
+
     /** Uptime (ms) a hand was last seen in a picture; 0 = never since start. */
     @Volatile var lastSeenMs = 0L
     /** A hand was seen in the last [ms] milliseconds. */
@@ -246,7 +255,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         looked++
         if (r.landmarks().isNotEmpty()) { handsFound++; lastSeenMs = SystemClock.uptimeMillis() }
         val f = frameInFlight
-        val turned = f.upright == 90 || f.upright == 270
+        val extra = if (autoTurnOn) autoTurn else 0
+        val up = (f.upright + extra) % 360
+        val turned = up == 90 || up == 270
         val hFov = if (turned) f.vFov else f.hFov
         val vFov = if (turned) f.hFov else f.vFov
         val out = ArrayList<HandPose>(2)
@@ -260,9 +271,20 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             if (out.any { it.right == right }) continue
             val pose = HandPose(right)
             for (i in 0 until HandMath.COUNT) {
-                HandMath.upright(l[i].x(), l[i].y(), f.upright, tmp)
+                HandMath.upright(l[i].x(), l[i].y(), up, tmp)
                 img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
                 world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
+            }
+            if (autoTurnOn) {
+                val fix = votes.add(img[HandMath.MIDDLE_MCP * 2] - img[HandMath.WRIST * 2],
+                    img[HandMath.MIDDLE_MCP * 2 + 1] - img[HandMath.WRIST * 2 + 1])
+                if (fix != 0) {
+                    autoTurn = (autoTurn + fix) % 360
+                    Log.i(TAG, "camera picture turned by $fix (now $autoTurn) from the hands")
+                    depthLeft.reset(); depthRight.reset()
+                    latest = emptyList()
+                    return
+                }
             }
             val depth = (if (right) depthRight else depthLeft).filter(HandMath.handDepth(img, world, hFov, vFov), f.timeNs)
             HandMath.handPoints(img, world, hFov, vFov, cam, depth)

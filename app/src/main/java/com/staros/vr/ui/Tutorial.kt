@@ -126,11 +126,14 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
                 body.text = ctx.getString(if (hands) R.string.tut_scale_hands else R.string.tut_scale_buttons)
                 actions.addView(ctx.pill(ctx.getString(R.string.win_smaller), Glyph.Kind.MINUS) { sys.gl { scaleBy(1f / 1.25f) } })
                 actions.addView(ctx.pill(ctx.getString(R.string.win_bigger), Glyph.Kind.PLUS) { sys.gl { scaleBy(1.25f) } })
+                // Never stuck on a step: the next one is always one press away.
+                actions.addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.PLAY) { next(Step.SCALE, Step.THROW) })
             }
             Step.THROW -> {
                 title.text = ctx.getString(R.string.tut_throw_title)
                 body.text = ctx.getString(if (hands) R.string.tut_throw_hands else R.string.tut_hit_look)
                 actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_another), Glyph.Kind.PLUS) { sys.gl { addCube() } })
+                actions.addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.PLAY) { next(Step.THROW, Step.WALK) })
             }
             Step.WALK -> {
                 title.text = ctx.getString(R.string.tut_walk_title)
@@ -142,6 +145,16 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         }
         for (i in 0 until dots.childCount) dots.getChildAt(i).background =
             round(if (i <= s.ordinal) Ui.ACCENT else 0x40FFFFFF, ctx.dp(5).toFloat())
+    }
+
+    /** The board's "next": from [from] (if still there) to [to], on both threads' terms. */
+    private fun next(from: Step, to: Step) {
+        sys.gl {
+            if (step != from) return@gl
+            step = to
+            thrownAt = -1f
+            sys.main.post { show(to) }
+        }
     }
 
     private fun spawnCube() {

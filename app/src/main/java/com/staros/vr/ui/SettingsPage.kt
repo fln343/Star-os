@@ -385,7 +385,7 @@ class SettingsPage(private val sys: StarSystem) {
         val turns = listOf(0, 90, 180, 270)
         wideRow(R.string.set_cam_turn, R.string.set_cam_turn_sub,
             Choices(ctx, listOf(ctx.getString(R.string.set_cam_turn_auto), "90°", "180°", "270°"),
-                turns.indexOf(s.cameraTurn).coerceAtLeast(0)) { s.cameraTurn = turns[it]; sys.renderer.cameraTurn = turns[it] })
+                turns.indexOf(s.cameraTurn).coerceAtLeast(0)) { s.cameraTurn = turns[it]; sys.renderer.cameraTurn = turns[it]; sys.hands.autoTurnOn = turns[it] == 0 })
         row(R.string.set_boundary, R.string.set_boundary_sub, toggle(s.boundaryOn) { s.boundaryOn = it; sys.renderer.boundaryOn = it })
         sliderRow(R.string.set_boundary_size, null, 1f, 3f, 0.25f, s.boundaryRadius,
             { ctx.getString(R.string.set_metres, "%.2f".format(java.util.Locale.US, it)) }) { s.boundaryRadius = it; sys.renderer.boundaryRadius = it }
@@ -423,6 +423,7 @@ class SettingsPage(private val sys: StarSystem) {
             text = listOfNotNull(
                 ctx.getString(R.string.hands_diag, src, facing, pics, found, chip, light.coerceAtLeast(0)),
                 ctx.getString(R.string.walk_diag, ctx.getString(sys.walkingState())),
+                ctx.getString(R.string.hands_turned, sys.hands.autoTurn).takeIf { sys.hands.autoTurn != 0 && sys.hands.autoTurnOn },
                 ctx.getString(R.string.hands_blocked).takeIf { com.staros.vr.input.HandMath.cameraBlocked(light, sys.hands.spread) && pics > 0 },
                 sys.hands.error?.take(120),
             ).joinToString("\n")

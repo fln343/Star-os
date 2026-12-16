@@ -64,6 +64,9 @@ class ArTracker(private val activity: Activity) : CameraSource {
     /** Uptime (ms) since ARCore has been running without tracking; 0 while it tracks or is off. */
     @Volatile var lostSinceMs = 0L
         private set
+    /** Sensor turn of the camera ARCore really opened (its pictures come that way), or -1. */
+    @Volatile var sensorOrientation = -1
+        private set
     /** True once ARCore has given at least one camera picture since it was started. */
     @Volatile var gotFrame = false
         private set
@@ -141,6 +144,10 @@ class ArTracker(private val activity: Activity) : CameraSource {
                 }
                 s.configure(c)
                 session = s
+                sensorOrientation = try {
+                    val cm = activity.getSystemService(android.content.Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                    cm.getCameraCharacteristics(s.cameraConfig.cameraId).get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: -1
+                } catch (_: Throwable) { -1 }
             }
             if (texture != 0) s.setCameraTextureName(texture)
             s.resume()

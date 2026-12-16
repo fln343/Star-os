@@ -13,7 +13,15 @@ import kotlin.math.exp
 class PoseFusion(
     /** Where the phone camera sits relative to the middle of the eyes (head axes, metres). */
     private val cameraInHead: Vec3 = Vec3(0f, 0f, -0.09f),
+    /**
+     * Keep the eyes at one height: you walk on a floor. ARCore's height drifts when it sees the room
+     * poorly, which sank the person into the ground; walking only needs the floor plan.
+     */
+    private val lockHeight: Boolean = false,
+    /** A step longer than this between two ARCore poses (metres) is a tracking jump, not a step. */
+    private val maxStepM: Float = Float.MAX_VALUE,
 ) {
+    private val lastEye = Vec3()
     /** Our yaw minus ARCore's, radians. Follows slow gyro drift; jumps with snap turns. */
     var yawOffset = 0f
         private set
@@ -33,6 +41,9 @@ class PoseFusion(
             origin.set(eye)
             yawOffset = d
         } else {
+            // A jump (ARCore finding itself again, or a bad picture): stay where you were.
+            val jx = eye.x - lastEye.x; val jz = eye.z - lastEye.z
+            if (kotlin.math.sqrt(jx * jx + jz * jz) > maxStepM) origin.set(origin + (eye - lastEye))
             val err = VrMath.angleDiff(d, yawOffset)
             if (abs(err) > SNAP_RAD) {
                 // Snap turn or recenter: turn the world about where the person stands, so they do not jump.
@@ -43,11 +54,14 @@ class PoseFusion(
                 yawOffset = VrMath.angleDiff(yawOffset + err * (1f - exp(-dt / DRIFT_SECONDS)), 0f)
             }
         }
+        lastEye.set(eye)
         if (wantRecenter) {
             wantRecenter = false
             origin.x = eye.x; origin.z = eye.z
         }
-        return turn(yawOffset, eye - origin)
+        val out = turn(yawOffset, eye - origin)
+        if (lockHeight) out.y = 0f
+        return out
     }
 
     /** Where the person stands becomes the middle (height is kept, so the floor stays put). */
@@ -68,6 +82,13 @@ class PoseFusion(
         /** The floor: the lowest flat surface clearly below the eyes (tables and beds are higher). */
         fun floorPlane(planeHeights: List<Float>, eyeY: Float): Float? =
             planeHeights.filter { it < eyeY - 0.9f }.minOrNull()
+
+        /**
+         * Where the floor is below the eyes (negative metres), from ARCore's floor height and the eyes'
+         * height now, both in ARCore's world. Measured from the eyes now, not from where ARCore started
+         * (the phone may have been at the waist then), and kept between sitting and tall standing.
+         */
+        fun floorBelowEyes(floorArY: Float, eyeArY: Float): Float = (floorArY - eyeArY).coerceIn(-2.0f, -1.0f)
 
         /** 0 inside the play area, rising to 1 at its edge (the real room shows through). */
         fun boundaryFade(distance: Float, radius: Float) = VrMath.smoothstep(radius - 0.35f, radius, distance)

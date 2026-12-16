@@ -97,4 +97,30 @@ class PoseFusionTest {
         assertEquals(Pair(0f, 0f), map(0f, 1f))
         assertEquals(Pair(0f, 1f), map(1f, 1f))
     }
+
+    @Test fun heightStaysPutSoYouNeverSinkIntoTheFloor() {
+        val f = PoseFusion(cameraInHead = Vec3(0f, 0f, 0f), lockHeight = true)
+        f.update(yawQ(0f), yawQ(0f), Vec3(0f, 1.5f, 0f), 0.016f)
+        // ARCore's height drifts down by 40 cm while you walk a metre forward.
+        near(f.update(yawQ(0f), yawQ(0f), Vec3(0f, 1.1f, -1f), 0.016f), Vec3(0f, 0f, -1f))
+    }
+
+    @Test fun aTrackingJumpIsNotAStep() {
+        val f = PoseFusion(cameraInHead = Vec3(0f, 0f, 0f), maxStepM = 0.3f)
+        f.update(yawQ(0f), yawQ(0f), Vec3(0f, 0f, 0f), 0.016f)
+        val a = f.update(yawQ(0f), yawQ(0f), Vec3(0f, 0f, -0.05f), 0.016f)
+        near(a, Vec3(0f, 0f, -0.05f))
+        // ARCore jumps 2 m in one picture: you stay where you were...
+        near(f.update(yawQ(0f), yawQ(0f), Vec3(2f, 0f, -0.05f), 0.016f), a)
+        // ...and the next real step moves you from there.
+        near(f.update(yawQ(0f), yawQ(0f), Vec3(2f, 0f, -0.1f), 0.016f), Vec3(0f, 0f, -0.1f))
+    }
+
+    @Test fun theFloorIsMeasuredFromTheEyesNow() {
+        // ARCore started with the phone at the waist (y 0); the floor is at -1.0, the eyes now at 0.6.
+        assertEquals(-1.6f, PoseFusion.floorBelowEyes(-1.0f, 0.6f), 1e-5f)
+        // Nonsense is kept between sitting and tall standing.
+        assertEquals(-1.0f, PoseFusion.floorBelowEyes(-0.2f, 0f), 1e-5f)
+        assertEquals(-2.0f, PoseFusion.floorBelowEyes(-3f, 0f), 1e-5f)
+    }
 }

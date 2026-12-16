@@ -90,16 +90,56 @@ object HandMath {
     }
 
     /**
-     * MediaPipe names hands as if the picture were a mirrored selfie. The back camera is not mirrored,
-     * so its "Left" is the person's right hand.
+     * The hand landmarker names the hand as it is in the picture. The back camera's picture is not mirrored,
+     * so "Right" is the person's right hand (checked on real photos in RealHandsTest: swapping the names
+     * turned every palm the wrong way, so a palm held down read as palm up and the pointer went off).
      */
-    fun isRightHand(mediaPipeLabel: String) = mediaPipeLabel.equals("Left", ignoreCase = true)
+    fun isRightHand(mediaPipeLabel: String) = mediaPipeLabel.equals("Right", ignoreCase = true)
 
     /**
      * How far a hand is, smoothed. The camera's guess (from the hand's size in the picture) shakes a few percent
      * from picture to picture; the hand's direction does not. Smoothing the distance alone keeps the pointer quick
      * and steady, and pushing or pulling a window calm. Works in log space, so near and far hands feel the same.
      */
+    /**
+     * Is the camera picture really upright? A raised hand's fingers point up from the wrist, so the
+     * wrist-to-middle-knuckle direction, over many hands, shows how the picture is turned. Phones that
+     * report their camera's turn wrongly (or a camera the phone turns itself) showed the hands upside
+     * down: moving right went left, like a selfie camera. This finds it and says how to turn it back.
+     */
+    class UprightVotes(private val decay: Float = 0.97f) {
+        private val v = FloatArray(4)
+
+        /**
+         * One hand: wrist to middle knuckle in the picture as it is turned now (u right, v down).
+         * Returns the extra clockwise turn to add now (90, 180 or 270), or 0 to keep it.
+         */
+        fun add(dx: Float, dy: Float): Int {
+            if (dx * dx + dy * dy < MIN_LEN * MIN_LEN) return 0
+            // 0 = fingers up, 1 = pointing right, 2 = down, 3 = left.
+            val q = ((kotlin.math.round(kotlin.math.atan2(dx, -dy) / (Math.PI.toFloat() / 2f)).toInt()) % 4 + 4) % 4
+            for (i in 0 until 4) v[i] *= decay
+            v[q] += 1f
+            val total = v.sum()
+            if (total < MIN_TOTAL) return 0
+            val top = (0 until 4).maxByOrNull { v[it] }!!
+            if (top == 0) return 0
+            val share = v[top] / total
+            if (share < (if (top == 2) DOWN_SHARE else SIDE_SHARE)) return 0
+            reset()
+            return (360 - top * 90) % 360
+        }
+
+        fun reset() { v.fill(0f) }
+
+        companion object {
+            const val MIN_LEN = 0.04f
+            const val MIN_TOTAL = 18f
+            const val DOWN_SHARE = 0.75f
+            const val SIDE_SHARE = 0.85f
+        }
+    }
+
     class DepthFilter(minCutoff: Float = 1.0f, beta: Float = 0.6f) {
         private val f = OneEuro(minCutoff, beta)
         private var lastNs = 0L

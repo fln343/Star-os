@@ -301,6 +301,7 @@
     <string name="cam_facing_front">front (wrong)</string>
     <string name="cam_facing_unknown">facing unknown</string>
     <string name="cam_facts">(%1$s, %2$s, light %3$d, detail %4$d, ARCore: %5$s)</string>
+    <string name="hands_turned">The camera picture was turned; fixed by itself, %1$d°</string>
     <string name="walk_diag">Walking: %1$s</string>
     <string name="walk_ok">on, following your steps</string>
     <string name="walk_off">off in settings</string>

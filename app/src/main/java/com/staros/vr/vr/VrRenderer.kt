@@ -103,7 +103,7 @@ class VrRenderer(
     var camera: CameraFeed? = null
     /** ARCore walking (6DoF), when the phone has it and it is on. */
     var ar: ArTracker? = null
-    private val fusion = PoseFusion()
+    private val fusion = PoseFusion(lockHeight = true, maxStepM = MAX_AR_STEP_M)
     private val trackedPosition = Vec3()
     @Volatile private var wantRecenterPosition = false
     /** Play-area edge: past it the real room shows through (6DoF only). */
@@ -345,7 +345,7 @@ class VrRenderer(
             headPosition.set(trackedPosition)
             positionTracked = true
             val f = a.floorY
-            if (!f.isNaN()) floorY += (f - fusion.originY() - floorY) * (1f - kotlin.math.exp(-dt * 3f))
+            if (!f.isNaN()) floorY += (PoseFusion.floorBelowEyes(f, a.cameraPosition.y) - floorY) * (1f - kotlin.math.exp(-dt * 3f))
             // Measured from where your windows are (they follow you), not from where you started.
             val r = kotlin.math.hypot(headPosition.x - walkabout.center.x, headPosition.z - walkabout.center.z)
             boundaryFade = if (boundaryOn) PoseFusion.boundaryFade(r, boundaryRadius) else 0f
@@ -458,7 +458,9 @@ class VrRenderer(
         Mat4.mul(mvp, proj, model)
         prog.use()
         prog.mat4("uMvp", mvp)
-        prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), cameraTurn))
+        // The plain camera's picture is turned like its hand pictures (ARCore turns its own picture).
+        val auto = hands?.takeIf { src === camera && it.autoTurnOn }?.autoTurn ?: 0
+        prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), (cameraTurn + auto) % 360))
         prog.f1("uFade", bright)
         prog.f1("uAlpha", alpha)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -617,6 +619,7 @@ class VrRenderer(
         val h = hands ?: return true
         if (input.handsActive) return false
         if (!h.seenWithin(HANDS_GRACE_MS)) return true
+        if (input.gaze.hoverPanel?.kind == com.staros.vr.panel.Panel.Kind.TUTORIAL) return true
         return android.os.SystemClock.uptimeMillis() - input.gaze.lastPressMs < GAZE_DOT_MS
     }
 
@@ -696,6 +699,8 @@ class VrRenderer(
         const val HAND_STYLE_SHADOW = 3
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
+        /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
+        const val MAX_AR_STEP_M = 0.3f
         /** Hands not seen for this long: looking and the screen tap work again, as without hand tracking. */
         const val HANDS_GRACE_MS = 6000L
         /** The grey shadow hand: grey, a little see-through; a touch more solid while pinching. */
