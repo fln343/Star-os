@@ -53,8 +53,11 @@ class Settings(context: Context) {
     /** Walking with ARCore (6DoF), when the phone has it. */
     /** Windows come with you when you walk to another spot or room. */
     var windowsFollow: Boolean get() = b("windowsFollow", true); set(v) = put { putBoolean("windowsFollow", v) }
-    /** Extra turn of the camera picture (0, 90, 180, 270), for phones whose camera reports its turn wrongly. */
-    var cameraTurn: Int get() = i("cameraTurn", 0); set(v) = put { putInt("cameraTurn", v) }
+    /**
+     * Extra turn of the room picture (0, 90, 180, 270), for phones whose camera reports its turn wrongly. A new key:
+     * an old turn chosen while looking for another problem also turned the hands and set them off; it starts at 0.
+     */
+    var cameraTurn: Int get() = i("cameraTurn2", 0); set(v) = put { putInt("cameraTurn2", v) }
     /** Head turns drawn a moment ahead (HeadPredictor). */
     var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
     /**

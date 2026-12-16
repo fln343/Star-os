@@ -134,6 +134,9 @@ class VrRenderer(
     /** The first-run practice is on: you walk to the cube and the boards, nothing follows you. */
     @Volatile var practising = false
     val walkabout = com.staros.vr.panel.Walkabout()
+    /** Your screens come to where you look (turned away from them, or lying down). */
+    private val viewFollow = com.staros.vr.panel.ViewFollow()
+    private val followScreens = ArrayList<com.staros.vr.panel.ViewFollow.Screen>()
     /** The GPU's name, for choosing a quality preset. */
     private val panelLight = floatArrayOf(1f, 1f, 1f)
     private val handLight = floatArrayOf(1f, 1f, 1f)
@@ -281,6 +284,11 @@ class VrRenderer(
         updatePosition(q, dt)
         if (!practising && walkabout.update(headPosition, positionTracked, windowsFollow, dt, desktop.nearestTo(headPosition)))
             desktop.setCenter(walkabout.center)
+        if (!practising && windowsFollow) {
+            val (hy, hp) = com.staros.vr.panel.PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
+            followScreens.clear(); desktop.followScreens(followScreens)
+            viewFollow.update(hy, hp, followScreens, dt, desktop.panels.any { it.held })?.let { (dy, dp) -> desktop.turnAll(dy, dp) }
+        }
 
         input.gaze.origin.set(headPosition)
         input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
@@ -458,7 +466,7 @@ class VrRenderer(
         Mat4.mul(mvp, proj, model)
         prog.use()
         prog.mat4("uMvp", mvp)
-        // The person's own turn from settings, the same turn the hand pictures get.
+        // The person's own turn from settings (for the room picture only; the hands stand theirs up from the phone's numbers).
         prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), cameraTurn % 360))
         prog.f1("uFade", bright)
         prog.f1("uAlpha", alpha)

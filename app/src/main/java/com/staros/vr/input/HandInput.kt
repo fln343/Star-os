@@ -102,7 +102,7 @@ class HandInput(private val router: InputRouter) {
         }
         s.palmSince = 0L; s.palmFired = false
 
-        val pinched = s.pinch.update(p.pinchGap)
+        val pinched = s.pinch.update(p.pinchGap, p.reach[0])
         val fist = s.grip.update(p.reach)
         // Pushing forward: once per camera picture, from its raw distance guess. A pinch or a closed hand takes over.
         if (p.timeNs != s.lastPoseNs) {

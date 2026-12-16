@@ -263,9 +263,11 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         updateCamera()
     }
 
-    /** How far to turn a camera picture to stand it upright, with the person's own correction from settings. */
-    private fun cameraUpright(sensor: Int) =
-        (com.staros.vr.vr.CameraFeed.uprightDegrees(sensor, renderer.displayDegrees) + renderer.cameraTurn) % 360
+    /**
+     * How far to turn a hand picture to stand it upright: from the phone's own numbers only, as in the first version
+     * (whose hands worked on the owner's phone). The turn in settings is for the room picture you see.
+     */
+    private fun cameraUpright(sensor: Int) = com.staros.vr.vr.CameraFeed.uprightDegrees(sensor, renderer.displayDegrees)
 
     /** Palm up: bring the menu (home and dock) in front of you. */
     private fun onPalmUp() {
@@ -862,14 +864,16 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         home.window.setVisible(true)
         dock.window.setVisible(true)
         val q = renderer.headPose
-        val (yaw, _) = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
+        val (yaw, look) = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
+        // Up where you look too (lying down), never quite overhead.
+        val up = look.coerceIn(-com.staros.vr.panel.ViewFollow.MAX_PITCH, com.staros.vr.panel.ViewFollow.MAX_PITCH)
         gl {
             // In front of you, at the comfortable distance again, and (walking) right where you are.
             val h = home.window.panel.target
-            h.yaw = yaw; h.pitch = -0.02f
+            h.yaw = yaw; h.pitch = up - 0.02f
             if (h.distance > HomeWindow.DISTANCE * 1.4f) { h.width *= HomeWindow.DISTANCE / h.distance; h.distance = HomeWindow.DISTANCE }
             val d = dock.window.panel.target
-            d.yaw = yaw; d.pitch = Dock.PITCH; d.distance = Dock.DISTANCE; d.width = Dock.WIDTH
+            d.yaw = yaw; d.pitch = up + Dock.PITCH; d.distance = Dock.DISTANCE; d.width = Dock.WIDTH
             renderer.walkabout.callOver()
             renderer.input.setFocused(home.window.panel)
         }

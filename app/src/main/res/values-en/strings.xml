@@ -278,10 +278,10 @@
     <string name="set_boundary">Room edge warning</string>
     <string name="set_boundary_sub">When you walk away from your spot, the real room fades in so you do not hit anything.</string>
     <string name="set_cam_turn">Camera picture direction</string>
-    <string name="set_cam_turn_sub">If the real room looks upside down or stretched, turn it here until it looks right. Hands follow it.</string>
+    <string name="set_cam_turn_sub">If the room picture you see is upside down or on its side, turn it here until it is upright.</string>
     <string name="set_cam_turn_auto">Normal</string>
-    <string name="set_follow">Windows walk with you</string>
-    <string name="set_follow_sub">Walk to another spot or room and your windows calmly follow. You can still step up close to a window.</string>
+    <string name="set_follow">Screens come with you</string>
+    <string name="set_follow_sub">Turned round, lying down or walking? Look a moment where no screen is and the nearest one calmly comes in front of you.</string>
     <string name="set_boundary_size">Play area size (radius)</string>
     <string name="set_metres">%1$s m</string>
     <string name="ar_failed">Real walking did not start; back to head turning (3DoF).</string>

@@ -281,10 +281,10 @@
     <string name="set_boundary">تنبيه حدود الغرفة</string>
     <string name="set_boundary_sub">إذا بعدت عن مكانك، الغرفة الحقيقية تبان تدريجياً عشان ما تصدم بشي.</string>
     <string name="set_cam_turn">اتجاه صورة الكاميرا</string>
-    <string name="set_cam_turn_sub">إذا الغرفة الحقيقية طالعة مقلوبة أو ممطوطة، لفّها هنا لين تصير معدولة. اليدين تتعدل معها.</string>
+    <string name="set_cam_turn_sub">إذا صورة الغرفة اللي تشوفها طالعة مقلوبة أو على جنب، لفّها هنا لين تصير معدولة.</string>
     <string name="set_cam_turn_auto">عادي</string>
-    <string name="set_follow">الشاشات تمشي معك</string>
-    <string name="set_follow_sub">إذا مشيت لمكان ثاني أو غرفة ثانية، الشاشات تلحقك بهدوء. وتقدر تقرّب من الشاشة عادي بدون ما تبعد عنك.</string>
+    <string name="set_follow">الشاشات تلحقك</string>
+    <string name="set_follow_sub">لفّيت ولا انسدحت ولا مشيت؟ إذا طالعت مكان ما فيه شاشة ثانية، أقرب شاشة تجي قدامك بهدوء.</string>
     <string name="set_boundary_size">حجم المساحة (نص القطر)</string>
     <string name="set_metres">%1$s م</string>
     <string name="ar_failed">المشي الحقيقي ما اشتغل، رجعنا للف الراس (3DoF).</string>

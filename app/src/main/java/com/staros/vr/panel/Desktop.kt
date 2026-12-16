@@ -86,6 +86,26 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     /** The practice boards stay where they were put (you walk to them); everything else comes with you. */
     private fun follows(p: Panel) = p.kind != Panel.Kind.TUTORIAL && p.target.fixedPosition == null && p.geometry.fixedPosition == null
 
+    /** The screens you work with, as seen from where they are set around you (for [ViewFollow]). */
+    fun followScreens(out: MutableList<ViewFollow.Screen>) {
+        for (p in panels) {
+            if (!p.visible || p.closing || !follows(p)) continue
+            if (p.kind != Panel.Kind.WINDOW && p.kind != Panel.Kind.HOME && p.kind != Panel.Kind.DOCK && p.kind != Panel.Kind.KEYBOARD) continue
+            val t = p.target
+            val d = maxOf(t.distance, 0.1f)
+            out.add(ViewFollow.Screen(t.yaw, t.pitch, kotlin.math.atan(t.width / 2f / d), kotlin.math.atan(t.height / 2f / d)))
+        }
+    }
+
+    /** Turns everything that comes with you by [dYaw] and [dPitch] (radians): it glides round to there. */
+    fun turnAll(dYaw: Float, dPitch: Float) {
+        for (p in panels) {
+            if (p.closing || !follows(p) || p.kind == Panel.Kind.TOAST || p.kind == Panel.Kind.BOOT) continue
+            p.target.yaw += dYaw
+            p.target.pitch = (p.target.pitch + dPitch).coerceIn(-ViewFollow.MAX_PITCH - 0.4f, ViewFollow.MAX_PITCH + 0.1f)
+        }
+    }
+
     /** How far [eye] is from the closest window you can see (for [Walkabout]). */
     fun nearestTo(eye: Vec3): Float {
         var best = Float.MAX_VALUE

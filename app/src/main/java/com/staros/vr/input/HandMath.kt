@@ -120,11 +120,25 @@ object HandMath {
     class Pinch(private val closeM: Float = 0.028f, private val openM: Float = 0.045f) {
         var closed = false
             private set
-        fun update(thumbIndexGapM: Float): Boolean {
-            closed = if (closed) thumbIndexGapM < openM else thumbIndexGapM < closeM
+
+        /**
+         * [indexReach]: how far the index reaches (HandMath.fingerReach). Pointing with a straight index is not a
+         * pinch, even when the camera guesses the hidden thumb's tip close to it: to start, the index must bend to
+         * meet the thumb, unless the tips are right on each other. Once pinched, it lets go only when they part.
+         */
+        fun update(thumbIndexGapM: Float, indexReach: Float = 0f): Boolean {
+            closed = if (closed) thumbIndexGapM < openM
+            else thumbIndexGapM < SURE_M || (thumbIndexGapM < closeM && indexReach < INDEX_STRAIGHT)
             return closed
         }
         fun reset() { closed = false }
+
+        companion object {
+            /** Tips this close are a pinch whatever the index looks like (metres). */
+            const val SURE_M = 0.015f
+            /** A straight index reaches 1.75..1.84 palm lengths from the wrist (real photos); bent to pinch, less. */
+            const val INDEX_STRAIGHT = 1.65f
+        }
     }
 
     /**
