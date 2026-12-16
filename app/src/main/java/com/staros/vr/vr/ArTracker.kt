@@ -253,8 +253,9 @@ class ArTracker(private val activity: Activity) : CameraSource {
         arActive = false
         val deviceCb = object : CameraDevice.StateCallback() {
             override fun onOpened(d: CameraDevice) {
-                if (epoch != my) { try { d.close() } catch (_: Throwable) {}; return }
+                // Kept first, checked after: a stop in between then closes it either way.
                 camDevice = d
+                if (epoch != my) { if (camDevice === d) camDevice = null; try { d.close() } catch (_: Throwable) {}; return }
                 main.post { makeCapture(my, d, h, fps, af, 0) }
             }
             override fun onDisconnected(d: CameraDevice) {
@@ -293,8 +294,8 @@ class ArTracker(private val activity: Activity) : CameraSource {
             }.build()
             val sessionCb = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(cs: CameraCaptureSession) {
-                    if (epoch != my) { try { cs.close() } catch (_: Throwable) {}; return }
                     capture = cs
+                    if (epoch != my) { if (capture === cs) capture = null; try { cs.close() } catch (_: Throwable) {}; return }
                     try { cs.setRepeatingRequest(req, null, h) }
                     catch (t: Throwable) { main.post { failShared(my, "request: ${t.javaClass.simpleName}", final = true) } }
                 }
