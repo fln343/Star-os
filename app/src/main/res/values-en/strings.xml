@@ -248,7 +248,7 @@
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
-    <string name="tut_hands_body">Pinch (thumb and index finger) = press what is under your fingers.\nPinch the bar under a screen and move your hand = move it; push your hand to send it away, pull to bring it close. (Or close your hand on the screen.)\nPinch a screen with both hands: apart to make it bigger, together to make it smaller.\nTurn both wrists in = the screen curves; out = flat again.\nPalm up = the menu comes to you.\nTry it now on this board.</string>
+    <string name="tut_hands_body">Point with your index finger and push your hand forward a little = press (or pinch thumb and index).\nPress and move your hand = drag: the bar under a screen moves it, the knob of any slider goes right or left.\nPinch a screen with both hands: apart to make it bigger, together to make it smaller.\nThe «⋯» button under a screen has: bigger, smaller, nearer, further.\nPalm up = the menu comes to you.\nTry it now on this board.</string>
     <string name="tut_scale_title">Make it bigger and smaller</string>
     <string name="tut_scale_hands">The cube is on the floor in front of you: walk to it. Pinch it with both hands: apart to grow it, together to shrink it.</string>
     <string name="tut_scale_hands_3dof">The cube is in front of you: pinch it with both hands. Apart to grow it, together to shrink it.</string>

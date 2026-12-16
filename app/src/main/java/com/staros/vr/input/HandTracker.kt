@@ -25,6 +25,8 @@ class HandPose(val right: Boolean) {
     val reach = FloatArray(4) { 2f }
     /** When the camera took the picture (SystemClock.elapsedRealtimeNanos). */
     var timeNs = 0L
+    /** The camera's own guess of how far the hand is in this picture (metres), before smoothing: pushes show in it. */
+    var rawDepth = 0.45f
 }
 
 /**
@@ -266,7 +268,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
                 img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
                 world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
             }
-            val depth = (if (right) depthRight else depthLeft).filter(HandMath.handDepth(img, world, hFov, vFov), f.timeNs)
+            val rawDepth = HandMath.handDepth(img, world, hFov, vFov)
+            pose.rawDepth = rawDepth
+            val depth = (if (right) depthRight else depthLeft).filter(rawDepth, f.timeNs)
             HandMath.handPoints(img, world, hFov, vFov, cam, depth)
             for (i in 0 until HandMath.COUNT) {
                 // Camera space -> head (the phone camera sits a little in front of the eyes) -> world.

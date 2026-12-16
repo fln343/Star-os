@@ -10,7 +10,6 @@ import com.staros.vr.vr.Vec3
 import com.staros.vr.vr.VrMath
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.ln
 
 /** Something that points into the scene: the head (gaze), or a tracked hand. */
 class Pointer(val kind: Kind) {
@@ -55,12 +54,6 @@ class Pointer(val kind: Kind) {
     internal var moving = false
     internal var grabYaw = 0f
     internal var grabPitch = 0f
-    internal var grabDist = 0f
-    internal var grabReach = 0f
-    internal var lastMoveMs = 0L
-    internal var lastLogDist = 0f
-    /** How fast the held window's distance is changing (ln metres per second), for throwing. */
-    internal var logDistSpeed = 0f
     internal var scaleStartWidth = 0f
     internal var scaleStartSpan = 0f
     /** Each hand's turn about the vertical when two hands took hold (for bending the window). */
@@ -238,9 +231,6 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
         p.grabYaw = VrMath.angleDiff(panel.target.yaw, yaw)
         p.grabPitch = panel.target.pitch - pitch
-        p.grabDist = panel.target.distance
-        p.grabReach = p.pinchPoint?.let { (it - p.origin).length() } ?: 0f
-        p.lastMoveMs = SystemClock.uptimeMillis(); p.lastLogDist = ln(p.grabDist); p.logDistSpeed = 0f
     }
 
     private fun drag(p: Pointer) {
@@ -250,20 +240,10 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                 val (yaw, pitch) = PanelGeometry.yawPitchOf(p.dir)
                 // Move where the window is going; what is drawn follows it smoothly (Desktop.update).
                 val g = panel.target
+                // Only across and up or down: the camera's guess of how far the hand is shakes, and following it
+                // sent windows far away or right up close by surprise. Nearer and further are the window's buttons.
                 g.yaw = yaw + p.grabYaw
                 g.pitch = (pitch + p.grabPitch).coerceIn(-1.35f, 1.35f)
-                val pin = p.pinchPoint
-                if (pin != null && p.grabReach > 0f) {
-                    // Push the hand away to send the window further, pull to bring it closer.
-                    val reach = (pin - p.origin).length()
-                    g.distance = Motion.pushPull(p.grabDist, Motion.deadZone(reach - p.grabReach))
-                        .coerceIn(Motion.nearestFor(g.width), PanelGeometry.MAX_DISTANCE)
-                    val now = SystemClock.uptimeMillis()
-                    val dt = (now - p.lastMoveMs).coerceAtLeast(1L) / 1000f
-                    val logD = ln(g.distance)
-                    p.logDistSpeed = p.logDistSpeed * 0.5f + (logD - p.lastLogDist) / dt * 0.5f
-                    p.lastLogDist = logD; p.lastMoveMs = now
-                }
             }
             Pointer.Mode.TOUCH -> {
                 val (x, y) = px(panel, p.hoverU, p.hoverV)
@@ -291,12 +271,6 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                     post(Runnable { Injector.touch(host, MotionEvent.ACTION_UP, x, y, dt) })
                 }
                 Pointer.Mode.GRAB, Pointer.Mode.SCALE -> {
-                    // Let go while pushing or pulling fast: the window is thrown on a little.
-                    if (p.mode == Pointer.Mode.GRAB && p.pinchPoint != null &&
-                        SystemClock.uptimeMillis() - p.lastMoveMs < 120) {
-                        val t = panel.target
-                        t.distance = Motion.fling(t.distance, p.logDistSpeed).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)
-                    }
                     if (pointers.none { it !== p && it.capture === panel }) {
                         panel.held = false
                         onMoved?.let { cb -> post(Runnable { cb(panel) }) }

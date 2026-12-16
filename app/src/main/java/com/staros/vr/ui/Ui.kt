@@ -232,20 +232,35 @@ fun Context.scroll(child: View): ScrollView = ScrollView(this).apply {
 fun lp(w: Int, h: Int, weight: Float = 0f, block: LinearLayout.LayoutParams.() -> Unit = {}) =
     LinearLayout.LayoutParams(w, h, weight).apply(block)
 
-fun Context.slider(max: Int, value: Int, onChange: (Int) -> Unit): SeekBar = SeekBar(this).apply {
+/**
+ * A slider that holds on: press on it and move right or left, and the knob comes to your hand and follows it until
+ * you let go (a press without moving puts it where you pressed). A plain slider in a scrolling page waits to see
+ * which way you move, and the hand's small up-and-down shake made the page scroll instead; this one tells the page
+ * to keep out from the first touch.
+ */
+class HoldSlider(context: Context) : SeekBar(context) {
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (isEnabled && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        return super.onTouchEvent(event)
+    }
+}
+
+fun Context.slider(max: Int, value: Int, onChange: (Int) -> Unit): SeekBar = HoldSlider(this).apply {
     this.max = max
     progress = value
-    // The approved look: a light line and a white round knob.
+    // The approved look: a light line and a white round knob (big, easy to see and take).
     progressTintList = ColorStateList.valueOf(0xE6FFFFFF.toInt())
     progressBackgroundTintList = ColorStateList.valueOf(0x4DFFFFFF)
     thumb = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(0xFFFFFFFF.toInt())
         setStroke(dp(1), 0x26000000)
-        setSize(dp(28), dp(28))
+        setSize(dp(36), dp(36))
     }
     thumbTintList = null
-    setPadding(dp(16), dp(10), dp(16), dp(10))
+    // A tall strip to press, not just the thin line.
+    setPadding(dp(20), dp(22), dp(20), dp(22))
     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) onChange(p) }
         override fun onStartTrackingTouch(s: SeekBar?) {}

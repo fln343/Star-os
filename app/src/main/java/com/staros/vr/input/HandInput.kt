@@ -7,9 +7,9 @@ import com.staros.vr.vr.Vec3
 /**
  * Turns tracked hands into the input router's hand pointers (GL thread, every frame):
  * - the pointer goes from the eyes through the point between the thumb and index fingertips, so its dot sits under
- *   your fingers as you see them; pinch (thumb and index together) = press, so pinch-release clicks, pinch-drag
- *   scrolls, pinch on a window bar moves it, push/pull changes its distance, two pinching hands on one window resize
- *   it (apart = bigger, together = smaller); a closed hand grabs;
+ *   your fingers as you see them; push the pointing hand forward a little (like pressing a real button) or pinch
+ *   (thumb and index together) = press: press and let go clicks, press and move drags (a slider, a page, a window
+ *   by its bar), two pinching hands on one window resize it (apart = bigger, together = smaller); a closed hand grabs;
  * - palm up and open for a moment: [onPalmUp] (opens the menu).
  * The one-euro filter keeps the ray still when the hand is still, and [HandMath.SteadyPress] keeps a pinch from
  * nudging it.
@@ -24,6 +24,8 @@ class HandInput(private val router: InputRouter) {
         val pinchF = Vec3()
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
+        val push = HandMath.PushPress()
+        var lastPoseNs = 0L
         val pinch = HandMath.Pinch()
         val grip = HandMath.Grip()
         val holdAt = OneEuro3(1.2f, 0.03f)
@@ -69,7 +71,7 @@ class HandInput(private val router: InputRouter) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset()
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.lastPoseNs = 0L
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
         s.palmSince = 0L; s.palmFired = false
@@ -102,13 +104,22 @@ class HandInput(private val router: InputRouter) {
 
         val pinched = s.pinch.update(p.pinchGap)
         val fist = s.grip.update(p.reach)
-        val holding = pinched || fist
+        // Pushing forward: once per camera picture, from its raw distance guess. A pinch or a closed hand takes over.
+        if (p.timeNs != s.lastPoseNs) {
+            s.lastPoseNs = p.timeNs
+            s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
+        }
+        if (pinched || fist) s.push.reset()
+        val pushed = s.push.pressed
+        val holding = pinched || fist || pushed
         // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
-        if (holding && !ptr.pressed) s.pressFist = fist || HandMath.othersCurled(p.reach)
+        if (holding && !ptr.pressed) s.pressFist = fist || (pinched && HandMath.othersCurled(p.reach))
         if (!holding) s.pressFist = false
         val hold = HandMath.palmCentre(pts); s.holdAt.filter(hold.x, hold.y, hold.z, dt, s.holdF)
         // From the eyes through the point between thumb and index: what is under your fingers is what you press.
-        s.steady.update(HandMath.pointerDir(head, s.pinchF), holding, nowNs, s.dirNow)
+        // A push takes its aim from when the hand was still, before it went forward.
+        val lookBack = if (pushed && !ptr.pressed) (nowNs - s.push.startNs).coerceIn(0L, 500_000_000L) else 120_000_000L
+        s.steady.update(HandMath.pointerDir(head, s.pinchF), holding, nowNs, s.dirNow, lookBack)
         ptr.origin.set(head)
         ptr.dir.set(s.dirNow)
         ptr.pressed = holding

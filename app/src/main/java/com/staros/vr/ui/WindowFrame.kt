@@ -27,8 +27,6 @@ interface WindowActions {
     /** Turns focus mode (everything else goes dark) on or off; returns whether it is on now. */
     fun toggleFocus(): Boolean = false
     fun focusOn(): Boolean = false
-    /** Hands are tracked: size and distance are done by hand, so their buttons are not shown. */
-    fun handsOn(): Boolean = false
 }
 
 /**
@@ -67,7 +65,8 @@ class WindowFrame(
     private val moreBtn: FrameLayout
     private val closeBtn: FrameLayout?
     /** Buttons for people without tracked hands (gaze or tap only). */
-    private val noHandItems = ArrayList<View>()
+    /** Smaller, bigger, nearer, further: always there, the easiest way for anyone. */
+    private val sizeItems = ArrayList<View>()
     /** The size in inches, big in the middle, while the hands resize the window. */
     var curved = false
         set(v) {
@@ -93,11 +92,11 @@ class WindowFrame(
         if (extra.isNotEmpty()) menu.addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(dp(1), dp(54)))
         curveItem = menuItem(Glyph.Kind.CURVE, context.getString(R.string.win_make_curved)) { actions.toggleCurve() }
         menu.addView(curveItem)
-        noHandItems += menuItem(Glyph.Kind.MINUS, context.getString(R.string.win_smaller)) { actions.smaller(); updateSizeSoon() }
-        noHandItems += menuItem(Glyph.Kind.PLUS, context.getString(R.string.win_bigger)) { actions.bigger(); updateSizeSoon() }
-        noHandItems += menuItem(Glyph.Kind.NEAR, context.getString(R.string.win_closer)) { actions.closer() }
-        noHandItems += menuItem(Glyph.Kind.FAR, context.getString(R.string.win_farther)) { actions.farther() }
-        noHandItems.forEach { menu.addView(it) }
+        sizeItems += menuItem(Glyph.Kind.MINUS, context.getString(R.string.win_smaller)) { actions.smaller(); updateSizeSoon() }
+        sizeItems += menuItem(Glyph.Kind.PLUS, context.getString(R.string.win_bigger)) { actions.bigger(); updateSizeSoon() }
+        sizeItems += menuItem(Glyph.Kind.NEAR, context.getString(R.string.win_closer)) { actions.closer() }
+        sizeItems += menuItem(Glyph.Kind.FAR, context.getString(R.string.win_farther)) { actions.farther() }
+        sizeItems.forEach { menu.addView(it) }
         focusItem = if (focusable) menuItem(Glyph.Kind.FOCUS, context.getString(R.string.win_focus)) {
             showFocus(actions.toggleFocus())
         }.also { menu.addView(it) } else null
@@ -198,8 +197,6 @@ class WindowFrame(
         if (show) {
             updateSize()
             showFocus(actions.focusOn())
-            val hands = actions.handsOn()
-            noHandItems.forEach { it.visibility = if (hands) GONE else VISIBLE }
             menuScroll.animate().cancel()
             menuScroll.alpha = 0f; menuScroll.translationY = dp(14).toFloat()
             menuScroll.visibility = VISIBLE

@@ -248,9 +248,12 @@ object HandMath {
         private val offset = Vec3()
         private var wasPressed = false
 
-        /** [dir] = where the hand points now (unit), at [timeNs]; writes the pointer's direction into [out]. */
-        fun update(dir: Vec3, pressed: Boolean, timeNs: Long, out: Vec3) {
-            if (pressed && !wasPressed) offset.set((before(timeNs - lookBackNs) ?: dir) - dir)
+        /**
+         * [dir] = where the hand points now (unit), at [timeNs]; writes the pointer's direction into [out]. A press
+         * takes the aim from [lookBack] before it (a push: from when the hand was still before it).
+         */
+        fun update(dir: Vec3, pressed: Boolean, timeNs: Long, out: Vec3, lookBack: Long = lookBackNs) {
+            if (pressed && !wasPressed) offset.set((before(timeNs - lookBack) ?: dir) - dir)
             if (!pressed) { offset.x = 0f; offset.y = 0f; offset.z = 0f }
             wasPressed = pressed
             times[next] = timeNs; dirs[next].set(dir)
@@ -274,6 +277,73 @@ object HandMath {
         fun reset() { count = 0; next = 0; wasPressed = false; offset.x = 0f; offset.y = 0f; offset.z = 0f }
 
         private companion object { const val SIZE = 16 }
+    }
+
+    /**
+     * Pressing by pushing the pointing hand forward a few centimetres, like pressing a real button, and pulling it
+     * back to let go (held forward, it stays pressed, for dragging). A push is quick ([WINDOW_NS]), at least
+     * [PUSH_M] (or [PUSH_SHARE] of the distance), and keeps pointing at the same thing ([MAX_TURN_DEG]): a slow
+     * drift, the camera's shaky distance guess, or reaching out towards something else is not a press. The
+     * distance is the camera's raw guess per picture; the middle of the last three is used, so one wild guess
+     * is not a push either.
+     */
+    class PushPress {
+        private val times = LongArray(SIZE)
+        private val depths = FloatArray(SIZE)
+        private val dirs = Array(SIZE) { Vec3() }
+        private var count = 0
+        private var next = 0
+        private val raw = FloatArray(3)
+        private var rawCount = 0
+        private var deepest = 0f
+        var pressed = false
+            private set
+        /** When the push began (the hand still before it), so the aim can be taken from then. */
+        var startNs = 0L
+            private set
+
+        /** One camera picture: the hand's distance guess [depth] (metres), where it points [dir] (unit), at [timeNs]. */
+        fun update(depth: Float, dir: Vec3, timeNs: Long): Boolean {
+            raw[rawCount % 3] = depth; rawCount++
+            val d = if (rawCount >= 3) median3(raw[0], raw[1], raw[2]) else depth
+            times[next] = timeNs; depths[next] = d; dirs[next].set(dir)
+            next = (next + 1) % SIZE
+            if (count < SIZE) count++
+            if (pressed) {
+                if (d > deepest) deepest = d
+                if (d < deepest - maxOf(RELEASE_M, RELEASE_SHARE * deepest)) pressed = false
+                return pressed
+            }
+            // The hand at its nearest in the last moment: where a push would have started from.
+            var restAt = -1
+            for (k in 1..count) {
+                val i = (next - k + SIZE) % SIZE
+                if (timeNs - times[i] > WINDOW_NS) break
+                if (restAt < 0 || depths[i] < depths[restAt]) restAt = i
+            }
+            if (restAt < 0) return false
+            val d0 = depths[restAt]
+            val turned = Math.toDegrees(kotlin.math.acos(dirs[restAt].dot(dir).coerceIn(-1f, 1f)).toDouble())
+            if (d - d0 >= maxOf(PUSH_M, PUSH_SHARE * d0) && turned < MAX_TURN_DEG) {
+                pressed = true; deepest = d; startNs = times[restAt]
+            }
+            return pressed
+        }
+
+        /** The hand was lost, or a pinch took over. */
+        fun reset() { count = 0; next = 0; rawCount = 0; pressed = false }
+
+        private fun median3(a: Float, b: Float, c: Float) = maxOf(minOf(a, b), minOf(maxOf(a, b), c))
+
+        companion object {
+            private const val SIZE = 32
+            const val WINDOW_NS = 400_000_000L
+            const val PUSH_M = 0.035f
+            const val PUSH_SHARE = 0.07f
+            const val RELEASE_M = 0.02f
+            const val RELEASE_SHARE = 0.045f
+            const val MAX_TURN_DEG = 6.0
+        }
     }
 
     /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */

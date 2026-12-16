@@ -86,7 +86,6 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
         override fun inches(): Int = inchesNow()
         override fun toggleFocus(): Boolean { system.setFocusMode(this@VrWindow, !focusOn()); return focusOn() }
         override fun focusOn() = system.focusWindow === this@VrWindow
-        override fun handsOn() = system.handsInUse()
     }
 
     /** The page's diagonal in inches at the size it is going to (read on the UI thread). */
