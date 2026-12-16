@@ -18,7 +18,8 @@ class Settings(context: Context) {
     /** The first-launch headset page ("جهّز نظارتك") was done; it never shows again. */
     var headsetSet: Boolean get() = b("headsetSet", false); set(v) = put { putBoolean("headsetSet", v) }
     var onboardingDone: Boolean get() = b("onboardingDone", false); set(v) = put { putBoolean("onboardingDone", v) }
-    var tutorialDone: Boolean get() = b("tutorialDone", false); set(v) = put { putBoolean("tutorialDone", v) }
+    /** A new key: the practice changed (hands lesson, cube to pick up), so it plays once more after this update. */
+    var tutorialDone: Boolean get() = b("tutorialDone2", false); set(v) = put { putBoolean("tutorialDone2", v) }
     /** The home's apps card: 0 play, 1 watch, 2 social, 3 programs. */
     var homeTab: Int get() = i("homeTab", 1); set(v) = put { putInt("homeTab", v) }
     /** Xbox Cloud games played (RecentGames.encode): name and xbox.com link only. */
