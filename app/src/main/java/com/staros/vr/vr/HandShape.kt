@@ -20,7 +20,7 @@ object HandShape {
     /** Around each tube. */
     private const val SIDES = 16
     /** Rings in a rounded end (a half ball). */
-    private const val CAP = 4
+    private const val CAP = 3
     private const val FINGER_NODES = 4
     private const val FINGER_RINGS = CAP + FINGER_NODES + CAP
     /** Rings of the forearm, from inside the palm back to where it has faded out. */
@@ -30,12 +30,16 @@ object HandShape {
     private const val OUTLINE = OUTLINE_BASE * 2
     /** Rings across the palm's rounded rim (bottom face to top face). */
     private const val RIM = 7
+    /** Rings inside each face of the palm, so it curves gently (the back of a hand, a palm), not a flat plate. */
+    private const val INNER = 2
+    private val INNER_SCALE = floatArrayOf(0.64f, 0.3f)
 
     private val FINGERS = arrayOf(intArrayOf(1, 2, 3, 4), intArrayOf(5, 6, 7, 8), intArrayOf(9, 10, 11, 12),
         intArrayOf(13, 14, 15, 16), intArrayOf(17, 18, 19, 20))
     /** Finger radius at each joint (metres) for a hand of [REF_SIZE]: thumb fullest, pinky thinnest. */
     private val RADII = arrayOf(
-        floatArrayOf(0.0135f, 0.0118f, 0.0104f, 0.0092f),
+        // The thumb: full at its root (the ball of the thumb), as a real one.
+        floatArrayOf(0.0190f, 0.0135f, 0.0110f, 0.0094f),
         floatArrayOf(0.0112f, 0.0100f, 0.0089f, 0.0080f),
         floatArrayOf(0.0115f, 0.0102f, 0.0091f, 0.0081f),
         floatArrayOf(0.0107f, 0.0095f, 0.0085f, 0.0077f),
@@ -54,15 +58,15 @@ object HandShape {
      */
     private val PALM_THICK = floatArrayOf(1.15f, 1.2f, 1.1f, 0.72f, 0.85f, 0.85f, 0.82f, 0.78f)
     /** The forearm at each ring: how far back from the wrist (along), half its width and thickness, and how solid. */
-    private val ARM_ALONG = floatArrayOf(-0.25f, 0.0f, 0.04f, 0.09f, 0.15f, 0.21f)
-    private val ARM_HALF_WIDTH = floatArrayOf(0.029f, 0.027f, 0.027f, 0.029f, 0.031f, 0.032f)
-    private val ARM_HALF_THICK = floatArrayOf(0.019f, 0.018f, 0.019f, 0.021f, 0.023f, 0.024f)
-    private val ARM_FADE = floatArrayOf(1f, 1f, 1f, 0.85f, 0.4f, 0f)
+    private val ARM_ALONG = floatArrayOf(-0.25f, 0.0f, 0.035f, 0.07f, 0.11f, 0.15f)
+    private val ARM_HALF_WIDTH = floatArrayOf(0.028f, 0.025f, 0.025f, 0.027f, 0.029f, 0.030f)
+    private val ARM_HALF_THICK = floatArrayOf(0.018f, 0.016f, 0.017f, 0.019f, 0.021f, 0.022f)
+    private val ARM_FADE = floatArrayOf(1f, 1f, 1f, 0.8f, 0.35f, 0f)
 
     private const val FINGER_VERTS = FINGER_RINGS * SIDES
     private const val WRIST_BASE = 5 * FINGER_VERTS
     private const val PALM_BASE = WRIST_BASE + WRIST_RINGS * SIDES
-    const val VERTS = PALM_BASE + OUTLINE * RIM + 2
+    const val VERTS = PALM_BASE + OUTLINE * RIM + 2 * INNER * OUTLINE + 2
 
     private val COS = FloatArray(SIDES) { cos(2 * PI * it / SIDES).toFloat() }
     private val SIN = FloatArray(SIDES) { sin(2 * PI * it / SIDES).toFloat() }
@@ -89,12 +93,32 @@ object HandShape {
         for (k in 0 until RIM - 1) for (i in 0 until OUTLINE) {
             band(PALM_BASE + k * OUTLINE + i, PALM_BASE + k * OUTLINE + (i + 1) % OUTLINE, OUTLINE)
         }
-        val top = PALM_BASE + OUTLINE * RIM
+        // Each face: from the rim's edge in through the inner rings to the middle.
+        val innerBase = PALM_BASE + OUTLINE * RIM
+        val top = innerBase + 2 * INNER * OUTLINE
         val bottom = top + 1
-        val topRing = PALM_BASE + (RIM - 1) * OUTLINE
-        for (i in 0 until OUTLINE) {
-            list += top; list += topRing + i; list += topRing + (i + 1) % OUTLINE
-            list += bottom; list += PALM_BASE + (i + 1) % OUTLINE; list += PALM_BASE + i
+        for (side in 0..1) {
+            var outer = if (side == 0) PALM_BASE + (RIM - 1) * OUTLINE else PALM_BASE
+            for (j in 0 until INNER) {
+                val inner = innerBase + (side * INNER + j) * OUTLINE
+                for (i in 0 until OUTLINE) {
+                    val i1 = (i + 1) % OUTLINE
+                    if (side == 0) {
+                        list += inner + i; list += outer + i; list += outer + i1
+                        list += inner + i; list += outer + i1; list += inner + i1
+                    } else {
+                        list += inner + i; list += outer + i1; list += outer + i
+                        list += inner + i; list += inner + i1; list += outer + i1
+                    }
+                }
+                outer = inner
+            }
+            val mid = if (side == 0) top else bottom
+            for (i in 0 until OUTLINE) {
+                val i1 = (i + 1) % OUTLINE
+                if (side == 0) { list += mid; list += outer + i; list += outer + i1 }
+                else { list += mid; list += outer + i1; list += outer + i }
+            }
         }
         return ShortArray(list.size) { list[it].toShort() }
     }
@@ -313,6 +337,26 @@ object HandShape {
                 normalizeOr(out, o + 3)
                 out[o + 6] = 1f
                 v++
+            }
+        }
+        // Inside each face: rings toward the middle, a little domed, their normals leaning out with the curve.
+        for (side in 0..1) {
+            val sg = if (side == 0) 1f else -1f
+            for (j in 0 until INNER) {
+                val sc = INNER_SCALE[j]
+                for (i in 0 until OUTLINE) {
+                    val o = v * STRIDE
+                    val t = if (i % 2 == 0) PALM_THICK[i / 2] else (PALM_THICK[i / 2] + PALM_THICK[(i / 2 + 1) % OUTLINE_BASE]) * 0.5f
+                    val thick = h * (PALM_DOME + (t - PALM_DOME) * sc * sc)
+                    for (a in 0..2) {
+                        val m = when (a) { 0 -> cx; 1 -> cy; else -> cz }
+                        out[o + a] = m + (outline[i * 3 + a] - m) * sc + nrm[a] * (thick * sg)
+                        out[o + 3 + a] = nrm[a] * sg + outward[i * 3 + a] * (0.5f * sc)
+                    }
+                    normalizeOr(out, o + 3)
+                    out[o + 6] = 1f
+                    v++
+                }
             }
         }
         for (sign in 0..1) {

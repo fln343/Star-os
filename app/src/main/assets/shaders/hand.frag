@@ -22,8 +22,10 @@ void main() {
     float wrap = clamp((dot(n, l) + 0.4) / 1.4, 0.0, 1.0);
     float sky = 0.5 + 0.5 * n.y;
     float sheen = pow(max(dot(n, normalize(l + v)), 0.0), 28.0) * 0.16;
-    vec3 solidC = uColor.rgb * uLight * (0.32 + 0.52 * wrap + 0.16 * sky)
-        + uLight * sheen + vec3(0.10, 0.05, 0.03) * edge * edge;
+    // Mostly its own colour: the place's light only tints it a little (a coloured night must not turn it lilac).
+    vec3 lit = mix(vec3(1.0), uLight, 0.35);
+    vec3 solidC = uColor.rgb * lit * (0.32 + 0.52 * wrap + 0.16 * sky)
+        + lit * sheen + vec3(0.10, 0.05, 0.03) * edge * edge;
     vec3 c = mix(shadowC, solidC, uSolid);
     float a = mix(shadowA, clamp(uColor.a * vFade, 0.0, 1.0), uSolid);
     fragColor = vec4(c * a * uBright, a);
