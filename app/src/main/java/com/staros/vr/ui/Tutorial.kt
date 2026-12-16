@@ -39,7 +39,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     private val ctx = sys.ui
     private val window: VrWindow
     private val title = ctx.label("", 30f, bold = true, lines = 2, gravity = Gravity.CENTER)
-    private val body = ctx.label("", 19f, Ui.TEXT2, lines = 8, gravity = Gravity.CENTER)
+    private val body = ctx.label("", 19f, Ui.TEXT2, lines = 10, gravity = Gravity.CENTER)
     private val dots = ctx.hbox(10) { gravity = Gravity.CENTER }
     private val actions = ctx.hbox(12) { gravity = Gravity.CENTER }
     @Volatile private var step = Step.WELCOME

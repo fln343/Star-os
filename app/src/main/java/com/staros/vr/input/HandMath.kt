@@ -227,6 +227,55 @@ object HandMath {
     fun shoulder(head: Vec3, yaw: Float, right: Boolean): Vec3 =
         head + Quat.axisAngle(0f, 1f, 0f, yaw).rotate(Vec3(if (right) 0.17f else -0.17f, -0.2f, 0.03f))
 
+    /**
+     * Which way a hand points: from the eyes through the hand ([at]), so the dot sits under your fingers as you see
+     * them. The camera sees exactly which way the hand is (only its guess of how far can be off), and it sits right in
+     * front of the eyes, so a wrong distance barely moves the dot. From the shoulder, it moved it far from the hand.
+     */
+    fun pointerDir(eye: Vec3, at: Vec3): Vec3 = (at - eye).normalized()
+
+    /**
+     * Keeps a pinch from moving the pointer. Closing the fingers drags the point between them a little just before the
+     * pinch is seen, so a press would land beside what was aimed at (and a click would turn into a small drag). From
+     * the press on, the pointer keeps the aim from just before the fingers closed and follows the hand's moves from
+     * there; let go, and it follows the hand as it is again.
+     */
+    class SteadyPress(private val lookBackNs: Long = 120_000_000L) {
+        private val times = LongArray(SIZE)
+        private val dirs = Array(SIZE) { Vec3() }
+        private var count = 0
+        private var next = 0
+        private val offset = Vec3()
+        private var wasPressed = false
+
+        /** [dir] = where the hand points now (unit), at [timeNs]; writes the pointer's direction into [out]. */
+        fun update(dir: Vec3, pressed: Boolean, timeNs: Long, out: Vec3) {
+            if (pressed && !wasPressed) offset.set((before(timeNs - lookBackNs) ?: dir) - dir)
+            if (!pressed) { offset.x = 0f; offset.y = 0f; offset.z = 0f }
+            wasPressed = pressed
+            times[next] = timeNs; dirs[next].set(dir)
+            next = (next + 1) % SIZE
+            if (count < SIZE) count++
+            out.set((dir + offset).normalized())
+        }
+
+        /** The newest direction from [timeNs] or earlier (the oldest kept, if all are newer); null if none yet. */
+        private fun before(timeNs: Long): Vec3? {
+            var best: Vec3? = null
+            var oldest: Vec3? = null
+            for (k in 1..count) {
+                val i = (next - k + SIZE) % SIZE
+                oldest = dirs[i]
+                if (times[i] <= timeNs) { best = dirs[i]; break }
+            }
+            return best ?: oldest
+        }
+
+        fun reset() { count = 0; next = 0; wasPressed = false; offset.x = 0f; offset.y = 0f; offset.z = 0f }
+
+        private companion object { const val SIZE = 16 }
+    }
+
     /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */
     fun aimPoint(p: Array<Vec3>) = (p[THUMB_MCP] + p[INDEX_MCP]) * 0.5f
 

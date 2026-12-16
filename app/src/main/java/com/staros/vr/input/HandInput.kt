@@ -1,36 +1,35 @@
 package com.staros.vr.input
 
 import android.os.SystemClock
-import com.staros.vr.panel.Desktop
 import com.staros.vr.vr.Quat
 import com.staros.vr.vr.Vec3
 
 /**
  * Turns tracked hands into the input router's hand pointers (GL thread, every frame):
- * - far: a ray from the shoulder through the hand; pinch = press, so pinch-release clicks,
- *   pinch-drag scrolls, pinch on a window bar moves it, push/pull changes its distance,
- *   two pinching hands on one window resize it;
- * - near: the index fingertip touches windows directly (the keyboard, when it is close);
+ * - the pointer goes from the eyes through the point between the thumb and index fingertips, so its dot sits under
+ *   your fingers as you see them; pinch (thumb and index together) = press, so pinch-release clicks, pinch-drag
+ *   scrolls, pinch on a window bar moves it, push/pull changes its distance, two pinching hands on one window resize
+ *   it (apart = bigger, together = smaller); a closed hand grabs;
  * - palm up and open for a moment: [onPalmUp] (opens the menu).
- * The one-euro filter keeps the ray still when the hand is still.
+ * The one-euro filter keeps the ray still when the hand is still, and [HandMath.SteadyPress] keeps a pinch from
+ * nudging it.
  */
-class HandInput(private val router: InputRouter, private val desktop: Desktop) {
+class HandInput(private val router: InputRouter) {
     var onPalmUp: (() -> Unit)? = null
     /** How long the palm stays up before [onPalmUp]. */
     var palmMs = PALM_MS
 
     private class Side(val pointer: Pointer, val right: Boolean) {
-        val aim = OneEuro3(1.0f, 0.03f)
         val pinchAt = OneEuro3(1.2f, 0.03f)
-        val tip = OneEuro3(1.5f, 0.05f)
-        val aimF = Vec3(); val pinchF = Vec3(); val tipF = Vec3()
+        val pinchF = Vec3()
+        val steady = HandMath.SteadyPress()
+        val dirNow = Vec3()
         val pinch = HandMath.Pinch()
         val grip = HandMath.Grip()
         val holdAt = OneEuro3(1.2f, 0.03f)
         val holdF = Vec3()
         /** What the current press began as: a closed hand grabs, a pinch clicks (or grabs a window's bar). */
         var pressFist = false
-        var poking = false
         var palmSince = 0L
         var palmFired = false
         var lastSeenNs = 0L
@@ -61,7 +60,7 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
             if (!fresh) { lose(s); continue }
             val p = s.pose!!
             shown.add(p)
-            step(s, p, head, headQ, dt)
+            step(s, p, head, headQ, dt, now)
         }
         visible = shown
     }
@@ -70,22 +69,18 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.aim.reset(); s.pinchAt.reset(); s.tip.reset(); s.holdAt.reset()
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset()
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
-        s.poking = false
         s.palmSince = 0L; s.palmFired = false
         s.pose = null
         s.turn = null
         s.pointer.handTurn = null
     }
 
-    private fun step(s: Side, p: HandPose, head: Vec3, headQ: Quat, dt: Float) {
+    private fun step(s: Side, p: HandPose, head: Vec3, headQ: Quat, dt: Float, nowNs: Long) {
         val pts = p.points
-        val a = HandMath.aimPoint(pts); s.aim.filter(a.x, a.y, a.z, dt, s.aimF)
         val pp = HandMath.pinchPoint(pts); s.pinchAt.filter(pp.x, pp.y, pp.z, dt, s.pinchF)
-        val t = pts[HandMath.INDEX_TIP]; s.tip.filter(t.x, t.y, t.z, dt, s.tipF)
-        val sh = HandMath.shoulder(head, headQ.yaw(), s.right)
         val ptr = s.pointer
         HandMath.handTurn(pts)?.let { now ->
             val was = s.turn
@@ -108,29 +103,14 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         val pinched = s.pinch.update(p.pinchGap)
         val fist = s.grip.update(p.reach)
         val holding = pinched || fist
-        // Near: is the fingertip at a window's surface? Only windows within arm's reach can be touched.
-        val tipDir = (s.tipF - sh).normalized()
-        val reachTip = (s.tipF - sh).length()
-        val near = if (!holding && ptr.capture == null || s.poking) desktop.hit(sh, tipDir)?.takeIf { it.second.t < POKE_REACH_M } else null
-        val gap = if (near != null) near.second.t - reachTip else Float.MAX_VALUE
-        if (!holding && (s.poking || gap < POKE_HOVER_M)) {
-            // Touch mode: the ray goes through the fingertip; pressing = the tip reaching the surface.
-            if (s.poking && gap > POKE_RELEASE_M) s.poking = false
-            else if (!s.poking && gap < POKE_PRESS_M) s.poking = true
-            ptr.origin.set(sh); ptr.dir.set(tipDir)
-            ptr.pressed = s.poking
-            ptr.fist = false
-            ptr.pinchPoint = null
-            ptr.active = true
-            return
-        }
-        s.poking = false
         // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
         if (holding && !ptr.pressed) s.pressFist = fist || HandMath.othersCurled(p.reach)
         if (!holding) s.pressFist = false
         val hold = HandMath.palmCentre(pts); s.holdAt.filter(hold.x, hold.y, hold.z, dt, s.holdF)
-        ptr.origin.set(sh)
-        ptr.dir.set((s.aimF - sh).normalized())
+        // From the eyes through the point between thumb and index: what is under your fingers is what you press.
+        s.steady.update(HandMath.pointerDir(head, s.pinchF), holding, nowNs, s.dirNow)
+        ptr.origin.set(head)
+        ptr.dir.set(s.dirNow)
         ptr.pressed = holding
         ptr.fist = s.pressFist
         // Where the hand holds: between the pinching fingertips, or the palm of a closed hand.
@@ -144,13 +124,5 @@ class HandInput(private val router: InputRouter, private val desktop: Desktop) {
         const val PALM_MS = 600L
         /** How fast the smoothed hand turn follows the camera's (per second). */
         const val TURN_RATE = 18f
-        /** Only windows nearer than this (from the shoulder) can be touched with a fingertip. */
-        const val POKE_REACH_M = 0.75f
-        /** Fingertip this close in front of a window: aim with the fingertip. */
-        const val POKE_HOVER_M = 0.06f
-        /** ...this close (or through it): touching. */
-        const val POKE_PRESS_M = 0.008f
-        /** ...pulled back this far: not touching any more. */
-        const val POKE_RELEASE_M = 0.02f
     }
 }

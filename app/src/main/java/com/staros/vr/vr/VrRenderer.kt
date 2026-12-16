@@ -219,7 +219,7 @@ class VrRenderer(
         desktop = Desktop(lib, post)
         input = InputRouter(desktop, post)
         inputSetup?.invoke(input)
-        handInput = com.staros.vr.input.HandInput(input, desktop).also { it.onPalmUp = { onPalmUp?.invoke() } }
+        handInput = com.staros.vr.input.HandInput(input).also { it.onPalmUp = { onPalmUp?.invoke() } }
         builtFor = ""
         lastNs = System.nanoTime()
         fpsStart = lastNs

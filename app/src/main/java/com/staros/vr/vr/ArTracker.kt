@@ -8,7 +8,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.graphics.ImageFormat
 import android.media.Image
+import android.media.ImageReader
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.os.Handler
@@ -69,6 +71,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
     @Volatile private var camThread: HandlerThread? = null
     @Volatile private var camDevice: CameraDevice? = null
     @Volatile private var capture: CameraCaptureSession? = null
+    /**
+     * The hands' own pictures in the shared camera: a stream of ours next to ARCore's, as the plain camera gave them
+     * (Google's shared-camera sample does the same). Dropped for this run if the phone cannot add the stream; then
+     * the hands take ARCore's picture instead.
+     */
+    @Volatile private var handReader: ImageReader? = null
+    @Volatile private var handStreamFailed = false
     /** ARCore is resumed (shared: only once our capture session is active). */
     @Volatile private var arActive = false
     private var startedAtMs = 0L
@@ -249,6 +258,23 @@ class ArTracker(private val activity: Activity) : CameraSource {
         val th = HandlerThread("star-ar-camera").also { it.start() }
         camThread = th
         val h = Handler(th.looper)
+        handReader = null
+        if (imageListener != null && !handStreamFailed) {
+            val r = ImageReader.newInstance(CameraFeed.IMAGE_W, CameraFeed.IMAGE_H, ImageFormat.YUV_420_888, 2)
+            r.setOnImageAvailableListener({ rd ->
+                val img = try { rd.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
+                val l = imageListener
+                if (l != null && epoch == my) { lastImageMs = SystemClock.uptimeMillis(); l(img) } else img.close()
+            }, h)
+            val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+            val phys = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+            if (focal != null && phys != null) {
+                val f = CameraFeed.fovFor(phys.width, phys.height, focal, CameraFeed.IMAGE_W.toFloat() / CameraFeed.IMAGE_H)
+                imageHFov = f.first; imageVFov = f.second
+            }
+            shared.setAppSurfaces(id, listOf(r.surface))
+            handReader = r
+        } else try { shared.setAppSurfaces(id, emptyList()) } catch (_: Throwable) {}
         startedLocked()
         arActive = false
         val deviceCb = object : CameraDevice.StateCallback() {
@@ -285,6 +311,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
             s.setCameraTextureName(texture)
             val shared = s.sharedCamera
             val targets = ArrayList(shared.arCoreSurfaces)
+            handReader?.let { targets.add(it.surface) }
             val req = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                 targets.forEach { addTarget(it) }
                 if (fps != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(fps.first, fps.second))
@@ -299,7 +326,14 @@ class ArTracker(private val activity: Activity) : CameraSource {
                     try { cs.setRepeatingRequest(req, null, h) }
                     catch (t: Throwable) { main.post { failShared(my, "request: ${t.javaClass.simpleName}", final = true) } }
                 }
-                override fun onConfigureFailed(cs: CameraCaptureSession) { main.post { failShared(my, "configure", final = true) } }
+                override fun onConfigureFailed(cs: CameraCaptureSession) {
+                    // One stream too many for this camera: try again without the hands' own (they take ARCore's).
+                    val withHands = handReader != null
+                    main.post {
+                        if (withHands) { handStreamFailed = true; failShared(my, "configure with the hands' stream") }
+                        else failShared(my, "configure", final = true)
+                    }
+                }
                 override fun onActive(cs: CameraCaptureSession) { main.post { resumeShared(my) } }
             }
             @Suppress("DEPRECATION")
@@ -382,9 +416,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
         capture = null
         try { camDevice?.close() } catch (_: Throwable) {}
         camDevice = null
-        // Let the camera's closing callbacks run before its thread goes.
-        camThread?.let { t -> main.postDelayed({ t.quitSafely() }, 1000) }
-        camThread = null
+        // Let the camera's closing callbacks (and its last pictures) go before its thread and the hands' stream do.
+        val t = camThread; val r = handReader
+        camThread = null; handReader = null
+        if (t != null || r != null) main.postDelayed({
+            try { r?.close() } catch (_: Throwable) {}
+            t?.quitSafely()
+        }, 1000)
     }
 
     /** UI thread: frees the camera (app in the background, or walking turned off). */
@@ -489,7 +527,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
         }
 
         val l = imageListener
-        if (l != null && now - lastImage >= imageEveryMs) {
+        if (l != null && handReader == null && now - lastImage >= imageEveryMs) {
             val ii = cam.imageIntrinsics
             val idim = ii.imageDimensions; val ifo = ii.focalLength
             if (idim[0] > 0 && ifo[0] > 0f) {
