@@ -416,7 +416,7 @@ class SettingsPage(private val sys: StarSystem) {
             val pics = ((sys.hands.picturesIn - lastIn) / secs).roundToInt()
             val found = ((sys.hands.handsFound - lastFound) / secs).roundToInt()
             lastIn = sys.hands.picturesIn; lastFound = sys.hands.handsFound; lastT = now
-            val src = ctx.getString(when (sys.handSource()) { 1 -> R.string.hands_src_ar; 2 -> R.string.hands_src_cam; else -> R.string.hands_src_none })
+            val src = ctx.getString(if (sys.handSource() == 0) R.string.hands_src_none else sys.handSourceText())
             val facing = ctx.getString(when (sys.openCameraFacing()) { 1 -> R.string.cam_facing_back; 0 -> R.string.cam_facing_front; else -> R.string.cam_facing_unknown })
             val chip = ctx.getString(if (sys.hands.usingGpu) R.string.hands_gpu else R.string.hands_cpu)
             val light = sys.hands.brightness

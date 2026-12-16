@@ -296,6 +296,7 @@
     <string name="hands_diag">Open camera: %1$s, %2$s · pictures a second: %3$d · hand seen a second: %4$d · %5$s · light: %6$d</string>
     <string name="hands_src_ar">ARCore</string>
     <string name="hands_src_cam">plain camera</string>
+    <string name="hands_src_shared">camera shared with walking</string>
     <string name="hands_src_none">None (camera not running)</string>
     <string name="cam_facing_back">back</string>
     <string name="cam_facing_front">front (wrong)</string>

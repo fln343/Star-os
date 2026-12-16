@@ -136,8 +136,11 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     var onPassthroughChanged: ((Boolean) -> Unit)? = null
     val perf = PerfMonitor(this)
     val camera = com.staros.vr.vr.CameraFeed(activity)
-    /** ARCore walking (6DoF); it owns the camera while it runs. */
-    val ar = com.staros.vr.vr.ArTracker(activity)
+    /** ARCore walking (6DoF); it owns the camera while it runs (we run it for ARCore when the phone lets us). */
+    val ar = com.staros.vr.vr.ArTracker(activity).also { t ->
+        // The shared camera stopped by itself: start walking again (the other way if it keeps failing).
+        t.onRestart = { main.post { updateCamera() } }
+    }
     @Volatile var arStatus = com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED
         private set
     /** ARCore would not start on this phone this time: stay 3DoF. */
@@ -471,12 +474,20 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
      */
     fun handsInUse() = handsWantCamera && hands.seenWithin(com.staros.vr.vr.VrRenderer.HANDS_GRACE_MS)
 
-    /** Where the hand pictures come from now: 0 nowhere, 1 ARCore, 2 the plain back camera. */
+    /** Where the hand pictures come from now: 0 nowhere, 1 ARCore's camera, 2 the plain back camera, 3 our camera shared with ARCore. */
     fun handSource() = when {
         !handsWantCamera -> 0
-        ar.running -> 1
+        ar.running -> if (ar.mode == com.staros.vr.vr.ArTracker.Mode.SHARED) 3 else 1
         camera.deliversImages -> 2
         else -> 0
+    }
+
+    /** [handSource] in words (string id). */
+    fun handSourceText(): Int = when (handSource()) {
+        1 -> R.string.hands_src_ar
+        2 -> R.string.hands_src_cam
+        3 -> R.string.hands_src_shared
+        else -> if (ar.running) R.string.hands_src_ar else R.string.hands_src_none
     }
 
     /** Which way the camera that is open now faces, as the phone itself says: 1 back, 0 front, -1 none or unknown. */
@@ -527,9 +538,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     /** What the camera side measures now, in one short line (so a photo of a notice says it all). */
     fun cameraFacts(): String = ui.getString(R.string.cam_facts,
-        ui.getString(when (handSource()) { 1 -> R.string.hands_src_ar; 2 -> R.string.hands_src_cam; else -> if (ar.running) R.string.hands_src_ar else R.string.hands_src_none }),
+        ui.getString(handSourceText()),
         ui.getString(when (openCameraFacing()) { 1 -> R.string.cam_facing_back; 0 -> R.string.cam_facing_front; else -> R.string.cam_facing_unknown }),
-        hands.brightness.coerceAtLeast(0), hands.spread.coerceAtLeast(0), ar.failure ?: "-")
+        hands.brightness.coerceAtLeast(0), hands.spread.coerceAtLeast(0),
+        ar.failure ?: ar.sharedProblem?.let { "shared: $it" } ?: "-")
 
     private var blockedChecks = 0
     private var walkChecks = 0

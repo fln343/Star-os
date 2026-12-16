@@ -299,6 +299,7 @@
     <string name="hands_diag">الكاميرا المفتوحة: %1$s، %2$s · صور: %3$d بالثانية · شاف يد: %4$d مرة بالثانية · %5$s · الإضاءة: %6$d</string>
     <string name="hands_src_ar">ARCore</string>
     <string name="hands_src_cam">الكاميرا العادية</string>
+    <string name="hands_src_shared">الكاميرا مشتركة مع المشي</string>
     <string name="hands_src_none">ما فيه (الكاميرا مو شغالة)</string>
     <string name="cam_facing_back">الخلفية</string>
     <string name="cam_facing_front">الأمامية (غلط)</string>
