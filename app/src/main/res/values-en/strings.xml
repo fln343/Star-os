@@ -293,6 +293,16 @@
     <string name="hands_state_failed">The hand model did not start on your phone this time. Turn it off and on to try again.</string>
     <string name="hands_state_seen">Your hand is seen now. Pinch thumb and index finger to press.</string>
     <string name="hands_state_looking">Looking for your hands… raise them in front of the camera, in good light.</string>
+    <string name="hands_diag">Open camera: %1$s, %2$s · pictures a second: %3$d · hand seen a second: %4$d · %5$s · light: %6$d</string>
+    <string name="hands_src_ar">ARCore</string>
+    <string name="hands_src_cam">plain camera</string>
+    <string name="hands_src_none">None (camera not running)</string>
+    <string name="cam_facing_back">back</string>
+    <string name="cam_facing_front">front (wrong)</string>
+    <string name="cam_facing_unknown">facing unknown</string>
+    <string name="hands_gpu">GPU</string>
+    <string name="hands_cpu">CPU</string>
+    <string name="hands_blocked">The back camera sees nothing: the headset\'s front cover is over it, or the room is dark. Open the camera hole or take the cover off, and turn the light on. Then hands and walking work.</string>
     <string name="set_hand_style">Hand look</string>
     <string name="set_hand_ghost">Ghost</string>
     <string name="set_hand_solid">Solid</string>

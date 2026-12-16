@@ -44,6 +44,17 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         private set
     @Volatile var error: String? = null
         private set
+    /** Counters for the settings page (what is happening, so a problem can be named, not guessed). */
+    @Volatile var picturesIn = 0L
+        private set
+    @Volatile var looked = 0L
+        private set
+    @Volatile var handsFound = 0L
+        private set
+    /** Mean brightness 0..255 of the last picture: near 0 = the camera is covered (headset front) or the room is dark. */
+    @Volatile var brightness = -1
+        private set
+    private var lastBrightMs = 0L
     /** Pictures per second to look at (15 or 30). */
     @Volatile var rate = 30
 
@@ -155,6 +166,10 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     /** A YUV 4:2:0 picture as planes (what the camera gives). Copied now if the tracker is ready. Any thread. */
     fun offerPlanes(y: java.nio.ByteBuffer, u: java.nio.ByteBuffer, v: java.nio.ByteBuffer, w: Int, ht: Int,
                     yRow: Int, uvRow: Int, uvPixel: Int, upright: Int, hFov: Float, vFov: Float): Boolean {
+        // Counted and measured before anything else, so the settings page can tell "no pictures" from "no hands".
+        picturesIn++
+        val t = SystemClock.uptimeMillis()
+        if (t - lastBrightMs > 400) { lastBrightMs = t; brightness = HandMath.meanLuma(y, w, ht, yRow) }
         val s = session ?: return false
         if (!running || s.landmarker == null) return false
         val now = SystemClock.uptimeMillis()
@@ -220,6 +235,8 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
 
     private fun onResult(r: HandLandmarkerResult) {
         busySinceMs = 0L
+        looked++
+        if (r.landmarks().isNotEmpty()) handsFound++
         val f = frameInFlight
         val turned = f.upright == 90 || f.upright == 270
         val hFov = if (turned) f.vFov else f.hFov

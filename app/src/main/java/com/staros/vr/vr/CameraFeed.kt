@@ -67,6 +67,9 @@ class CameraFeed(private val context: Context) : CameraSource {
         private set
     @Volatile var error: String? = null
         private set
+    /** Which way the camera that is open now faces, read from the phone itself (LENS_FACING_*), or -1. */
+    @Volatile var openFacing = -1
+        private set
 
     fun hasPermission() = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -130,6 +133,7 @@ class CameraFeed(private val context: Context) : CameraSource {
         val size = Size(pw, ph)
         st.setDefaultBufferSize(size.width, size.height)
         sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        openFacing = ch.get(CameraCharacteristics.LENS_FACING) ?: -1
         computeFov(ch, size)
         val fps = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
             ?.filter { it.upper <= 60 }?.maxWithOrNull(compareBy<Range<Int>>({ it.upper }, { it.lower }))
@@ -190,6 +194,7 @@ class CameraFeed(private val context: Context) : CameraSource {
         try { device?.close() } catch (_: Throwable) {}
         try { reader?.close() } catch (_: Throwable) {}
         session = null; device = null; reader = null
+        openFacing = -1
         thread?.quitSafely(); thread = null; handler = null
         hasFrame = false
     }

@@ -406,6 +406,26 @@ class SettingsPage(private val sys: StarSystem) {
                 else -> R.string.hands_state_looking
             })
         }
+        // What is happening right now, in numbers, so a problem can be named (no guessing).
+        val handDiag = ctx.label("", 14f, Ui.TEXT2, lines = 3)
+        addView(handDiag, lp(Ui.MATCH, Ui.WRAP))
+        var lastIn = sys.hands.picturesIn; var lastFound = sys.hands.handsFound; var lastT = android.os.SystemClock.uptimeMillis()
+        handDiag.every(1500, sys) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val secs = ((now - lastT) / 1000f).coerceAtLeast(0.5f)
+            val pics = ((sys.hands.picturesIn - lastIn) / secs).roundToInt()
+            val found = ((sys.hands.handsFound - lastFound) / secs).roundToInt()
+            lastIn = sys.hands.picturesIn; lastFound = sys.hands.handsFound; lastT = now
+            val src = ctx.getString(when (sys.handSource()) { 1 -> R.string.hands_src_ar; 2 -> R.string.hands_src_cam; else -> R.string.hands_src_none })
+            val facing = ctx.getString(when (sys.openCameraFacing()) { 1 -> R.string.cam_facing_back; 0 -> R.string.cam_facing_front; else -> R.string.cam_facing_unknown })
+            val chip = ctx.getString(if (sys.hands.usingGpu) R.string.hands_gpu else R.string.hands_cpu)
+            val light = sys.hands.brightness
+            text = listOfNotNull(
+                ctx.getString(R.string.hands_diag, src, facing, pics, found, chip, light.coerceAtLeast(0)),
+                ctx.getString(R.string.hands_blocked).takeIf { com.staros.vr.input.HandMath.cameraBlocked(light) && pics > 0 },
+                sys.hands.error?.take(120),
+            ).joinToString("\n")
+        }
         row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot, R.string.set_hand_shadow),
             s.handStyle.coerceIn(0, 3)) { s.handStyle = it; sys.renderer.handStyle = it })
         row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })

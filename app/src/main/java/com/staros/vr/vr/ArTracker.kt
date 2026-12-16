@@ -26,7 +26,8 @@ import kotlin.math.atan
  * Threads: [check], [requestInstall], [resume] and [pause] on the UI thread; [glUpdate] on the GL thread.
  */
 class ArTracker(private val activity: Activity) : CameraSource {
-    enum class Status { NOT_INSTALLED, UNSUPPORTED, READY }
+    /** CHECKING: the phone has not answered yet (its first answer after a launch); ask again shortly. */
+    enum class Status { NOT_INSTALLED, UNSUPPORTED, READY, CHECKING }
 
     private var session: Session? = null
     /** The GL thread uses the session while the UI thread may pause or close it. */
@@ -72,6 +73,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
     @Volatile var imageVFov = 0.85f
         private set
 
+    /** True when ARCore's open camera is the back one, false when front, null when not running. */
+    val usesBackCamera: Boolean? get() = synchronized(lock) {
+        if (!running) null else try {
+            session?.cameraConfig?.facingDirection?.let { it == CameraConfig.FacingDirection.BACK }
+        } catch (_: Throwable) { null }
+    }
+
     /** Is ARCore here, without asking the network: only a look at the installed apps. */
     fun check(): Status {
         val installed = try {
@@ -81,6 +89,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
         return try {
             val a = ArCoreApk.getInstance().checkAvailability(activity)
             when {
+                a.isTransient -> Status.CHECKING
                 a.isSupported -> Status.READY
                 a == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE -> Status.UNSUPPORTED
                 else -> Status.NOT_INSTALLED

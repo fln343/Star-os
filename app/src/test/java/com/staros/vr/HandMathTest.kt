@@ -180,4 +180,17 @@ class HandMathTest {
         // All points on one spot: no turn.
         assertEquals(null, HandMath.handTurn(Array(21) { Vec3() }))
     }
+
+    @Test fun aCoveredCameraIsToldApartFromADimRoom() {
+        val w = 64; val h = 48
+        val black = ByteArray(w * h) { 3 }
+        val room = ByteArray(w * h) { 90 }
+        assertTrue(HandMath.cameraBlocked(HandMath.meanLuma(black, w, h, w)))
+        assertFalse(HandMath.cameraBlocked(HandMath.meanLuma(room, w, h, w)))
+        // Not known yet: say nothing.
+        assertFalse(HandMath.cameraBlocked(-1))
+        // A row wider than the picture (padding) is read right.
+        val padded = ByteArray(80 * h) { if (it % 80 < w) 90 else 0 }
+        assertEquals(90, HandMath.meanLuma(padded, w, h, 80))
+    }
 }

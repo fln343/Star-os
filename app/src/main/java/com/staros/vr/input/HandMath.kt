@@ -162,6 +162,32 @@ object HandMath {
     /** Middle, ring and little fingers curled in: a pinch made from a closing hand is a grab, not a click. */
     fun othersCurled(reach: FloatArray) = reach[1] < 1.2f && reach[2] < 1.2f && reach[3] < 1.2f
 
+    /** Mean brightness (0..255) of a Y plane, from a sparse grid of about 600 points. */
+    fun meanLuma(y: ByteArray, w: Int, h: Int, row: Int): Int = meanLuma(java.nio.ByteBuffer.wrap(y), w, h, row)
+
+    /** Same, read in place from the camera's buffer (its position is left as it was). */
+    fun meanLuma(y: java.nio.ByteBuffer, w: Int, h: Int, row: Int): Int {
+        if (w <= 0 || h <= 0) return 0
+        val base = y.position(); val end = y.limit()
+        var sum = 0L; var n = 0
+        val sx = maxOf(1, w / 32); val sy = maxOf(1, h / 20)
+        var yy = sy / 2
+        while (yy < h) {
+            var xx = sx / 2
+            while (xx < w) {
+                val i = base + yy * row + xx
+                if (i < end) { sum += (y.get(i).toInt() and 0xFF); n++ }
+                xx += sx
+            }
+            yy += sy
+        }
+        return if (n == 0) 0 else (sum / n).toInt()
+    }
+
+    /** The camera sees almost nothing: covered by the headset's front, or the room is dark. */
+    fun cameraBlocked(brightness: Int) = brightness in 0 until DARK_LUMA
+    const val DARK_LUMA = 14
+
     /** Middle of the palm (where a closed hand holds things). */
     fun palmCentre(p: Array<Vec3>) = (p[WRIST] + p[INDEX_MCP] + p[MIDDLE_MCP] + p[PINKY_MCP]) * 0.25f
 

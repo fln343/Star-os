@@ -10,9 +10,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WalkaboutTest {
-    private fun walk(w: Walkabout, head: Vec3, seconds: Float, tracked: Boolean = true, on: Boolean = true) {
+    private fun walk(w: Walkabout, head: Vec3, seconds: Float, tracked: Boolean = true, on: Boolean = true, nearest: Float = 9f) {
         var t = 0f
-        while (t < seconds) { w.update(head, tracked, on, 1f / 60f); t += 1f / 60f }
+        while (t < seconds) { w.update(head, tracked, on, 1f / 60f, nearest); t += 1f / 60f }
+    }
+
+    @Test fun walkingUpToAFarBoardNeverSendsItAway() {
+        // The "تبدأ؟" board 3.2 m away: walk 2.6 m towards it, it is 0.6 m in front of you.
+        val w = Walkabout()
+        walk(w, Vec3(0f, 0f, -2.6f), 4f, nearest = 0.6f)
+        assertEquals(0f, w.center.z, 1e-6f)
+        assertFalse(w.moving)
     }
 
     @Test fun steppingUpToAWindowDoesNotPushItAway() {

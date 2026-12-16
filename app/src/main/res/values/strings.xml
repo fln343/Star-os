@@ -296,6 +296,16 @@
     <string name="hands_state_failed">نموذج اليدين ما اشتغل على جوالك هالمرة. طفّه وشغّله تجرب.</string>
     <string name="hands_state_seen">شايف يدك الحين. اقرص بالإبهام والسبابة عشان تضغط.</string>
     <string name="hands_state_looking">يدوّر على يدينك… ارفعها قدام الكاميرا وخلّ المكان منوّر.</string>
+    <string name="hands_diag">الكاميرا المفتوحة: %1$s، %2$s · صور: %3$d بالثانية · شاف يد: %4$d مرة بالثانية · %5$s · الإضاءة: %6$d</string>
+    <string name="hands_src_ar">ARCore</string>
+    <string name="hands_src_cam">الكاميرا العادية</string>
+    <string name="hands_src_none">ما فيه (الكاميرا مو شغالة)</string>
+    <string name="cam_facing_back">الخلفية</string>
+    <string name="cam_facing_front">الأمامية (غلط)</string>
+    <string name="cam_facing_unknown">ما انعرف اتجاهها</string>
+    <string name="hands_gpu">كرت الشاشة</string>
+    <string name="hands_cpu">المعالج</string>
+    <string name="hands_blocked">الكاميرا الخلفية ما تشوف شي: غطا النظارة مسكّر عليها أو المكان مظلم. افتح فتحة الكاميرا أو شيل الغطا، وشغّل النور. بعدها اليدين والمشي يشتغلون.</string>
     <string name="set_hand_style">شكل اليدين</string>
     <string name="set_hand_ghost">شفافة</string>
     <string name="set_hand_solid">عادية</string>

@@ -83,8 +83,22 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
 
     fun byId(id: Int) = panels.firstOrNull { it.id == id }
 
+    /** The practice boards stay where they were put (you walk to them); everything else comes with you. */
+    private fun follows(p: Panel) = p.kind != Panel.Kind.TUTORIAL && p.target.fixedPosition == null && p.geometry.fixedPosition == null
+
+    /** How far [eye] is from the closest window you can see (for [Walkabout]). */
+    fun nearestTo(eye: Vec3): Float {
+        var best = Float.MAX_VALUE
+        for (p in panels) {
+            if (!p.visible || p.closing || p.kind == Panel.Kind.TOAST || p.kind == Panel.Kind.BOOT) continue
+            val d = (p.geometry.position - eye).length()
+            if (d < best) best = d
+        }
+        return best
+    }
+
     fun add(p: Panel) {
-        if (p.target.fixedPosition == null && p.geometry.fixedPosition == null) { p.target.center.set(center); p.geometry.center.set(center) }
+        if (follows(p)) { p.target.center.set(center); p.geometry.center.set(center) }
         panels.add(p)
         chooseScale(p, force = true)
     }
@@ -193,7 +207,7 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     fun setCenter(c: Vec3) {
         center.set(c)
         for (p in panels) {
-            if (p.target.fixedPosition != null || p.geometry.fixedPosition != null) continue
+            if (!follows(p)) continue
             p.target.center.set(c); p.geometry.center.set(c)
         }
     }

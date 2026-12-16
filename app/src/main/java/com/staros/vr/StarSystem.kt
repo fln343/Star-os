@@ -330,8 +330,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         home.window.setVisible(false)
         dock.window.setVisible(false)
         setEnvironment(Environments.FUTURE_CITY.id, save = false)
+        renderer.practising = true
         tutorial = Tutorial(this) {
             tutorial = null
+            renderer.practising = false
             settings.tutorialDone = true
             showDesktop()
             setEnvironment(settings.environment)
@@ -459,7 +461,65 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** The person asked to install Google Play Services for AR (opens the store). */
     fun installAr() {
         ar.requestInstall()
-        arStatus = ar.check()
+        checkAr()
+    }
+
+    /** Where the hand pictures come from now: 0 nowhere, 1 ARCore, 2 the plain back camera. */
+    fun handSource() = when {
+        !handsWantCamera -> 0
+        ar.running -> 1
+        camera.deliversImages -> 2
+        else -> 0
+    }
+
+    /** Which way the camera that is open now faces, as the phone itself says: 1 back, 0 front, -1 none or unknown. */
+    fun openCameraFacing(): Int = when {
+        ar.running -> when (ar.usesBackCamera) { true -> 1; false -> 0; null -> -1 }
+        camera.running -> when (camera.openFacing) {
+            android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK -> 1
+            android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT -> 0
+            else -> -1
+        }
+        else -> -1
+    }
+
+    private var darkChecks = 0
+    private var darkToldAt = 0L
+
+    /**
+     * Once a second while hands are on: a back camera that sees almost nothing (the headset's front
+     * cover closed over it, or a dark room) is said plainly, in the headset, because hands and walking
+     * both need it.
+     */
+    private val cameraWatch = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            val b = hands.brightness
+            darkChecks = if (handsWantCamera && handSource() != 0 && com.staros.vr.input.HandMath.cameraBlocked(b)) darkChecks + 1 else 0
+            val now = android.os.SystemClock.uptimeMillis()
+            if (darkChecks >= 3 && now - darkToldAt > 60_000) {
+                darkToldAt = now
+                toasts.show(ui.getString(R.string.hands_blocked), 9f)
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private var arChecks = 0
+    private val arRecheck = Runnable { checkAr(again = true) }
+
+    /**
+     * Is ARCore usable? The first answer after a launch is often "still checking": ask again every
+     * 300 ms (up to about 15 s) and start walking as soon as the answer comes. Without this, walking
+     * never started in a session where no camera question brought the app back to the front.
+     */
+    private fun checkAr(again: Boolean = false) {
+        if (!again) { arChecks = 0; main.removeCallbacks(arRecheck) }
+        val st = ar.check()
+        val changed = st != arStatus
+        arStatus = st
+        if (st == com.staros.vr.vr.ArTracker.Status.CHECKING && resumed && ++arChecks < 50) main.postDelayed(arRecheck, 300)
+        else if (changed && again) updateCamera()
     }
 
     fun onPermissionResult(requestCode: Int, granted: Boolean) {
@@ -1047,7 +1107,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun onResume() {
         resumed = true
         // A quick local look (no network): is Google Play Services for AR installed and usable?
-        arStatus = ar.check()
+        checkAr()
         applyHands(ask = false)
         tracker.start()
         glView.onResume()
@@ -1056,12 +1116,15 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         steamVr.onResume()
         chess?.resume()
         main.removeCallbacks(panTick); main.post(panTick)
+        main.removeCallbacks(cameraWatch); main.postDelayed(cameraWatch, 4000)
         perf.start()
         apps.start()
     }
 
     fun onPause() {
         resumed = false
+        main.removeCallbacks(arRecheck)
+        main.removeCallbacks(cameraWatch)
         camera.stop()
         ar.pause()
         hands.stop()

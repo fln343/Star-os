@@ -131,6 +131,8 @@ class VrRenderer(
     @Volatile var positionTracked = false
     /** Windows come with you when you walk to another spot (settings). */
     @Volatile var windowsFollow = true
+    /** The first-run practice is on: you walk to the cube and the boards, nothing follows you. */
+    @Volatile var practising = false
     val walkabout = com.staros.vr.panel.Walkabout()
     /** The GPU's name, for choosing a quality preset. */
     private val panelLight = floatArrayOf(1f, 1f, 1f)
@@ -277,7 +279,8 @@ class VrRenderer(
         val q = tracker.orientation()
         headPose = q
         updatePosition(q, dt)
-        if (walkabout.update(headPosition, positionTracked, windowsFollow, dt)) desktop.setCenter(walkabout.center)
+        if (!practising && walkabout.update(headPosition, positionTracked, windowsFollow, dt, desktop.nearestTo(headPosition)))
+            desktop.setCenter(walkabout.center)
 
         input.gaze.origin.set(headPosition)
         input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
