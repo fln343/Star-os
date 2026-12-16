@@ -170,7 +170,8 @@ class HomeWindow(private val sys: StarSystem) {
 
     fun show(p: Page) {
         val enteringVr = p == Page.STARVR && page != Page.STARVR
-        if (p != page) edit.stop()
+        // Another page: editing ends, and a question or sheet left open goes with it.
+        if (p != page) { edit.stop(); closeOverlay() }
         page = p
         if (p != Page.LIBRARY) section = null
         val v = pages.getOrPut(p) { build(p) }
@@ -417,6 +418,7 @@ class HomeWindow(private val sys: StarSystem) {
 
     // ---------------------------------------------------------------- taking icons off
     private fun editChanged(on: Boolean) {
+        if (!on) closeOverlay() // "تم" also closes a "تشيل X؟" left open
         val show = if (on) editBar else clockBox
         val hide = if (on) clockBox else editBar
         hide.animate().alpha(0f).setDuration(160).withEndAction { hide.visibility = View.GONE }.start()
