@@ -119,12 +119,19 @@ class VrRenderer(
         private set
     /** How the screen is turned (90 or 270 in landscape), to keep the camera picture upright. */
     @Volatile var displayDegrees = 90
+    /** The person's extra turn of the camera picture (settings), 0/90/180/270. */
+    @Volatile var cameraTurn = 0
+    private val turnM = FloatArray(16)
+    private val turnedUv = FloatArray(16)
     private var passProg: Program? = null
     @Volatile var dwellProgress = 0f
     /** Look-to-click on a 3D object (the chess board); GL thread. */
     var sceneDwellProgress = 0f
     /** True once something (ARCore) tracks walking; otherwise the head only turns. */
     @Volatile var positionTracked = false
+    /** Windows come with you when you walk to another spot (settings). */
+    @Volatile var windowsFollow = true
+    val walkabout = com.staros.vr.panel.Walkabout()
     /** The GPU's name, for choosing a quality preset. */
     private val panelLight = floatArrayOf(1f, 1f, 1f)
     private val handLight = floatArrayOf(1f, 1f, 1f)
@@ -270,6 +277,7 @@ class VrRenderer(
         val q = tracker.orientation()
         headPose = q
         updatePosition(q, dt)
+        if (walkabout.update(headPosition, positionTracked, windowsFollow, dt)) desktop.setCenter(walkabout.center)
 
         input.gaze.origin.set(headPosition)
         input.gaze.dir.set(q.rotate(Vec3(0f, 0f, -1f)))
@@ -326,7 +334,7 @@ class VrRenderer(
         val a = ar
         if (a != null && a.running) a.glUpdate(displayDegrees)
         if (a != null && a.running && a.tracking) {
-            if (wantRecenterPosition) { wantRecenterPosition = false; fusion.recenter() }
+            if (wantRecenterPosition) { wantRecenterPosition = false; fusion.recenter(); walkabout.reset(); desktop.setCenter(walkabout.center) }
             val target = fusion.update(q, a.cameraRotation, a.cameraPosition, dt)
             // ARCore moves about 30 times a second; a short glide hides the steps at 60-120 Hz.
             if (!positionTracked) trackedPosition.set(target)
@@ -446,7 +454,7 @@ class VrRenderer(
         Mat4.mul(mvp, proj, model)
         prog.use()
         prog.mat4("uMvp", mvp)
-        prog.mat4("uTexMatrix", src.uvMatrix(displayDegrees))
+        prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), cameraTurn))
         prog.f1("uFade", bright)
         prog.f1("uAlpha", alpha)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -456,6 +464,17 @@ class VrRenderer(
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    /** [uv] then a turn of the picture around its middle (the same turn the hands get). */
+    private fun turnUv(uv: FloatArray, degrees: Int): FloatArray {
+        if (degrees % 360 == 0) return uv
+        android.opengl.Matrix.setIdentityM(turnM, 0)
+        android.opengl.Matrix.translateM(turnM, 0, 0.5f, 0.5f, 0f)
+        android.opengl.Matrix.rotateM(turnM, 0, -degrees.toFloat(), 0f, 0f, 1f)
+        android.opengl.Matrix.translateM(turnM, 0, -0.5f, -0.5f, 0f)
+        android.opengl.Matrix.multiplyMM(turnedUv, 0, uv, 0, turnM, 0)
+        return turnedUv
     }
 
     private fun drawSolids(eye: Vec3, dim: Float) {

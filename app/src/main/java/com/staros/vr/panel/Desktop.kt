@@ -84,6 +84,7 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
     fun byId(id: Int) = panels.firstOrNull { it.id == id }
 
     fun add(p: Panel) {
+        if (p.target.fixedPosition == null && p.geometry.fixedPosition == null) { p.target.center.set(center); p.geometry.center.set(center) }
         panels.add(p)
         chooseScale(p, force = true)
     }
@@ -183,6 +184,18 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
         g.aspect = t.aspect
         g.curved = t.curved
         g.curvature += (t.curvature - g.curvature) * k
+        g.center.set(g.center.lerp(t.center, k))
+    }
+
+    /** The middle all windows sit around (see [Walkabout]). */
+    val center = Vec3()
+
+    fun setCenter(c: Vec3) {
+        center.set(c)
+        for (p in panels) {
+            if (p.target.fixedPosition != null || p.geometry.fixedPosition != null) continue
+            p.target.center.set(c); p.geometry.center.set(c)
+        }
     }
 
     /** Nearest window hit by a ray (ignores fading windows). */

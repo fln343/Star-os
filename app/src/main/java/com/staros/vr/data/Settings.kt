@@ -46,9 +46,14 @@ class Settings(context: Context) {
     var boundaryRadius: Float get() = f("boundaryRadius", 1.5f); set(v) = put { putFloat("boundaryRadius", v) }
     var boundaryOn: Boolean get() = b("boundaryOn", true); set(v) = put { putBoolean("boundaryOn", v) }
     /** Walking with ARCore (6DoF), when the phone has it. */
+    /** Windows come with you when you walk to another spot or room. */
+    var windowsFollow: Boolean get() = b("windowsFollow", true); set(v) = put { putBoolean("windowsFollow", v) }
+    /** Extra turn of the camera picture (0, 90, 180, 270), for phones whose camera reports its turn wrongly. */
+    var cameraTurn: Int get() = i("cameraTurn", 0); set(v) = put { putInt("cameraTurn", v) }
     /** Head turns drawn a moment ahead (HeadPredictor). */
     var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
-    var sixDof: Boolean get() = b("sixDof", false); set(v) = put { putBoolean("sixDof", v) }
+    /** On from the start (Star OS is built on walking); a new key so an old "off" from before does not stick. */
+    var sixDof: Boolean get() = b("sixDof2", true); set(v) = put { putBoolean("sixDof2", v) }
 
     // Performance ("تحسين الأداء")
     var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }

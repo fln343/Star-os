@@ -133,7 +133,7 @@ class HomeWindow(private val sys: StarSystem) {
         root.addView(frame, FrameLayout.LayoutParams(ctx.dp(WIN_W), ctx.dp(HOME_H + WindowFrame.BAR_DP),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(WIN_TOP) })
         window = sys.open(Panel.Kind.HOME, root, PANEL_W, PANEL_H,
-            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = 2.05f, width = 2.05f * PANEL_W / WIN_W, aspect = PANEL_H.toFloat() / PANEL_W,
+            PanelGeometry(yaw = 0f, pitch = -0.02f, distance = DISTANCE, width = WIDTH_M * PANEL_W / WIN_W, aspect = PANEL_H.toFloat() / PANEL_W,
                 curved = sys.settings.curvedByDefault, curvature = sys.settings.curvature), visible = false)
         window.frame = frame
         frame.curved = sys.settings.curvedByDefault
@@ -955,6 +955,10 @@ class HomeWindow(private val sys: StarSystem) {
     }
 
     companion object {
+        /** Close enough to reach and read easily (it was 2.05 m: too far). */
+        const val DISTANCE = 1.6f
+        /** Width in metres of the glass part at [DISTANCE] (a little smaller to the eye than before). */
+        const val WIDTH_M = 1.5f
         /** The approved look, in dp: the glass window, the home's height, the other pages' height. */
         private const val WIN_W = 1140
         private const val HOME_H = 494

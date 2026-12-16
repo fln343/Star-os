@@ -381,6 +381,11 @@ class SettingsPage(private val sys: StarSystem) {
             walk.isEnabled = usable; walk.alpha = if (usable) 1f else 0.4f
             if (walk.on != s.sixDof) walk.set(s.sixDof, false)
         }
+        row(R.string.set_follow, R.string.set_follow_sub, toggle(s.windowsFollow) { s.windowsFollow = it; sys.renderer.windowsFollow = it })
+        val turns = listOf(0, 90, 180, 270)
+        wideRow(R.string.set_cam_turn, R.string.set_cam_turn_sub,
+            Choices(ctx, listOf(ctx.getString(R.string.set_cam_turn_auto), "90°", "180°", "270°"),
+                turns.indexOf(s.cameraTurn).coerceAtLeast(0)) { s.cameraTurn = turns[it]; sys.renderer.cameraTurn = turns[it] })
         row(R.string.set_boundary, R.string.set_boundary_sub, toggle(s.boundaryOn) { s.boundaryOn = it; sys.renderer.boundaryOn = it })
         sliderRow(R.string.set_boundary_size, null, 1f, 3f, 0.25f, s.boundaryRadius,
             { ctx.getString(R.string.set_metres, "%.2f".format(java.util.Locale.US, it)) }) { s.boundaryRadius = it; sys.renderer.boundaryRadius = it }

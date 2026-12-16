@@ -186,10 +186,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.handStyle = settings.handStyle
         renderer.onPalmUp = { main.post { onPalmUp() } }
         camera.imageListener = { img ->
-            hands.offer(img, com.staros.vr.vr.CameraFeed.uprightDegrees(camera.sensorOrientation, renderer.displayDegrees),
+            hands.offer(img, cameraUpright(camera.sensorOrientation),
                 camera.imageHFov, camera.imageVFov)
         }
         renderer.boundaryOn = settings.boundaryOn
+        renderer.cameraTurn = settings.cameraTurn
+        renderer.windowsFollow = settings.windowsFollow
         renderer.boundaryRadius = settings.boundaryRadius
         trackDisplayRotation()
         renderer.onReady = { main.post { onGlReady() } }
@@ -252,12 +254,16 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         hands.rate = settings.handRate
         ar.imageEveryMs = 1000L / settings.handRate.coerceIn(10, 30)
         ar.imageListener = if (handsWantCamera) { img ->
-            hands.offer(img, com.staros.vr.vr.CameraFeed.uprightDegrees(backSensor, renderer.displayDegrees), ar.imageHFov, ar.imageVFov)
+            hands.offer(img, cameraUpright(backSensor), ar.imageHFov, ar.imageVFov)
         } else null
         if (handsWantCamera && resumed) hands.start() else hands.stop()
         renderer.hands = if (handsWantCamera) hands else null
         updateCamera()
     }
+
+    /** How far to turn a camera picture to stand it upright, with the person's own correction from settings. */
+    private fun cameraUpright(sensor: Int) =
+        (com.staros.vr.vr.CameraFeed.uprightDegrees(sensor, renderer.displayDegrees) + renderer.cameraTurn) % 360
 
     /** Palm up: bring the menu (home and dock) in front of you. */
     private fun onPalmUp() {
@@ -728,8 +734,13 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         val q = renderer.headPose
         val (yaw, _) = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f)))
         gl {
-            home.window.panel.target.yaw = yaw
-            dock.window.panel.target.yaw = yaw
+            // In front of you, at the comfortable distance again, and (walking) right where you are.
+            val h = home.window.panel.target
+            h.yaw = yaw; h.pitch = -0.02f
+            if (h.distance > HomeWindow.DISTANCE * 1.4f) { h.width *= HomeWindow.DISTANCE / h.distance; h.distance = HomeWindow.DISTANCE }
+            val d = dock.window.panel.target
+            d.yaw = yaw; d.pitch = Dock.PITCH; d.distance = Dock.DISTANCE; d.width = Dock.WIDTH
+            renderer.walkabout.callOver()
             renderer.input.setFocused(home.window.panel)
         }
     }
@@ -935,6 +946,31 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     fun startWatching(w: WebWindow) {
         watching.add(w)
         applyDims()
+        dockAside(w.window.panel)
+    }
+
+    /** Where the dock was before a film moved it to your side. GL thread. */
+    private var dockBeforeFilm: com.staros.vr.panel.PanelGeometry? = null
+
+    /** While a film plays the dock steps to your right, low and small, so the screen has the view to itself. */
+    private fun dockAside(screen: com.staros.vr.panel.Panel) {
+        if (!::dock.isInitialized) return
+        gl {
+            val d = dock.window.panel.target
+            if (dockBeforeFilm == null) dockBeforeFilm = com.staros.vr.panel.PanelGeometry().also { it.copyFrom(d) }
+            val (yaw, pitch, dist, width) = Dock.besideFilm(screen.target.yaw)
+            d.yaw = yaw; d.pitch = pitch; d.distance = dist; d.width = width
+        }
+    }
+
+    private fun dockBack() {
+        if (!::dock.isInitialized) return
+        gl {
+            val was = dockBeforeFilm ?: return@gl
+            dockBeforeFilm = null
+            val d = dock.window.panel.target
+            d.yaw = was.yaw; d.pitch = was.pitch; d.distance = was.distance; d.width = was.width
+        }
     }
 
     /** The place picked to watch in: for this film only (your own place comes back after). */
@@ -948,6 +984,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         watching.remove(w)
         if (watching.isNotEmpty()) return
         applyDims()
+        dockBack()
         val was = watchedIn ?: return
         watchedIn = null
         com.staros.vr.web.CinemaPlaces.placeAfter(settings.environment, was)?.let { setEnvironment(it, save = false) }

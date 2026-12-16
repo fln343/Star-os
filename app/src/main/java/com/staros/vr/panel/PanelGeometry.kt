@@ -28,6 +28,8 @@ class PanelGeometry(
     var curved: Boolean = false,
     var curvature: Float = 0.75f,
 ) {
+    /** Middle of the sphere: where the person stood when the windows were set around them (it follows them room to room). */
+    val center = Vec3()
     /** When set, the window is placed here instead of on the sphere (e.g. tutorial board). */
     var fixedPosition: Vec3? = null
     var fixedRotation: Quat? = null
@@ -36,7 +38,7 @@ class PanelGeometry(
 
     val rotation: Quat get() = fixedRotation ?: Quat.yawPitch(yaw, pitch)
 
-    val position: Vec3 get() = fixedPosition ?: rotation.rotate(Vec3(0f, 0f, -distance))
+    val position: Vec3 get() = fixedPosition ?: (center + rotation.rotate(Vec3(0f, 0f, -distance)))
 
     /** Bend radius; 0 when flat. */
     val radius: Float get() {
@@ -128,6 +130,7 @@ class PanelGeometry(
     fun copyFrom(o: PanelGeometry) {
         yaw = o.yaw; pitch = o.pitch; distance = o.distance; width = o.width; aspect = o.aspect
         curved = o.curved; curvature = o.curvature
+        center.set(o.center)
     }
 
     companion object {

@@ -85,7 +85,7 @@ class Dock(private val sys: StarSystem) {
         }
         // Curved: the strip bends around you like the windows do.
         window = sys.open(Panel.Kind.DOCK, row, 1180, 120,
-            PanelGeometry(yaw = 0f, pitch = -0.5f, distance = 1.7f, width = 1.5f, aspect = 120f / 1180f, curved = true, curvature = 0.9f),
+            PanelGeometry(yaw = 0f, pitch = PITCH, distance = DISTANCE, width = WIDTH, aspect = 120f / 1180f, curved = true, curvature = 0.9f),
             visible = false)
         sys.home.onPageChanged = { refresh() }
         refresh()
@@ -169,4 +169,19 @@ class Dock(private val sys: StarSystem) {
         Go.HOME -> Glyph.Kind.HOME; Go.APPS -> Glyph.Kind.GRID; Go.WATCH -> Glyph.Kind.FILM; Go.PLAY -> Glyph.Kind.GAMEPAD
         Go.XBOX -> Glyph.Kind.CLOUD; Go.VR -> Glyph.Kind.VR; Go.PLACES -> Glyph.Kind.PLACE; Go.SETTINGS -> Glyph.Kind.GEAR
     }
+
+    companion object {
+        const val PITCH = -0.5f
+        /** Within reach of a hand (was 1.7 m). */
+        const val DISTANCE = 1.35f
+        const val WIDTH = 1.2f
+
+        /**
+         * Where the dock waits while a film plays on a screen at [screenYaw]: about 60° to your right,
+         * low and smaller, still in reach of your hand. Yaw, pitch, distance, width.
+         */
+        fun besideFilm(screenYaw: Float) = Aside(screenYaw - 1.05f, -0.42f, 1.0f, 0.8f)
+    }
+
+    data class Aside(val yaw: Float, val pitch: Float, val distance: Float, val width: Float)
 }
