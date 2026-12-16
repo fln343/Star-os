@@ -208,7 +208,7 @@ class CameraFeed(private val context: Context) : CameraSource {
         texture = 0
     }
 
-    private fun backCamera(cm: CameraManager): String? = mainBackCamera(cm)
+    private fun backCamera(cm: CameraManager): String? = firstBackCamera(cm)
 
     private fun computeFov(ch: CameraCharacteristics, size: Size) {
         val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return
@@ -224,48 +224,27 @@ class CameraFeed(private val context: Context) : CameraSource {
         const val IMAGE_W = 640
         const val IMAGE_H = 480
 
-        /** The main back camera's sensor turn (90 on most phones). */
+        /** The back camera's sensor turn (90 on most phones). */
         fun backSensorOrientation(context: Context): Int = try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            mainBackCamera(cm)?.let { cm.getCameraCharacteristics(it).get(CameraCharacteristics.SENSOR_ORIENTATION) } ?: 90
+            firstBackCamera(cm)?.let { cm.getCameraCharacteristics(it).get(CameraCharacteristics.SENSOR_ORIENTATION) } ?: 90
         } catch (_: Throwable) { 90 }
 
-        /**
-         * The phone's main back camera. Budget phones list extra back cameras too (depth, macro): a
-         * depth sensor gives no usable picture, a macro one is blurred past a few centimetres. The
-         * main one is an ordinary colour camera with the biggest sensor.
-         */
-        fun mainBackCamera(cm: CameraManager): String? {
-            val found = cm.cameraIdList.mapNotNull { id ->
-                try {
-                    val ch = cm.getCameraCharacteristics(id)
-                    if (ch.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) return@mapNotNull null
-                    val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-                    val ordinary = caps == null || caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE)
-                    val px = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
-                    BackCamera(id, ordinary, (px?.width ?: 0).toLong() * (px?.height ?: 0))
-                } catch (_: Throwable) { null }
-            }
-            return pickMain(found)
-        }
+        /** The phone's first back camera, as the first version (whose hands worked on the owner's phone) took it. */
+        fun firstBackCamera(cm: CameraManager): String? = firstBack(cm.cameraIdList.mapNotNull { id ->
+            try { id to (cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ?: -1) } catch (_: Throwable) { null }
+        })
 
-        class BackCamera(val id: String, val ordinary: Boolean, val pixels: Long)
-
-        /** Ordinary colour cameras first, then the biggest sensor; the phone's own order breaks ties. */
-        fun pickMain(cams: List<BackCamera>): String? =
-            (cams.filter { it.ordinary }.ifEmpty { cams }).maxWithOrNull(
-                compareBy<BackCamera> { it.pixels }.thenByDescending { cams.indexOf(it) })?.id
+        /** The first camera in the phone's own list that faces back ([cams] = id to LENS_FACING). */
+        fun firstBack(cams: List<Pair<String, Int>>): String? =
+            cams.firstOrNull { it.second == CameraCharacteristics.LENS_FACING_BACK }?.first
 
         /**
-         * Frame rate range for the camera's auto exposure: at most 30 a second, letting it slow down in
-         * dim rooms (a longer exposure is a brighter picture, which hands and walking need). A fixed
-         * high rate keeps cheap cameras dark indoors.
+         * Frame rate range for the camera's auto exposure, as the first version asked for it: the fastest
+         * (up to 60 a second), then the highest floor.
          */
-        fun pickFps(ranges: List<Pair<Int, Int>>): Pair<Int, Int>? {
-            val ok = ranges.filter { it.second in 20..30 && it.first >= 10 }
-            if (ok.isNotEmpty()) return ok.maxWithOrNull(compareBy<Pair<Int, Int>>({ it.second }, { -it.first }))
-            return ranges.filter { it.second <= 60 }.maxWithOrNull(compareBy<Pair<Int, Int>>({ it.second }, { it.first }))
-        }
+        fun pickFps(ranges: List<Pair<Int, Int>>): Pair<Int, Int>? =
+            ranges.filter { it.second <= 60 }.maxWithOrNull(compareBy<Pair<Int, Int>>({ it.second }, { it.first }))
 
         /** Preview size: about 1280 wide, close to 16:9, so it is quick and sharp enough. */
         fun choosePreview(sizes: List<Pair<Int, Int>>): Pair<Int, Int> {

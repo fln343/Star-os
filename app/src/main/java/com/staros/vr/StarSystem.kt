@@ -194,7 +194,6 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
         renderer.boundaryOn = settings.boundaryOn
         renderer.cameraTurn = settings.cameraTurn
-        hands.autoTurnOn = settings.cameraTurn == 0
         renderer.windowsFollow = settings.windowsFollow
         renderer.boundaryRadius = settings.boundaryRadius
         trackDisplayRotation()

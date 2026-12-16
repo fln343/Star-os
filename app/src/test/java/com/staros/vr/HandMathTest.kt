@@ -207,55 +207,23 @@ class HandMathTest {
         assertTrue(r[1] > 30)
     }
 
-    @Test fun theMainBackCameraIsPickedNotTheDepthOrMacroOne() {
+    @Test fun theBackCameraIsPickedAsTheFirstVersionDid() {
+        // The first version, whose hands worked on the owner's phone, took the first back camera the phone lists.
         val C = com.staros.vr.vr.CameraFeed.Companion
-        fun cam(id: String, ordinary: Boolean, mp: Long) = com.staros.vr.vr.CameraFeed.Companion.BackCamera(id, ordinary, mp * 1_000_000)
-        // A budget phone listing a depth sensor first, then the main camera, then a macro one.
-        assertEquals("2", C.pickMain(listOf(cam("0", false, 2), cam("2", true, 50), cam("3", true, 2))))
-        // The usual order: main first.
-        assertEquals("0", C.pickMain(listOf(cam("0", true, 12), cam("2", true, 12), cam("3", true, 2))))
-        assertEquals(null, C.pickMain(emptyList()))
+        val back = android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        val front = android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+        assertEquals("0", C.firstBack(listOf("0" to back, "1" to front, "2" to back)))
+        assertEquals("2", C.firstBack(listOf("1" to front, "2" to back, "3" to back)))
+        assertEquals(null, C.firstBack(listOf("1" to front)))
     }
 
-    @Test fun exposureMayLengthenInADimRoom() {
+    @Test fun theFrameRateIsPickedAsTheFirstVersionDid() {
+        // The fastest range (up to 60), then the highest floor: what the first version asked the camera for.
         val C = com.staros.vr.vr.CameraFeed.Companion
-        assertEquals(15 to 30, C.pickFps(listOf(15 to 15, 15 to 30, 30 to 30, 60 to 60)))
+        assertEquals(30 to 30, C.pickFps(listOf(15 to 15, 15 to 30, 30 to 30)))
         assertEquals(24 to 30, C.pickFps(listOf(7 to 30, 24 to 30)))
-        assertEquals(30 to 30, C.pickFps(listOf(30 to 30, 60 to 60)))
-        assertEquals(60 to 60, C.pickFps(listOf(60 to 60)))
-    }
-
-    @Test fun anUpsideDownPictureIsFoundFromTheHands() {
-        val v = HandMath.UprightVotes()
-        // Fingers above the wrist: the picture is upright, nothing to fix, ever.
-        repeat(100) { assertEquals(0, v.add(0.01f, -0.1f, 0.5f, 0.8f)) }
-        // Fingers below the wrist, the arm coming in from the top, hand after hand: turn it half way round.
-        var fix = 0
-        repeat(60) { if (fix == 0) fix = v.add(-0.01f, 0.1f, 0.5f, 0.25f) }
-        assertEquals(180, fix)
-    }
-
-    @Test fun aSidewaysPictureIsFoundToo() {
-        val v = HandMath.UprightVotes()
-        var fix = 0
-        // Fingers point right of the wrist, the arm coming in from the left: a quarter turn; turn it back.
-        repeat(60) { if (fix == 0) fix = v.add(0.1f, 0.0f, 0.2f, 0.5f) }
-        assertEquals(270, fix)
-    }
-
-    @Test fun mixedHandsChangeNothing() {
-        val v = HandMath.UprightVotes()
-        // Hands waved about: up most of the time, down now and then.
-        repeat(200) { assertEquals(0, if (it % 3 == 0) v.add(0f, 0.1f, 0.5f, 0.3f) else v.add(0f, -0.1f, 0.5f, 0.7f)) }
-        // Tiny hands (far, or a fist seen end on) do not vote.
-        repeat(100) { assertEquals(0, v.add(0f, 0.01f, 0.5f, 0.3f)) }
-    }
-
-    @Test fun reachingDownInAnUprightPictureTurnsNothing() {
-        val v = HandMath.UprightVotes()
-        // Reaching for something on the floor: fingers down, but the arm comes in from the bottom as always.
-        repeat(300) { assertEquals(0, v.add(0.01f, 0.1f, 0.5f, 0.85f)) }
-        // Pointing across the body: fingers to the right, wrist near the middle.
-        repeat(300) { assertEquals(0, v.add(0.1f, 0.01f, 0.5f, 0.7f)) }
+        assertEquals(60 to 60, C.pickFps(listOf(30 to 30, 60 to 60)))
+        assertEquals(30 to 30, C.pickFps(listOf(30 to 30, 120 to 120)))
+        assertEquals(null, C.pickFps(emptyList()))
     }
 }

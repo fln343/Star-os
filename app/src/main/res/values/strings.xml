@@ -281,7 +281,7 @@
     <string name="set_boundary_sub">إذا بعدت عن مكانك، الغرفة الحقيقية تبان تدريجياً عشان ما تصدم بشي.</string>
     <string name="set_cam_turn">اتجاه صورة الكاميرا</string>
     <string name="set_cam_turn_sub">إذا الغرفة الحقيقية طالعة مقلوبة أو ممطوطة، لفّها هنا لين تصير معدولة. اليدين تتعدل معها.</string>
-    <string name="set_cam_turn_auto">تلقائي</string>
+    <string name="set_cam_turn_auto">عادي</string>
     <string name="set_follow">الشاشات تمشي معك</string>
     <string name="set_follow_sub">إذا مشيت لمكان ثاني أو غرفة ثانية، الشاشات تلحقك بهدوء. وتقدر تقرّب من الشاشة عادي بدون ما تبعد عنك.</string>
     <string name="set_boundary_size">حجم المساحة (نص القطر)</string>
@@ -305,7 +305,6 @@
     <string name="cam_facing_front">الأمامية (غلط)</string>
     <string name="cam_facing_unknown">ما انعرف اتجاهها</string>
     <string name="cam_facts">(%1$s، %2$s، النور %3$d، التفاصيل %4$d، ARCore: %5$s)</string>
-    <string name="hands_turned">صورة الكاميرا كانت مقلوبة، وتعدّلت لحالها %1$d°</string>
     <string name="walk_diag">المشي: %1$s</string>
     <string name="walk_ok">شغال ويتتبع خطواتك</string>
     <string name="walk_off">مطفي من الإعدادات</string>

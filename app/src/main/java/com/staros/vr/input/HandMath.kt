@@ -101,57 +101,6 @@ object HandMath {
      * from picture to picture; the hand's direction does not. Smoothing the distance alone keeps the pointer quick
      * and steady, and pushing or pulling a window calm. Works in log space, so near and far hands feel the same.
      */
-    /**
-     * Is the camera picture really upright? A raised hand's fingers point up from the wrist, so the
-     * wrist-to-middle-knuckle direction, over many hands, shows how the picture is turned. Phones that
-     * report their camera's turn wrongly (or a camera the phone turns itself) showed the hands upside
-     * down: moving right went left, like a selfie camera. This finds it and says how to turn it back.
-     */
-    class UprightVotes(private val decay: Float = 0.97f) {
-        private val v = FloatArray(4)
-
-        /**
-         * One hand: wrist to middle knuckle in the picture as it is turned now (u right, v down), and where
-         * the wrist is ([wristU], [wristV], 0..1). Returns the extra clockwise turn to add now (90, 180 or
-         * 270), or 0 to keep it.
-         */
-        fun add(dx: Float, dy: Float, wristU: Float, wristV: Float): Int {
-            if (dx * dx + dy * dy < MIN_LEN * MIN_LEN) return 0
-            // 0 = fingers up, 1 = pointing right, 2 = down, 3 = left.
-            val q = ((kotlin.math.round(kotlin.math.atan2(dx, -dy) / (Math.PI.toFloat() / 2f)).toInt()) % 4 + 4) % 4
-            // Your arm comes into the picture from below. Fingers pointing down or sideways are a turned
-            // picture only when the arm comes in from the far edge too (reaching for the floor is not).
-            val armFromFarEdge = when (q) {
-                2 -> wristV < FAR_EDGE
-                1 -> wristU < FAR_EDGE
-                3 -> wristU > 1f - FAR_EDGE
-                else -> true
-            }
-            if (!armFromFarEdge) return 0
-            for (i in 0 until 4) v[i] *= decay
-            v[q] += 1f
-            val total = v.sum()
-            if (total < MIN_TOTAL) return 0
-            val top = (0 until 4).maxByOrNull { v[it] }!!
-            if (top == 0) return 0
-            val share = v[top] / total
-            if (share < (if (top == 2) DOWN_SHARE else SIDE_SHARE)) return 0
-            reset()
-            return (360 - top * 90) % 360
-        }
-
-        fun reset() { v.fill(0f) }
-
-        companion object {
-            const val MIN_LEN = 0.04f
-            const val MIN_TOTAL = 18f
-            const val DOWN_SHARE = 0.75f
-            const val SIDE_SHARE = 0.85f
-            /** The wrist within this share of the picture from the edge the fingers point away from. */
-            const val FAR_EDGE = 0.4f
-        }
-    }
-
     class DepthFilter(minCutoff: Float = 1.0f, beta: Float = 0.6f) {
         private val f = OneEuro(minCutoff, beta)
         private var lastNs = 0L

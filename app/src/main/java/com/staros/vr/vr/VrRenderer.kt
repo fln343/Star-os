@@ -458,9 +458,8 @@ class VrRenderer(
         Mat4.mul(mvp, proj, model)
         prog.use()
         prog.mat4("uMvp", mvp)
-        // The plain camera's picture is turned like its hand pictures (ARCore turns its own picture).
-        val auto = hands?.takeIf { src === camera && it.autoTurnOn }?.autoTurn ?: 0
-        prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), (cameraTurn + auto) % 360))
+        // The person's own turn from settings, the same turn the hand pictures get.
+        prog.mat4("uTexMatrix", turnUv(src.uvMatrix(displayDegrees), cameraTurn % 360))
         prog.f1("uFade", bright)
         prog.f1("uAlpha", alpha)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
