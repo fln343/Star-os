@@ -482,6 +482,7 @@ class SettingsPage(private val sys: StarSystem) {
         })
         row(R.string.set_passthrough, R.string.set_passthrough_sub,
             ctx.pill(ctx.getString(R.string.env_home), Glyph.Kind.ROOM) { sys.setEnvironment(Environments.HOME.id) })
+        row(R.string.set_phone_apps, R.string.set_phone_apps_sub, toggle(s.phoneApps) { s.phoneApps = it; sys.home.afterHiddenChanged() })
         row(R.string.set_keep_history, null, toggle(s.keepHistory) { s.keepHistory = it; if (!it) s.history = "" })
         row(R.string.set_clear_history, null, ctx.pill(ctx.getString(R.string.set_clear)) {
             s.history = ""

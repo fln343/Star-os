@@ -328,6 +328,9 @@
     <string name="set_hand_robot">روبوت</string>
     <string name="set_hand_shadow">ظل رمادي</string>
     <string name="set_hand_real">يد حقيقية</string>
+    <string name="set_phone_apps">تطبيقات الجوال</string>
+    <string name="hands_press_hint">عشان تفتح شي: خلّ الدائرة عليه، وادفع سبابتك لقدام شوي، أو اقرص الإبهام والسبابة.</string>
+    <string name="set_phone_apps_sub">تطلع تطبيقات جوالك في Star OS. إذا طافي، يطلع بس تطبيقات Star OS والمواقع والألعاب.</string>
     <string name="tut_btn_hands">استخدم يديك</string>
     <!-- SteamVR from the PC (ALVR) -->
     <string name="steamvr_title">SteamVR من الكمبيوتر</string>

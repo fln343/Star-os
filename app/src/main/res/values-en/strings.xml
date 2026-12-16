@@ -325,6 +325,9 @@
     <string name="set_hand_robot">Robot</string>
     <string name="set_hand_shadow">Grey shadow</string>
     <string name="set_hand_real">Real hand</string>
+    <string name="set_phone_apps">Phone apps</string>
+    <string name="hands_press_hint">To open something: put the dot on it and push your index finger forward a little, or pinch thumb and index.</string>
+    <string name="set_phone_apps_sub">Show your phone\'s apps in Star OS. Off: only Star OS\'s apps, sites and games.</string>
     <string name="tut_btn_hands">Use your hands</string>
     <!-- SteamVR from the PC (ALVR) -->
     <string name="steamvr_title">SteamVR from your PC</string>

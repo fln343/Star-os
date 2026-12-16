@@ -94,6 +94,8 @@ class HomeWindow(private val sys: StarSystem) {
     private val ringSub = ctx.label("", 12f, bold = true, gravity = Gravity.CENTER).apply { alpha = 0.9f; includeFontPadding = false }
     private val padRow = ctx.label("", 13.5f, bold = true)
     private val handsRow = ctx.label("", 13.5f, bold = true)
+    /** "All the apps on your phone…": only while they are shown. */
+    private var libNote: android.widget.TextView? = null
     private val netRow = ctx.label("", 13.5f, bold = true)
     private val placeImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val placeName = ctx.label("", 15f, bold = true)
@@ -221,6 +223,7 @@ class HomeWindow(private val sys: StarSystem) {
     /** The phone's games (Star VR's "VR games" card): the apps page on its phone section, games only. */
     fun showGames() {
         show(Page.LIBRARY)
+        if (!sys.settings.phoneApps) { showSection(Section.PLAY); return }
         libraryTabs?.pick(1, notify = true)
         showSection(Section.PHONE)
     }
@@ -386,7 +389,7 @@ class HomeWindow(private val sys: StarSystem) {
             val id = key.removePrefix("web:")
             (WebCatalog.byId(id) ?: sys.mySites.firstOrNull { it.id == id })?.let { webItem(it) }
         }
-        key.startsWith("app:") -> sys.apps.apps.firstOrNull { it.packageName == key.removePrefix("app:") }?.let { a ->
+        key.startsWith("app:") -> sys.apps.apps.takeIf { sys.settings.phoneApps }?.firstOrNull { it.packageName == key.removePrefix("app:") }?.let { a ->
             Item(key, a.label, null, a.icon) { launch(a) }
         }
         key == "chess" -> Item(key, ctx.getString(R.string.chess_tile), null, ChessWindow.icon(ctx, ctx.dp(96))) { sys.openChess() }
@@ -643,7 +646,7 @@ class HomeWindow(private val sys: StarSystem) {
             addSection(Section.SOCIAL, Glyph.Kind.CHAT, R.string.tab_social, all(Section.SOCIAL) { show(Page.WEB) })
             addSection(Section.SITES, Glyph.Kind.GLOBE, R.string.apps_sites, all(Section.SITES) { show(Page.WEB) })
             addSection(Section.PHONE, Glyph.Kind.GRID, R.string.apps_phone, tabs)
-            addView(ctx.label(ctx.getString(R.string.lib_note), 14f, Ui.TEXT2, lines = 2).apply { setPadding(dp(6), dp(4), dp(6), 0) })
+            addView(ctx.label(ctx.getString(R.string.lib_note), 14f, Ui.TEXT2, lines = 2).apply { setPadding(dp(6), dp(4), dp(6), 0) }.also { libNote = it })
             addView(none)
         }
         val sc = pagePadding(col)
@@ -716,7 +719,9 @@ class HomeWindow(private val sys: StarSystem) {
         for (a in sys.mySites) sites += webItem(a)
         fill(Section.SITES, sites)
         // The phone's apps, as installed right now (uninstalling one removes it here too).
-        val phone = sections[Section.PHONE]
+        if (!sys.settings.phoneApps) sections[Section.PHONE]?.grid?.removeAllViews()
+        libNote?.visibility = if (sys.settings.phoneApps) View.VISIBLE else View.GONE
+        val phone = sections[Section.PHONE]?.takeIf { sys.settings.phoneApps }
         if (phone != null) {
             val hidden = sys.settings.hidden
             val list = sys.apps.apps.filter { a ->
@@ -733,7 +738,7 @@ class HomeWindow(private val sys: StarSystem) {
         }
         var any = false
         for ((s, sec) in sections) {
-            val show = sec.grid.childCount > 0 || (s == Section.PHONE && q.isEmpty())
+            val show = sec.grid.childCount > 0 || (s == Section.PHONE && q.isEmpty() && sys.settings.phoneApps)
             sec.box.visibility = if (show) View.VISIBLE else View.GONE
             if (sec.grid.childCount > 0) any = true
         }

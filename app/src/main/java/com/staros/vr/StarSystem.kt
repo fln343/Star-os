@@ -553,9 +553,17 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
      * headset (each message at most once a minute, one message at a time), because hands and
      * walking both need the back camera to see the room.
      */
+    /** Said once a run, the first few runs: how to press with hands, as soon as a hand is seen. */
+    private var pressHintShown = false
+
     private val cameraWatch = object : Runnable {
         override fun run() {
             if (!resumed) return
+            if (!pressHintShown && tutorial == null && handsWantCamera && hands.seenWithin(1500) && settings.pressHints < 5) {
+                pressHintShown = true
+                settings.pressHints = settings.pressHints + 1
+                toasts.show(ui.getString(R.string.hands_press_hint), 8f)
+            }
             val blocked = handsWantCamera && handSource() != 0 &&
                 com.staros.vr.input.HandMath.cameraBlocked(hands.brightness, hands.spread)
             blockedChecks = if (blocked) blockedChecks + 1 else 0
