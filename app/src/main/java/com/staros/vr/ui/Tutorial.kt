@@ -102,7 +102,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     // ------------------------------------------------------------------ board (UI thread)
     private fun show(s: Step) {
         step = s
-        val hands = sys.renderer.input.handsActive || sys.handsWantCamera
+        val hands = sys.renderer.input.handsActive || sys.handsInUse()
         val six = sys.renderer.positionTracked
         actions.removeAllViews()
         // Only while learning: the board can be taken, moved, sized and curved like any window.
@@ -312,7 +312,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             aimed = c
             if (p.pressed && !wasPressed[i]) { c.body.hit(p.dir, speed = 3.4f); thrown(); aimed = null }
         }
-        val dwell = aimed != null && sys.settings.dwell && !sys.handsWantCamera && (st == Step.THROW || st == Step.WALK)
+        val dwell = aimed != null && sys.settings.dwell && !sys.handsInUse() && (st == Step.THROW || st == Step.WALK)
         gazeOnCube = if (dwell) gazeOnCube + dt else 0f
         sys.renderer.dwellProgress = if (gazeOnCube > 0f) (gazeOnCube / sys.settings.dwellSeconds).coerceAtMost(1f) else 0f
         if (aimed != null && gazeOnCube >= sys.settings.dwellSeconds) {

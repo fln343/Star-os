@@ -300,6 +300,7 @@
     <string name="cam_facing_back">back</string>
     <string name="cam_facing_front">front (wrong)</string>
     <string name="cam_facing_unknown">facing unknown</string>
+    <string name="cam_facts">(%1$s, %2$s, light %3$d, detail %4$d, ARCore: %5$s)</string>
     <string name="walk_diag">Walking: %1$s</string>
     <string name="walk_ok">on, following your steps</string>
     <string name="walk_off">off in settings</string>
@@ -307,14 +308,14 @@
     <string name="walk_starting">starting…</string>
     <string name="walk_no_camera">Walking needs the camera permission. Take the phone out of the headset and allow it.</string>
     <string name="walk_no_frames">Walking stopped: ARCore gets no pictures from the back camera. Take the phone out of the headset and put it back.</string>
-    <string name="walk_dark">Walking stopped: the back camera sees darkness. The headset cover is over it or the room is dark: open the camera hole and turn the light on.</string>
-    <string name="walk_blank">Walking stopped: the back camera cannot see the room (the headset cover is over it, or a bare wall is in front of you). Open the camera hole and look around.</string>
+    <string name="walk_dark">Walking stopped: the back camera sees darkness. Make sure the phone\'s camera sits right at the headset\'s hole (if not, turn the phone round), and turn the light on.</string>
+    <string name="walk_blank">Walking stopped: the back camera cannot see the room. Make sure the phone\'s camera sits right at the headset\'s hole (if not, turn the phone round), and look around.</string>
     <string name="walk_motion">Walking paused: you moved fast. Move slowly and look around.</string>
     <string name="walk_cam_busy">Walking stopped: another app is using the camera. Close it and come back.</string>
     <string name="walk_lost">Walking is finding the room: look around and at the floor a little, somewhere with light.</string>
     <string name="hands_gpu">GPU</string>
     <string name="hands_cpu">CPU</string>
-    <string name="hands_blocked">The back camera sees nothing: the headset\'s front cover is over it, or the room is dark. Open the camera hole or take the cover off, and turn the light on. Then hands and walking work.</string>
+    <string name="hands_blocked">The back camera sees darkness. Make sure the phone\'s back camera sits right at the headset\'s camera hole; if it does not, turn the phone round in the headset. And stay somewhere with light.</string>
     <string name="set_hand_style">Hand look</string>
     <string name="set_hand_ghost">Ghost</string>
     <string name="set_hand_solid">Solid</string>

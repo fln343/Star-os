@@ -111,7 +111,7 @@ class ChessController(private val sys: StarSystem) {
     fun glFrame(dt: Float) {
         if (!isOpen) return
         val r = sys.renderer
-        scene.glFrame(dt, r.input, sys.settings.dwell && !sys.handsWantCamera, sys.settings.dwellSeconds, r.floorY)
+        scene.glFrame(dt, r.input, sys.settings.dwell && !sys.handsInUse(), sys.settings.dwellSeconds, r.floorY)
         r.sceneDwellProgress = scene.dwellProgress
     }
 

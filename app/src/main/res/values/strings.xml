@@ -303,6 +303,7 @@
     <string name="cam_facing_back">الخلفية</string>
     <string name="cam_facing_front">الأمامية (غلط)</string>
     <string name="cam_facing_unknown">ما انعرف اتجاهها</string>
+    <string name="cam_facts">(%1$s، %2$s، النور %3$d، التفاصيل %4$d، ARCore: %5$s)</string>
     <string name="walk_diag">المشي: %1$s</string>
     <string name="walk_ok">شغال ويتتبع خطواتك</string>
     <string name="walk_off">مطفي من الإعدادات</string>
@@ -310,14 +311,14 @@
     <string name="walk_starting">يبدأ…</string>
     <string name="walk_no_camera">المشي يحتاج إذن الكاميرا. طلّع الجوال من النظارة ووافق عليه.</string>
     <string name="walk_no_frames">المشي واقف: ARCore ما يوصله صور من الكاميرا الخلفية. طلّع الجوال من النظارة وارجعه.</string>
-    <string name="walk_dark">المشي واقف: الكاميرا الخلفية تشوف ظلام. غطا النظارة مسكّر عليها أو المكان مظلم: افتح فتحة الكاميرا وشغّل النور.</string>
-    <string name="walk_blank">المشي واقف: الكاميرا الخلفية ما تشوف الغرفة (غطا النظارة عليها، أو قدامك جدار فاضي). افتح فتحة الكاميرا وطالع حولك.</string>
+    <string name="walk_dark">المشي واقف: الكاميرا الخلفية تشوف ظلام. تأكد إن كاميرا الجوال عند فتحة النظارة بالضبط (لو لا، اقلب الجوال)، وشغّل النور.</string>
+    <string name="walk_blank">المشي واقف: الكاميرا الخلفية ما تشوف الغرفة. تأكد إن كاميرا الجوال عند فتحة النظارة بالضبط (لو لا، اقلب الجوال)، وطالع حولك.</string>
     <string name="walk_motion">المشي وقف لحظة: تحركت بسرعة. تحرك بشويش وطالع حولك.</string>
     <string name="walk_cam_busy">المشي واقف: الكاميرا مشغولة ببرنامج ثاني. سكّره وارجع.</string>
     <string name="walk_lost">المشي يدوّر على الغرفة: طالع حولك والأرض شوي، في مكان فيه نور.</string>
     <string name="hands_gpu">كرت الشاشة</string>
     <string name="hands_cpu">المعالج</string>
-    <string name="hands_blocked">الكاميرا الخلفية ما تشوف شي: غطا النظارة مسكّر عليها أو المكان مظلم. افتح فتحة الكاميرا أو شيل الغطا، وشغّل النور. بعدها اليدين والمشي يشتغلون.</string>
+    <string name="hands_blocked">الكاميرا الخلفية تشوف ظلام. تأكد إن كاميرا الجوال (اللي ورا) عند فتحة النظارة بالضبط، ولو مو عندها اقلب الجوال في النظارة. وخلك في مكان فيه نور.</string>
     <string name="set_hand_style">شكل اليدين</string>
     <string name="set_hand_ghost">شفافة</string>
     <string name="set_hand_solid">عادية</string>

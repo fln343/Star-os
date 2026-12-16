@@ -54,6 +54,11 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     /** Mean brightness 0..255 of the last picture: near 0 = the camera is covered (headset front) or the room is dark. */
     @Volatile var brightness = -1
         private set
+    /** Uptime (ms) a hand was last seen in a picture; 0 = never since start. */
+    @Volatile var lastSeenMs = 0L
+    /** A hand was seen in the last [ms] milliseconds. */
+    fun seenWithin(ms: Long) = lastSeenMs != 0L && SystemClock.uptimeMillis() - lastSeenMs < ms
+
     /** How much detail the last picture has (spread of its brightness): near 0 = a cover over the lens. */
     @Volatile var spread = -1
     private val stats = IntArray(2)
@@ -239,7 +244,7 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     private fun onResult(r: HandLandmarkerResult) {
         busySinceMs = 0L
         looked++
-        if (r.landmarks().isNotEmpty()) handsFound++
+        if (r.landmarks().isNotEmpty()) { handsFound++; lastSeenMs = SystemClock.uptimeMillis() }
         val f = frameInFlight
         val turned = f.upright == 90 || f.upright == 270
         val hFov = if (turned) f.vFov else f.hFov

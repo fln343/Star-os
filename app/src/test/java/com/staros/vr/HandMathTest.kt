@@ -206,4 +206,22 @@ class HandMathTest {
         assertFalse("room ${r.toList()}", HandMath.cameraBlocked(r[0], r[1]))
         assertTrue(r[1] > 30)
     }
+
+    @Test fun theMainBackCameraIsPickedNotTheDepthOrMacroOne() {
+        val C = com.staros.vr.vr.CameraFeed.Companion
+        fun cam(id: String, ordinary: Boolean, mp: Long) = com.staros.vr.vr.CameraFeed.Companion.BackCamera(id, ordinary, mp * 1_000_000)
+        // A budget phone listing a depth sensor first, then the main camera, then a macro one.
+        assertEquals("2", C.pickMain(listOf(cam("0", false, 2), cam("2", true, 50), cam("3", true, 2))))
+        // The usual order: main first.
+        assertEquals("0", C.pickMain(listOf(cam("0", true, 12), cam("2", true, 12), cam("3", true, 2))))
+        assertEquals(null, C.pickMain(emptyList()))
+    }
+
+    @Test fun exposureMayLengthenInADimRoom() {
+        val C = com.staros.vr.vr.CameraFeed.Companion
+        assertEquals(15 to 30, C.pickFps(listOf(15 to 15, 15 to 30, 30 to 30, 60 to 60)))
+        assertEquals(24 to 30, C.pickFps(listOf(7 to 30, 24 to 30)))
+        assertEquals(30 to 30, C.pickFps(listOf(30 to 30, 60 to 60)))
+        assertEquals(60 to 60, C.pickFps(listOf(60 to 60)))
+    }
 }

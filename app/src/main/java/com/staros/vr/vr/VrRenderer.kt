@@ -609,10 +609,14 @@ class VrRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
-    /** The look's dot: always without hand tracking; with it, only shortly after a screen tap or button press. */
+    /**
+     * The look's dot: always without hand tracking, and while hand tracking sees no hands (so nothing
+     * is ever out of reach); with hands in use, only shortly after a screen tap or button press.
+     */
     fun gazeDotShown(): Boolean {
-        if (hands == null) return true
+        val h = hands ?: return true
         if (input.handsActive) return false
+        if (!h.seenWithin(HANDS_GRACE_MS)) return true
         return android.os.SystemClock.uptimeMillis() - input.gaze.lastPressMs < GAZE_DOT_MS
     }
 
@@ -692,6 +696,8 @@ class VrRenderer(
         const val HAND_STYLE_SHADOW = 3
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
+        /** Hands not seen for this long: looking and the screen tap work again, as without hand tracking. */
+        const val HANDS_GRACE_MS = 6000L
         /** The grey shadow hand: grey, a little see-through; a touch more solid while pinching. */
         private val HAND_GREY = floatArrayOf(0.6f, 0.62f, 0.66f, 0.55f)
         private val HAND_GREY_HOLD = floatArrayOf(0.68f, 0.7f, 0.74f, 0.7f)

@@ -86,7 +86,7 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
         override fun inches(): Int = inchesNow()
         override fun toggleFocus(): Boolean { system.setFocusMode(this@VrWindow, !focusOn()); return focusOn() }
         override fun focusOn() = system.focusWindow === this@VrWindow
-        override fun handsOn() = system.handsWantCamera
+        override fun handsOn() = system.handsInUse()
     }
 
     /** The page's diagonal in inches at the size it is going to (read on the UI thread). */
@@ -464,6 +464,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         checkAr()
     }
 
+    /**
+     * Hands are really in use: tracking is on and a hand was seen in the last few seconds. When the
+     * camera sees no hands (dark, covered, or hands down), looking and the screen tap work again.
+     */
+    fun handsInUse() = handsWantCamera && hands.seenWithin(com.staros.vr.vr.VrRenderer.HANDS_GRACE_MS)
+
     /** Where the hand pictures come from now: 0 nowhere, 1 ARCore, 2 the plain back camera. */
     fun handSource() = when {
         !handsWantCamera -> 0
@@ -518,6 +524,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         else -> walkingProblem() ?: R.string.walk_starting
     }
 
+    /** What the camera side measures now, in one short line (so a photo of a notice says it all). */
+    fun cameraFacts(): String = ui.getString(R.string.cam_facts,
+        ui.getString(when (handSource()) { 1 -> R.string.hands_src_ar; 2 -> R.string.hands_src_cam; else -> if (ar.running) R.string.hands_src_ar else R.string.hands_src_none }),
+        ui.getString(when (openCameraFacing()) { 1 -> R.string.cam_facing_back; 0 -> R.string.cam_facing_front; else -> R.string.cam_facing_unknown }),
+        hands.brightness.coerceAtLeast(0), hands.spread.coerceAtLeast(0), ar.failure ?: "-")
+
     private var blockedChecks = 0
     private var walkChecks = 0
     private val toldAt = HashMap<Int, Long>()
@@ -545,7 +557,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             if (message != null && now - (toldAt[message] ?: -60_000L) > 60_000 && now - lastCameraNoticeAt > 12_000) {
                 toldAt[message] = now
                 lastCameraNoticeAt = now
-                toasts.show(ui.getString(message), 9f)
+                toasts.show(listOf(ui.getString(message), cameraFacts()).joinToString("\n"), 9f)
             }
             main.postDelayed(this, 1000)
         }
@@ -669,8 +681,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private val dwell = com.staros.vr.input.Dwell()
 
     private fun dwell(panel: Panel?, x: Float, y: Float) {
-        // With hand tracking on nothing is pressed by looking at it: hands press.
-        val v = if (handsWantCamera) null else panel?.host?.clickableAt(x, y)
+        // While hands are in use nothing is pressed by looking at it: hands press.
+        val v = if (handsInUse()) null else panel?.host?.clickableAt(x, y)
         renderer.reticleActive = v != null
         val click = dwell.update(v, SystemClock.uptimeMillis(), settings.dwell, settings.dwellSeconds)
         renderer.dwellProgress = dwell.progress
