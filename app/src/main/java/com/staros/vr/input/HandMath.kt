@@ -111,13 +111,23 @@ object HandMath {
         private val v = FloatArray(4)
 
         /**
-         * One hand: wrist to middle knuckle in the picture as it is turned now (u right, v down).
-         * Returns the extra clockwise turn to add now (90, 180 or 270), or 0 to keep it.
+         * One hand: wrist to middle knuckle in the picture as it is turned now (u right, v down), and where
+         * the wrist is ([wristU], [wristV], 0..1). Returns the extra clockwise turn to add now (90, 180 or
+         * 270), or 0 to keep it.
          */
-        fun add(dx: Float, dy: Float): Int {
+        fun add(dx: Float, dy: Float, wristU: Float, wristV: Float): Int {
             if (dx * dx + dy * dy < MIN_LEN * MIN_LEN) return 0
             // 0 = fingers up, 1 = pointing right, 2 = down, 3 = left.
             val q = ((kotlin.math.round(kotlin.math.atan2(dx, -dy) / (Math.PI.toFloat() / 2f)).toInt()) % 4 + 4) % 4
+            // Your arm comes into the picture from below. Fingers pointing down or sideways are a turned
+            // picture only when the arm comes in from the far edge too (reaching for the floor is not).
+            val armFromFarEdge = when (q) {
+                2 -> wristV < FAR_EDGE
+                1 -> wristU < FAR_EDGE
+                3 -> wristU > 1f - FAR_EDGE
+                else -> true
+            }
+            if (!armFromFarEdge) return 0
             for (i in 0 until 4) v[i] *= decay
             v[q] += 1f
             val total = v.sum()
@@ -137,6 +147,8 @@ object HandMath {
             const val MIN_TOTAL = 18f
             const val DOWN_SHARE = 0.75f
             const val SIDE_SHARE = 0.85f
+            /** The wrist within this share of the picture from the edge the fingers point away from. */
+            const val FAR_EDGE = 0.4f
         }
     }
 

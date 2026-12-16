@@ -277,7 +277,8 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             }
             if (autoTurnOn) {
                 val fix = votes.add(img[HandMath.MIDDLE_MCP * 2] - img[HandMath.WRIST * 2],
-                    img[HandMath.MIDDLE_MCP * 2 + 1] - img[HandMath.WRIST * 2 + 1])
+                    img[HandMath.MIDDLE_MCP * 2 + 1] - img[HandMath.WRIST * 2 + 1],
+                    img[HandMath.WRIST * 2], img[HandMath.WRIST * 2 + 1])
                 if (fix != 0) {
                     autoTurn = (autoTurn + fix) % 360
                     Log.i(TAG, "camera picture turned by $fix (now $autoTurn) from the hands")
