@@ -177,10 +177,10 @@ class Dock(private val sys: StarSystem) {
         const val WIDTH = 1.2f
 
         /**
-         * Where the dock waits while a film plays on a screen at [screenYaw]: about 60° to your right,
+         * Where the dock waits while a film plays on a screen at [screenYaw]: about 60° to your left,
          * low and smaller, still in reach of your hand. Yaw, pitch, distance, width.
          */
-        fun besideFilm(screenYaw: Float) = Aside(screenYaw - 1.05f, -0.42f, 1.0f, 0.8f)
+        fun besideFilm(screenYaw: Float) = Aside(screenYaw + 1.05f, -0.42f, 1.0f, 0.8f)
     }
 
     data class Aside(val yaw: Float, val pitch: Float, val distance: Float, val width: Float)

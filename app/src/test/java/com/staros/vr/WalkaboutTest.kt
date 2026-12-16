@@ -58,9 +58,9 @@ class WalkaboutTest {
         assertTrue(g.hit(Vec3(1f, 0f, 1f), Vec3(0f, 0f, -1f)) != null)
     }
 
-    @Test fun theDockWaitsOnYourRightDuringAFilm() {
+    @Test fun theDockWaitsOnYourLeftDuringAFilm() {
         val a = Dock.besideFilm(0.3f)
-        assertTrue(a.yaw < 0.3f - 0.8f)   // yaw grows to the left
+        assertTrue(a.yaw > 0.3f + 0.8f)   // yaw grows to the left
         assertTrue(a.distance < Dock.DISTANCE)
     }
 }

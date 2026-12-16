@@ -952,7 +952,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** Where the dock was before a film moved it to your side. GL thread. */
     private var dockBeforeFilm: com.staros.vr.panel.PanelGeometry? = null
 
-    /** While a film plays the dock steps to your right, low and small, so the screen has the view to itself. */
+    /** While a film plays the dock steps to your left, low and small, so the screen has the view to itself. */
     private fun dockAside(screen: com.staros.vr.panel.Panel) {
         if (!::dock.isInitialized) return
         gl {
