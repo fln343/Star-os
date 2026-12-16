@@ -529,9 +529,15 @@ class VrRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
-    /** Our own 3D hands from the tracked points: bones and joints in the chosen style. */
+    /**
+     * Our own 3D hands from the tracked points: bones and joints in the chosen style. Always in front of windows and
+     * places: a real hand is never behind a virtual screen, and the camera's guess of how far the hand is can be off.
+     */
     private fun drawHands(eye: Vec3, dim: Float) {
         val style = handStyle
+        if (handInput.visible.isEmpty()) return
+        GLES30.glDepthMask(true)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         if (style == HAND_STYLE_SHADOW) { drawShadowHands(eye, dim); return }
         val list = handInput.visible
         if (list.isEmpty()) return

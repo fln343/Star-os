@@ -134,33 +134,44 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
      */
     fun offer(img: Image, upright: Int, hFov: Float, vFov: Float) {
         try {
-            val s = session ?: return
-            if (!running || s.landmarker == null) return
-            val now = SystemClock.uptimeMillis()
-            val busy = busySinceMs
-            if (busy != 0L && now - busy < 600) return          // still working on the last picture
-            if (now - lastOfferMs < 1000L / rate.coerceIn(10, 30) - 3) return
+            if (testFeed) return
             val planes = img.planes
             if (planes.size < 3) return
-            val w = img.width; val ht = img.height
             val yP = planes[0]; val uP = planes[1]; val vP = planes[2]
-            val yLen = yP.buffer.remaining(); val uLen = uP.buffer.remaining(); val vLen = vP.buffer.remaining()
-            if (yBuf.size < yLen) yBuf = ByteArray(yLen)
-            if (uBuf.size < uLen) uBuf = ByteArray(uLen)
-            if (vBuf.size < vLen) vBuf = ByteArray(vLen)
-            yP.buffer.get(yBuf, 0, yLen); uP.buffer.get(uBuf, 0, uLen); vP.buffer.get(vBuf, 0, vLen)
-            pending.w = w; pending.h = ht; pending.yRow = yP.rowStride; pending.uvRow = uP.rowStride; pending.uvPixel = uP.pixelStride
-            pending.upright = upright; pending.hFov = hFov; pending.vFov = vFov
-            pending.timeNs = SystemClock.elapsedRealtimeNanos()
-            headNow(pending.headQ, pending.headP)
-            lastOfferMs = now
-            busySinceMs = now
-            s.handler.post { detect(s) }
+            offerPlanes(yP.buffer, uP.buffer, vP.buffer, img.width, img.height, yP.rowStride, uP.rowStride, uP.pixelStride,
+                upright, hFov, vFov)
         } catch (t: Throwable) {
             Log.w(TAG, "camera picture: ${t.message}")
         } finally {
             img.close()
         }
+    }
+
+    /** Debug builds: pictures come from a test feed (hand photos), not the camera. */
+    @Volatile var testFeed = false
+
+    /** A YUV 4:2:0 picture as planes (what the camera gives). Copied now if the tracker is ready. Any thread. */
+    fun offerPlanes(y: java.nio.ByteBuffer, u: java.nio.ByteBuffer, v: java.nio.ByteBuffer, w: Int, ht: Int,
+                    yRow: Int, uvRow: Int, uvPixel: Int, upright: Int, hFov: Float, vFov: Float): Boolean {
+        val s = session ?: return false
+        if (!running || s.landmarker == null) return false
+        val now = SystemClock.uptimeMillis()
+        val busy = busySinceMs
+        if (busy != 0L && now - busy < 600) return false          // still working on the last picture
+        if (now - lastOfferMs < 1000L / rate.coerceIn(10, 30) - 3) return false
+        val yLen = y.remaining(); val uLen = u.remaining(); val vLen = v.remaining()
+        if (yBuf.size < yLen) yBuf = ByteArray(yLen)
+        if (uBuf.size < uLen) uBuf = ByteArray(uLen)
+        if (vBuf.size < vLen) vBuf = ByteArray(vLen)
+        y.get(yBuf, 0, yLen); u.get(uBuf, 0, uLen); v.get(vBuf, 0, vLen)
+        pending.w = w; pending.h = ht; pending.yRow = yRow; pending.uvRow = uvRow; pending.uvPixel = uvPixel
+        pending.upright = upright; pending.hFov = hFov; pending.vFov = vFov
+        pending.timeNs = SystemClock.elapsedRealtimeNanos()
+        headNow(pending.headQ, pending.headP)
+        lastOfferMs = now
+        busySinceMs = now
+        s.handler.post { detect(s) }
+        return true
     }
 
     // ---- worker thread
@@ -236,7 +247,11 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         }
         latest = out
         latestTimeNs = f.timeNs
+        onResultDebug?.invoke(out)
     }
+
+    /** Debug builds: every result, as it comes (logged by the test feed). */
+    @Volatile var onResultDebug: ((List<HandPose>) -> Unit)? = null
 
     companion object {
         private const val TAG = "StarHands"

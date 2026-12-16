@@ -134,7 +134,7 @@ class StarVrPage(private val sys: StarSystem, private val openPhoneGames: () -> 
                 (holder.getChildAt(0) as ImageView).apply {
                     setImageDrawable(Glyph(glyph))
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    holder.post { val p = (holder.width * 0.24f).toInt(); setPadding(p, p, p, p) }
+                    setPadShare(0.24f)
                 }
             }
             else -> holder.setRoundPlaceholder(Glyph.Kind.GAMEPAD)
