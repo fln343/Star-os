@@ -324,6 +324,7 @@
     <string name="set_hand_solid">Solid</string>
     <string name="set_hand_robot">Robot</string>
     <string name="set_hand_shadow">Grey shadow</string>
+    <string name="set_hand_real">Real hand</string>
     <string name="tut_btn_hands">Use your hands</string>
     <!-- SteamVR from the PC (ALVR) -->
     <string name="steamvr_title">SteamVR from your PC</string>

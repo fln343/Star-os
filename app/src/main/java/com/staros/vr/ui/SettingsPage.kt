@@ -428,8 +428,8 @@ class SettingsPage(private val sys: StarSystem) {
                 sys.hands.error?.take(120),
             ).joinToString("\n")
         }
-        row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot, R.string.set_hand_shadow),
-            s.handStyle.coerceIn(0, 3)) { s.handStyle = it; sys.renderer.handStyle = it })
+        row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot, R.string.set_hand_shadow, R.string.set_hand_real),
+            s.handStyle.coerceIn(0, 4)) { s.handStyle = it; sys.renderer.handStyle = it })
         row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })
         row(R.string.set_sounds, null, toggle(s.uiSounds) { s.uiSounds = it; sys.sounds.enabled = it })
         row(R.string.set_rumble, R.string.set_rumble_sub, toggle(s.padRumble) { s.padRumble = it })

@@ -62,13 +62,13 @@ class HandShapeTest {
         return (p - (a + ab * t)).length()
     }
 
-    /** Distance to the hand's skeleton: its bones and the wrist going back. */
+    /** Distance to the hand's skeleton: its bones and the forearm going back from the wrist. */
     private fun skeletonDist(p: Vec3, pts: Array<Vec3>): Float {
         val bones = com.staros.vr.input.HandMath.BONES
         var best = Float.MAX_VALUE
         var i = 0
         while (i < bones.size) { best = minOf(best, segDist(p, pts[bones[i]], pts[bones[i + 1]])); i += 2 }
-        val back = pts[0] + (pts[0] - pts[9]).normalized() * 0.06f
+        val back = pts[0] + (pts[0] - pts[9]).normalized() * 0.23f
         best = minOf(best, segDist(p, pts[0], back))
         // The palm between the knuckles.
         for (k in intArrayOf(5, 9, 13, 17)) best = minOf(best, segDist(p, pts[0], pts[k]))

@@ -96,7 +96,8 @@ class Settings(context: Context) {
     /** SteamVR: tracked hands act as the controllers (off = gamepad only). */
     var steamVrHands: Boolean get() = b("steamVrHands", true); set(v) = put { putBoolean("steamVrHands", v) }
     /** How your hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
-    var handStyle: Int get() = i("handStyle", 3); set(v) = put { putInt("handStyle", v) }
+    /** How hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow, 4 real hand (a new key: everyone gets the real hand). */
+    var handStyle: Int get() = i("handStyle2", 4); set(v) = put { putInt("handStyle2", v) }
 
     // Chess ("شطرنج 3D")
     /** wood or marble. */

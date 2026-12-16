@@ -7,8 +7,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Our own smooth hand for the grey "shadow" look: a rounded tube for each finger, a soft filled palm and a
- * short wrist that fades out, built every frame from the 21 tracked points (metres, MediaPipe order).
+ * Our own smooth hand, shaped like a real one: a rounded tube for each finger (thicker at the base), a soft rounded
+ * palm, and the forearm going back from the wrist and fading out, built every frame from the 21 tracked points
+ * (metres, MediaPipe order). Drawn see-through grey (the shadow look) or solid (the real-hand look).
  *
  * The topology never changes, so [INDICES] is made once and only the vertices are rewritten:
  * [STRIDE] floats each = position (3), normal (3), fade (1: 1 = solid, 0 = gone).
@@ -17,32 +18,46 @@ import kotlin.math.sqrt
 object HandShape {
     const val STRIDE = 7
     /** Around each tube. */
-    private const val SIDES = 12
+    private const val SIDES = 16
     /** Rings in a rounded end (a half ball). */
-    private const val CAP = 3
+    private const val CAP = 4
     private const val FINGER_NODES = 4
     private const val FINGER_RINGS = CAP + FINGER_NODES + CAP
-    private const val WRIST_RINGS = 3
-    /** Points around the palm's edge, and rings across its rounded rim (bottom face to top face). */
-    private const val OUTLINE = 8
-    private const val RIM = 5
+    /** Rings of the forearm, from inside the palm back to where it has faded out. */
+    private const val WRIST_RINGS = 6
+    /** The palm's outline from the hand's points, then smoothed to twice as many (no straight-edged slab). */
+    private const val OUTLINE_BASE = 8
+    private const val OUTLINE = OUTLINE_BASE * 2
+    /** Rings across the palm's rounded rim (bottom face to top face). */
+    private const val RIM = 7
 
     private val FINGERS = arrayOf(intArrayOf(1, 2, 3, 4), intArrayOf(5, 6, 7, 8), intArrayOf(9, 10, 11, 12),
         intArrayOf(13, 14, 15, 16), intArrayOf(17, 18, 19, 20))
     /** Finger radius at each joint (metres) for a hand of [REF_SIZE]: thumb fullest, pinky thinnest. */
     private val RADII = arrayOf(
-        floatArrayOf(0.0115f, 0.0105f, 0.0095f, 0.0085f),
-        floatArrayOf(0.0100f, 0.0090f, 0.0080f, 0.0072f),
-        floatArrayOf(0.0102f, 0.0092f, 0.0082f, 0.0074f),
-        floatArrayOf(0.0095f, 0.0086f, 0.0078f, 0.0070f),
-        floatArrayOf(0.0085f, 0.0076f, 0.0068f, 0.0062f),
+        floatArrayOf(0.0135f, 0.0118f, 0.0104f, 0.0092f),
+        floatArrayOf(0.0112f, 0.0100f, 0.0089f, 0.0080f),
+        floatArrayOf(0.0115f, 0.0102f, 0.0091f, 0.0081f),
+        floatArrayOf(0.0107f, 0.0095f, 0.0085f, 0.0077f),
+        floatArrayOf(0.0096f, 0.0085f, 0.0076f, 0.0069f),
     )
     /** Wrist to middle knuckle of an average adult hand. */
     private const val REF_SIZE = 0.095f
-    private const val PALM_HALF = 0.0115f
-    private const val WRIST_HALF_WIDTH = 0.026f
-    private const val WRIST_HALF_THICK = 0.017f
-    private const val WRIST_LENGTH = 0.055f
+    private const val PALM_HALF = 0.0145f
+    /** How far up the first finger bone the palm reaches (its share), as the skin does between the fingers. */
+    private const val KNUCKLE_UP = 0.22f
+    /** The middle of the palm stands this much fuller than its edge. */
+    private const val PALM_DOME = 1.3f
+    /**
+     * The palm's thickness round its outline (times [PALM_HALF]): fullest at the wrist and the ball of the thumb,
+     * thinner at the thumb web and toward the little finger.
+     */
+    private val PALM_THICK = floatArrayOf(1.15f, 1.2f, 1.1f, 0.72f, 0.85f, 0.85f, 0.82f, 0.78f)
+    /** The forearm at each ring: how far back from the wrist (along), half its width and thickness, and how solid. */
+    private val ARM_ALONG = floatArrayOf(-0.25f, 0.0f, 0.04f, 0.09f, 0.15f, 0.21f)
+    private val ARM_HALF_WIDTH = floatArrayOf(0.029f, 0.027f, 0.027f, 0.029f, 0.031f, 0.032f)
+    private val ARM_HALF_THICK = floatArrayOf(0.019f, 0.018f, 0.019f, 0.021f, 0.023f, 0.024f)
+    private val ARM_FADE = floatArrayOf(1f, 1f, 1f, 0.85f, 0.4f, 0f)
 
     private const val FINGER_VERTS = FINGER_RINGS * SIDES
     private const val WRIST_BASE = 5 * FINGER_VERTS
@@ -89,6 +104,7 @@ object HandShape {
     private val node = FloatArray(FINGER_NODES * 3)
     private val tan = FloatArray(FINGER_NODES * 3)
     private val rad = FloatArray(FINGER_NODES)
+    private val base = FloatArray(OUTLINE_BASE * 3)
     private val outline = FloatArray(OUTLINE * 3)
     private val outward = FloatArray(OUTLINE * 3)
     private val nrm = FloatArray(3)
@@ -111,13 +127,23 @@ object HandShape {
 
         // Palm outline, going around: wrist (pinky side, thumb side), thumb base, the thumb web, the four knuckles.
         for (a in 0..2) {
-            outline[a] = pt[a] - side[a] * (0.42f * width)
-            outline[3 + a] = pt[a] + side[a] * (0.30f * width)
-            outline[6 + a] = pt[3 + a]
+            base[a] = pt[a] - side[a] * (0.40f * width)
+            base[3 + a] = pt[a] + side[a] * (0.30f * width)
+            base[6 + a] = pt[3 + a]
             val mid = (pt[2 * 3 + a] + pt[5 * 3 + a]) * 0.5f
-            outline[9 + a] = mid + (pt[3 + a] - mid) * 0.3f
+            base[9 + a] = mid + (pt[3 + a] - mid) * 0.3f
         }
-        for ((k, j) in intArrayOf(5, 9, 13, 17).withIndex()) for (a in 0..2) outline[(4 + k) * 3 + a] = pt[j * 3 + a]
+        // The knuckles, a little up the fingers: the palm's skin runs over the finger roots (no bumps where they join).
+        for ((k, j) in intArrayOf(5, 9, 13, 17).withIndex()) for (a in 0..2)
+            base[(4 + k) * 3 + a] = pt[j * 3 + a] + (pt[(j + 1) * 3 + a] - pt[j * 3 + a]) * KNUCKLE_UP
+        // A point between each two, on a smooth curve through them (Catmull-Rom): a rounded palm, not a slab.
+        for (i in 0 until OUTLINE_BASE) {
+            val i0 = (i + OUTLINE_BASE - 1) % OUTLINE_BASE; val i2 = (i + 1) % OUTLINE_BASE; val i3 = (i + 2) % OUTLINE_BASE
+            for (a in 0..2) {
+                outline[(2 * i) * 3 + a] = base[i * 3 + a]
+                outline[(2 * i + 1) * 3 + a] = (-base[i0 * 3 + a] + 9f * base[i * 3 + a] + 9f * base[i2 * 3 + a] - base[i3 * 3 + a]) / 16f
+            }
+        }
         // Flatten it onto one plane through its middle so the palm is a clean slab.
         var cx = 0f; var cy = 0f; var cz = 0f
         for (i in 0 until OUTLINE) { cx += outline[i * 3]; cy += outline[i * 3 + 1]; cz += outline[i * 3 + 2] }
@@ -213,7 +239,7 @@ object HandShape {
         return v
     }
 
-    /** A short wrist going back from the palm, flatter than tall, fading to nothing. */
+    /** The forearm going back from the palm, flatter than tall and a little wider further back, fading to nothing. */
     private fun wrist(size: Float, out: FloatArray) {
         for (a in 0..2) t3[a] = pt[a] - pt[9 * 3 + a]
         if (!normalize(t3, 0)) {
@@ -224,12 +250,12 @@ object HandShape {
         for (a in 0..2) u[a] = side[a]
         square()
         cross(t3, u, w)
-        val rw = WRIST_HALF_WIDTH * size
-        val rt = WRIST_HALF_THICK * size
+        val palm = dist(0, 9)
         var v = WRIST_BASE
         for (r in 0 until WRIST_RINGS) {
-            val along = when (r) { 0 -> -0.25f * dist(0, 9); 1 -> 0.02f * size; else -> WRIST_LENGTH * size }
-            val fade = when (r) { 0 -> 1f; 1 -> 0.85f; else -> 0f }
+            val along = if (r == 0) ARM_ALONG[0] * palm else ARM_ALONG[r] * size
+            val rw = ARM_HALF_WIDTH[r] * size
+            val rt = ARM_HALF_THICK[r] * size
             for (j in 0 until SIDES) {
                 val c = COS[j]; val s = SIN[j]
                 val o = v * STRIDE
@@ -238,13 +264,13 @@ object HandShape {
                     out[o + 3 + a] = u[a] * (c / rw) + w[a] * (s / rt)
                 }
                 normalizeOr(out, o + 3)
-                out[o + 6] = fade
+                out[o + 6] = ARM_FADE[r]
                 v++
             }
         }
     }
 
-    /** The palm: a slab with a rounded rim, its faces filled from the middle. */
+    /** The palm: rounded all round its rim, its faces filled from the middle. */
     private fun palm(size: Float, cx: Float, cy: Float, cz: Float, out: FloatArray) {
         val h = PALM_HALF * size
         // Outward direction at each outline point, in the palm plane: the average of its two edges' outsides.
@@ -277,8 +303,11 @@ object HandShape {
             val c = cos(phi); val s = sin(phi)
             for (i in 0 until OUTLINE) {
                 val o = v * STRIDE
+                // Thickness here: the base points' own, halfway between them for the points in between.
+                val t = if (i % 2 == 0) PALM_THICK[i / 2] else (PALM_THICK[i / 2] + PALM_THICK[(i / 2 + 1) % OUTLINE_BASE]) * 0.5f
+                val hh = h * t
                 for (a in 0..2) {
-                    out[o + a] = outline[i * 3 + a] + outward[i * 3 + a] * (h * c) + nrm[a] * (h * s)
+                    out[o + a] = outline[i * 3 + a] + outward[i * 3 + a] * (hh * c) + nrm[a] * (hh * s)
                     out[o + 3 + a] = outward[i * 3 + a] * c + nrm[a] * s
                 }
                 normalizeOr(out, o + 3)
@@ -289,7 +318,9 @@ object HandShape {
         for (sign in 0..1) {
             val sg = if (sign == 0) 1f else -1f
             val o = v * STRIDE
-            out[o] = cx + nrm[0] * h * sg; out[o + 1] = cy + nrm[1] * h * sg; out[o + 2] = cz + nrm[2] * h * sg
+            // A little domed in the middle, like the back of a hand and a palm.
+            val dome = h * PALM_DOME * sg
+            out[o] = cx + nrm[0] * dome; out[o + 1] = cy + nrm[1] * dome; out[o + 2] = cz + nrm[2] * dome
             out[o + 3] = nrm[0] * sg; out[o + 4] = nrm[1] * sg; out[o + 5] = nrm[2] * sg
             out[o + 6] = 1f
             v++

@@ -517,7 +517,7 @@ class VrRenderer(
     /** Once a frame (both eyes use it): the grey shadow hands' shapes from the newest tracked points. */
     private fun buildShadowHands() {
         handsBuilt = 0
-        if (handStyle != HAND_STYLE_SHADOW) return
+        if (handStyle != HAND_STYLE_SHADOW && handStyle != HAND_STYLE_REAL) return
         for (h in handInput.visible) {
             if (handsBuilt == 2) break
             HandShape.build(h.points, handData)
@@ -530,10 +530,11 @@ class VrRenderer(
     }
 
     /**
-     * The grey shadow hands: see-through, softly shaded. Depth goes in first so each pixel of a hand is coloured
-     * once: where fingers cross or the palm is seen through, it does not get darker.
+     * Our own smooth hands ([HandShape]): see-through grey (the shadow look) or [solid] (the real-hand look). Depth
+     * goes in first so each pixel of a hand is coloured once: where fingers cross or the palm is seen through, the
+     * shadow does not get darker.
      */
-    private fun drawShadowHands(eye: Vec3, dim: Float) {
+    private fun drawShadowHands(eye: Vec3, dim: Float, solid: Boolean = false) {
         val n = handsBuilt
         if (n == 0) return
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -550,9 +551,11 @@ class VrRenderer(
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         handProg.f3("uLight", handLight[0], handLight[1], handLight[2])
         handProg.f1("uBright", dim)
+        handProg.f1("uSolid", if (solid) 1f else 0f)
         for (i in 0 until n) {
-            // A pinching (holding) hand is a little more solid, so you see that you have hold of something.
-            val c = if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
+            // A pinching (holding) hand is a little more solid (or brighter), so you see that you have hold of something.
+            val c = if (solid) (if (handHolding[i]) HAND_REAL_HOLD else HAND_REAL)
+                else if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
             handProg.f4("uColor", c[0], c[1], c[2], c[3])
             handMeshes[i]!!.draw()
         }
@@ -570,7 +573,7 @@ class VrRenderer(
         if (handInput.visible.isEmpty()) return
         GLES30.glDepthMask(true)
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
-        if (style == HAND_STYLE_SHADOW) { drawShadowHands(eye, dim); return }
+        if (style == HAND_STYLE_SHADOW || style == HAND_STYLE_REAL) { drawShadowHands(eye, dim, solid = style == HAND_STYLE_REAL); return }
         val list = handInput.visible
         if (list.isEmpty()) return
         val ghost = style == 0
@@ -718,6 +721,10 @@ class VrRenderer(
         private val HAND_CYAN = floatArrayOf(0.2f, 0.85f, 1f, 1f)
         private val HAND_PINCH = floatArrayOf(0.45f, 0.75f, 1f, 1f)
         const val HAND_STYLE_SHADOW = 3
+        /** Our own hand shaped like a real one, solid: the default look. */
+        const val HAND_STYLE_REAL = 4
+        private val HAND_REAL = floatArrayOf(0.9f, 0.87f, 0.84f, 1f)
+        private val HAND_REAL_HOLD = floatArrayOf(0.97f, 0.96f, 0.95f, 1f)
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
         /** The pinch ring: size (metres) and colour (Star OS blue). */
