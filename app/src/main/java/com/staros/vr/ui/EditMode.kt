@@ -56,39 +56,40 @@ class EditMode(private val ctx: Context, private val onChange: (Boolean) -> Unit
         if (active) deco.badge = 1f
         tiles.removeAll { it.get() == null }
         tiles.add(WeakReference(tile))
-        var holding: ValueAnimator? = null
+        var holding: Runnable? = null
         var fired = false
         var downX = 0f; var downY = 0f
-        fun stopHold() { holding?.cancel(); holding = null; deco.hold = 0f; deco.invalidateSelf() }
+        fun stopHold() {
+            holding?.let { tile.removeCallbacks(it) }
+            holding = null; deco.hold = 0f; deco.invalidateSelf()
+        }
         tile.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     fired = false
                     downX = e.x; downY = e.y
+                    stopHold()
                     if (!active) {
                         val start = SystemClock.uptimeMillis()
-                        holding = ValueAnimator.ofFloat(0f, 1f).apply {
-                            duration = HOLD_MS
-                            interpolator = LinearInterpolator()
-                            addUpdateListener { a ->
+                        // Timed by the clock, frame by frame, not by an animator: the phone's
+                        // animation-speed setting scales animators (at 0 one ends at once, and
+                        // every tap would start editing). The hold is always [HOLD_MS].
+                        holding = object : Runnable {
+                            override fun run() {
+                                if (holding !== this) return
+                                val held = SystemClock.uptimeMillis() - start
                                 // The ring only shows once it is clearly a hold, not a tap.
-                                deco.hold = if (SystemClock.uptimeMillis() - start < RING_AFTER_MS) 0f else a.animatedFraction
+                                deco.hold = HoldTiming.ring(held)
                                 deco.invalidateSelf()
+                                if (!HoldTiming.done(held)) { v.postOnAnimation(this); return }
+                                holding = null
+                                fired = true
+                                deco.hold = 0f
+                                v.isPressed = false
+                                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                this@EditMode.start()
                             }
-                            addListener(object : android.animation.AnimatorListenerAdapter() {
-                                private var cancelled = false
-                                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-                                override fun onAnimationEnd(animation: android.animation.Animator) {
-                                    if (cancelled) return
-                                    fired = true
-                                    deco.hold = 0f
-                                    v.isPressed = false
-                                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    this@EditMode.start()
-                                }
-                            })
-                            start()
-                        }
+                        }.also { v.postOnAnimation(it) }
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -184,7 +185,16 @@ class EditMode(private val ctx: Context, private val onChange: (Boolean) -> Unit
     }
 
     companion object {
-        const val HOLD_MS = 5000L
-        private const val RING_AFTER_MS = 450L
+        const val HOLD_MS = HoldTiming.HOLD_MS
     }
+}
+
+/** How long the hold that starts editing is, and how full its ring is (plain maths, tested). */
+object HoldTiming {
+    const val HOLD_MS = 5000L
+    /** A press shorter than this is a tap: no ring. */
+    const val RING_AFTER_MS = 450L
+
+    fun done(heldMs: Long) = heldMs >= HOLD_MS
+    fun ring(heldMs: Long) = if (heldMs < RING_AFTER_MS) 0f else (heldMs.toFloat() / HOLD_MS).coerceAtMost(1f)
 }

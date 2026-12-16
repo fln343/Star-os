@@ -23,12 +23,22 @@ class TileGrid(context: Context, private val columns: Int, private val gapDp: In
     private fun spacing(w: Int, cw: Int): Int =
         if (tileWidthDp > 0 && columns > 1) (w - cw * columns) / (columns - 1) else dp(gapDp)
 
+    /** Row height: the given height, or taller if a tile needs it (a name never gets cut off). */
+    private var rowHeight = 0
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val gap = dp(gapDp)
         val cw = tileWidth(w)
-        val ch = dp(tileHeightDp)
-        for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY))
+        val wSpec = MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY)
+        var ch = dp(tileHeightDp)
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            c.measure(wSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            ch = maxOf(ch, c.measuredHeight)
+        }
+        rowHeight = ch
+        for (i in 0 until childCount) getChildAt(i).measure(wSpec, MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY))
         val rows = (childCount + columns - 1) / columns
         setMeasuredDimension(w, if (rows == 0) 0 else rows * ch + (rows - 1) * gap)
     }
@@ -38,7 +48,7 @@ class TileGrid(context: Context, private val columns: Int, private val gapDp: In
         val gap = dp(gapDp)
         val cw = tileWidth(w)
         val sp = spacing(w, cw)
-        val ch = dp(tileHeightDp)
+        val ch = rowHeight
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
         for (i in 0 until childCount) {
             val col = i % columns; val row = i / columns

@@ -23,6 +23,9 @@ class Pointer(val kind: Kind) {
     var active = true
     /** Pinch, screen tap or the A button. */
     var pressed = false
+    /** Screen taps and button presses begun (see PressEdge): set with [pressed] = true. */
+    @Volatile var pressesBegun = 0
+    internal var pressesSeen = 0
     /** Hand pinch point in the world, for push/pull distance. */
     var pinchPoint: Vec3? = null
     /** How the hand is turned (see HandMath.handTurn), smoothed; null for the look or a lost hand. */
@@ -143,9 +146,16 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             if (hit != null) setHover(p, hit.first, hit.second.u, hit.second.v).also { p.hitT = hit.second.t }
             else setHover(p, null, 0f, 0f)
         }
-        if (p.pressed && !p.wasPressed) press(p)
-        else if (p.pressed && p.capture != null) drag(p)
-        else if (!p.pressed && p.wasPressed) release(p)
+        val begun = p.pressesBegun
+        when (PressEdge.of(p.pressed, p.wasPressed, begun, p.pressesSeen)) {
+            PressEdge.Kind.PRESS -> press(p)
+            PressEdge.Kind.HOLD -> if (p.capture != null) drag(p)
+            PressEdge.Kind.RELEASE -> release(p)
+            // Down and up again before this frame: still a tap where the pointer is.
+            PressEdge.Kind.TAP -> { press(p); release(p) }
+            PressEdge.Kind.NONE -> {}
+        }
+        p.pressesSeen = begun
         p.wasPressed = p.pressed
     }
 

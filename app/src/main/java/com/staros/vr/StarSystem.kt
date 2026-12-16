@@ -592,7 +592,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         val playing = webWindows.firstOrNull { it.gameMode }
         if (playing != null) { if (e.actionMasked == MotionEvent.ACTION_DOWN) playing.pauseGame(); return }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> gl { renderer.input.gaze.pressed = true }
+            MotionEvent.ACTION_DOWN -> gl { renderer.input.gaze.run { pressed = true; pressesBegun++ } }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> gl { renderer.input.gaze.pressed = false }
         }
     }
@@ -615,7 +615,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
                 if (e.keyCode != KeyEvent.KEYCODE_BUTTON_A && !isGamepad(e) && keyboard.isShowing) {
                     if (first) keyboard.target?.enter(); return true
                 }
-                if (e.repeatCount == 0) gl { renderer.input.gaze.pressed = down }
+                if (e.repeatCount == 0) gl { renderer.input.gaze.run { pressed = down; if (down) pressesBegun++ } }
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (first) back(); return true }

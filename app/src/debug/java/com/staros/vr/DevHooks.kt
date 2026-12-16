@@ -10,7 +10,7 @@ import android.content.IntentFilter
  * where the head cannot be turned. Only senders holding android.permission.DUMP (the adb shell, never
  * a normal app) can reach it.
  *
- *   adb shell am broadcast -a com.staros.vr.DEV --ef yaw 10 --ef pitch -5 --ez press true
+ *   adb shell am broadcast -a com.staros.vr.DEV --ef yaw 10 --ef pitch -5 --ez press true [--ei pressMs 6000]
  *   adb shell am broadcast -a com.staros.vr.DEV --ez stats true   (window redraw counts in logcat)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez alvrtest true (ALVR draws its waiting room into the eyes)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chess true   (opens 3D chess)
@@ -90,8 +90,10 @@ object DevHooks {
             if (i.hasExtra("settingsSection")) sys.home.settingsSection(i.getIntExtra("settingsSection", 0))
             if (i.getBooleanExtra("eyeShot", false)) sys.screenshot()
             if (i.getBooleanExtra("press", false)) {
-                    sys.gl { sys.renderer.input.gaze.pressed = true }
-                    sys.main.postDelayed({ sys.gl { sys.renderer.input.gaze.pressed = false } }, 150)
+                    sys.gl { sys.renderer.input.gaze.run { pressed = true; pressesBegun++ } }
+                    // --ei pressMs 6000 holds it (the 5-second hold that starts taking icons off).
+                    val ms = i.getIntExtra("pressMs", 150).toLong()
+                    sys.main.postDelayed({ sys.gl { sys.renderer.input.gaze.pressed = false } }, ms)
                 }
             }
         }

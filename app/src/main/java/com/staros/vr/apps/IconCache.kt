@@ -13,8 +13,9 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Real website icons for web-app tiles: downloaded from the site itself (apple-touch-icon), or
- * from Google's public favicon service, once, then kept on the phone. Never drawn by us.
+ * Real website icons for web-app tiles: downloaded from the site itself (apple-touch-icon, or the
+ * icons its page and web manifest declare), or from Google's public favicon service, once, then
+ * kept on the phone. Never drawn by us.
  * These downloads are the only network calls Star OS makes on its own.
  */
 class IconCache(context: Context) {
@@ -56,25 +57,70 @@ class IconCache(context: Context) {
     private fun load(domain: String): Bitmap? {
         val safe = domain.replace(Regex("[^a-zA-Z0-9.-]"), "_")
         val f = File(dir, "$safe.png")
-        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 30L * 24 * 3600 * 1000
-        if (fresh) BitmapFactory.decodeFile(f.absolutePath)?.let { return it }
-        val candidates = listOf(
-            "https://$domain/apple-touch-icon.png",
-            "https://www.google.com/s2/favicons?domain=$domain&sz=256",
-            "https://$domain/favicon.ico",
-        )
+        val kept = if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+        if (kept != null && IconSources.keep(kept.width, System.currentTimeMillis() - f.lastModified())) return kept
+
         var best: Bitmap? = null
-        for (u in candidates) {
-            val b = fetch(u) ?: continue
-            if (best == null || b.width > best.width) best = b
-            if (b.width >= 120) break
+        fun good() = (best?.width ?: 0) >= IconSources.GOOD
+        fun tryIcon(u: String) {
+            val b = fetch(u) ?: return
+            val cur = best
+            if (cur == null || b.width > cur.width) best = b
         }
-        if (best != null) {
-            try { FileOutputStream(f).use { best.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Throwable) {}
-        } else if (f.exists()) {
-            return BitmapFactory.decodeFile(f.absolutePath) // stale but better than nothing
+        for (u in IconSources.direct(domain)) { tryIcon(u); if (good()) break }
+        if (!good()) {
+            // The icons the site's own page and web manifest declare (often bigger than the above).
+            fetchText(IconSources.home(domain), 512 * 1024)?.let { (html, at) ->
+                val page = IconSources.fromHtml(html, at)
+                val listed = page.icons + (page.manifest?.let { m ->
+                    fetchText(m, 256 * 1024)?.let { (json, mAt) -> IconSources.fromManifest(json, mAt) }
+                } ?: emptyList())
+                for (icon in listed.take(5)) {
+                    if (icon.size in 1..(best?.width ?: 0)) continue // declared no bigger than what we have
+                    tryIcon(icon.url)
+                    if (good()) break
+                }
+            }
         }
-        return best
+        if (!good()) tryIcon(IconSources.last(domain))
+
+        val got = best
+        if (got == null || (kept != null && kept.width >= got.width)) {
+            // Nothing new (no internet, or no bigger icon): keep the old one, asked again later.
+            if (kept != null) f.setLastModified(System.currentTimeMillis())
+            return kept ?: got
+        }
+        try { FileOutputStream(f).use { got.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Throwable) {}
+        return got
+    }
+
+    /** A page or manifest as text, and the address it really came from (after redirects). */
+    private fun fetchText(url: String, max: Int): Pair<String, String>? {
+        var c: HttpURLConnection? = null
+        return try {
+            c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 7000; c.readTimeout = 7000
+            c.instanceFollowRedirects = true
+            c.useCaches = false
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) StarOS")
+            if (c.responseCode !in 200..299) return null
+            val bytes = c.inputStream.use { s ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (out.size() < max) {
+                    val n = s.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    // The icons are in the head: stop there.
+                    if (out.size() > 4096 && String(buf, 0, n, Charsets.ISO_8859_1).contains("</head>", ignoreCase = true)) break
+                }
+                out.toByteArray()
+            }
+            String(bytes, Charsets.UTF_8) to c.url.toString()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            c?.disconnect()
+        }
     }
 
     private fun fetch(url: String): Bitmap? {
