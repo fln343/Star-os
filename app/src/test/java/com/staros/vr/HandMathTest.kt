@@ -193,4 +193,17 @@ class HandMathTest {
         val padded = ByteArray(80 * h) { if (it % 80 < w) 90 else 0 }
         assertEquals(90, HandMath.meanLuma(padded, w, h, 80))
     }
+
+    @Test fun aCoverThatLetsLightThroughIsStillACover() {
+        val w = 64; val h = 48
+        // Even, dull light through a cover: bright enough, but no detail.
+        val cover = ByteArray(w * h) { (50 + (it % 3)).toByte() }
+        // A room: light and dark things side by side.
+        val room = ByteArray(w * h) { if ((it / 7 + it / w) % 2 == 0) 40 else (180).toByte() }
+        val c = IntArray(2); HandMath.lumaStats(java.nio.ByteBuffer.wrap(cover), w, h, w, c)
+        val r = IntArray(2); HandMath.lumaStats(java.nio.ByteBuffer.wrap(room), w, h, w, r)
+        assertTrue("cover ${c.toList()}", HandMath.cameraBlocked(c[0], c[1]))
+        assertFalse("room ${r.toList()}", HandMath.cameraBlocked(r[0], r[1]))
+        assertTrue(r[1] > 30)
+    }
 }

@@ -166,27 +166,44 @@ object HandMath {
     fun meanLuma(y: ByteArray, w: Int, h: Int, row: Int): Int = meanLuma(java.nio.ByteBuffer.wrap(y), w, h, row)
 
     /** Same, read in place from the camera's buffer (its position is left as it was). */
-    fun meanLuma(y: java.nio.ByteBuffer, w: Int, h: Int, row: Int): Int {
-        if (w <= 0 || h <= 0) return 0
+    fun meanLuma(y: java.nio.ByteBuffer, w: Int, h: Int, row: Int): Int =
+        IntArray(2).also { lumaStats(y, w, h, row, it) }[0]
+
+    /**
+     * Brightness and detail of a Y plane from a sparse grid of about 600 points: [out] = (mean, spread),
+     * spread being the standard deviation. A room has a spread of 30 or more; a lens behind a cover
+     * (even one that lets some light through) about 4. The buffer's position is left as it was.
+     */
+    fun lumaStats(y: java.nio.ByteBuffer, w: Int, h: Int, row: Int, out: IntArray) {
+        out[0] = 0; out[1] = 0
+        if (w <= 0 || h <= 0) return
         val base = y.position(); val end = y.limit()
-        var sum = 0L; var n = 0
+        var sum = 0L; var sq = 0L; var n = 0
         val sx = maxOf(1, w / 32); val sy = maxOf(1, h / 20)
         var yy = sy / 2
         while (yy < h) {
             var xx = sx / 2
             while (xx < w) {
                 val i = base + yy * row + xx
-                if (i < end) { sum += (y.get(i).toInt() and 0xFF); n++ }
+                if (i < end) { val v = y.get(i).toInt() and 0xFF; sum += v; sq += v * v; n++ }
                 xx += sx
             }
             yy += sy
         }
-        return if (n == 0) 0 else (sum / n).toInt()
+        if (n == 0) return
+        val mean = sum.toDouble() / n
+        out[0] = mean.toInt()
+        out[1] = kotlin.math.sqrt((sq.toDouble() / n - mean * mean).coerceAtLeast(0.0)).toInt()
     }
 
-    /** The camera sees almost nothing: covered by the headset's front, or the room is dark. */
-    fun cameraBlocked(brightness: Int) = brightness in 0 until DARK_LUMA
+    /**
+     * The camera sees almost nothing: dark (covered by the headset's front, or a dark room), or no
+     * detail at all (a cover over the lens that lets light through). -1 = not measured yet.
+     */
+    fun cameraBlocked(brightness: Int, spread: Int = -1) =
+        brightness in 0 until DARK_LUMA || (brightness >= 0 && spread in 0 until BLANK_SPREAD)
     const val DARK_LUMA = 14
+    const val BLANK_SPREAD = 6
 
     /** Middle of the palm (where a closed hand holds things). */
     fun palmCentre(p: Array<Vec3>) = (p[WRIST] + p[INDEX_MCP] + p[MIDDLE_MCP] + p[PINKY_MCP]) * 0.25f

@@ -54,6 +54,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     /** Mean brightness 0..255 of the last picture: near 0 = the camera is covered (headset front) or the room is dark. */
     @Volatile var brightness = -1
         private set
+    /** How much detail the last picture has (spread of its brightness): near 0 = a cover over the lens. */
+    @Volatile var spread = -1
+    private val stats = IntArray(2)
     private var lastBrightMs = 0L
     /** Pictures per second to look at (15 or 30). */
     @Volatile var rate = 30
@@ -169,7 +172,7 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         // Counted and measured before anything else, so the settings page can tell "no pictures" from "no hands".
         picturesIn++
         val t = SystemClock.uptimeMillis()
-        if (t - lastBrightMs > 400) { lastBrightMs = t; brightness = HandMath.meanLuma(y, w, ht, yRow) }
+        if (t - lastBrightMs > 400) { lastBrightMs = t; HandMath.lumaStats(y, w, ht, yRow, stats); brightness = stats[0]; spread = stats[1] }
         val s = session ?: return false
         if (!running || s.landmarker == null) return false
         val now = SystemClock.uptimeMillis()

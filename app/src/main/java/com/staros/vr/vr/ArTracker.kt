@@ -58,6 +58,15 @@ class ArTracker(private val activity: Activity) : CameraSource {
     val cameraPosition = Vec3()
     @Volatile var tracking = false
         private set
+    /** Why ARCore is not tracking now, in its own words (TrackingFailureReason), or null. */
+    @Volatile var failure: String? = null
+        private set
+    /** Uptime (ms) since ARCore has been running without tracking; 0 while it tracks or is off. */
+    @Volatile var lostSinceMs = 0L
+        private set
+    /** True once ARCore has given at least one camera picture since it was started. */
+    @Volatile var gotFrame = false
+        private set
     /** Lowest floor-like surface height in ARCore's world (NaN until one is found). */
     @Volatile var floorY = Float.NaN
         private set
@@ -135,6 +144,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
             }
             if (texture != 0) s.setCameraTextureName(texture)
             s.resume()
+            lostSinceMs = android.os.SystemClock.uptimeMillis(); failure = null; gotFrame = false
             running = true
             error = null
             geometryRotation = -1
@@ -152,6 +162,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
         running = false
         tracking = false
         hasFrame = false
+        lostSinceMs = 0L; failure = null
         try { session?.pause() } catch (_: Throwable) {}
     }
 
@@ -191,6 +202,8 @@ class ArTracker(private val activity: Activity) : CameraSource {
         val frame = try { s.update() } catch (t: Throwable) {
             // Camera taken by another app, or the session was paused: try again next frame.
             tracking = false
+            failure = t.javaClass.simpleName
+            if (lostSinceMs == 0L) lostSinceMs = android.os.SystemClock.uptimeMillis()
             return
         }
         val cam = frame.camera
@@ -219,7 +232,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
         }
         hasFrame = true
 
+        gotFrame = true
         tracking = cam.trackingState == TrackingState.TRACKING
+        if (tracking) { lostSinceMs = 0L; failure = null }
+        else {
+            if (lostSinceMs == 0L) lostSinceMs = android.os.SystemClock.uptimeMillis()
+            failure = try { cam.trackingFailureReason.name } catch (_: Throwable) { null }
+        }
         if (tracking) {
             val p = cam.displayOrientedPose
             cameraPosition.x = p.tx(); cameraPosition.y = p.ty(); cameraPosition.z = p.tz()

@@ -483,23 +483,69 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         else -> -1
     }
 
-    private var darkChecks = 0
-    private var darkToldAt = 0L
+    /**
+     * Why walking does not move you right now, as a message to show (string id), or null when it
+     * works, is off, or is still starting. Read from ARCore's own answer, not guessed.
+     */
+    fun walkingProblem(): Int? {
+        if (!settings.sixDof) return null
+        if (!camera.hasPermission()) return R.string.walk_no_camera
+        when (arStatus) {
+            com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED -> return R.string.set_ar_missing
+            com.staros.vr.vr.ArTracker.Status.UNSUPPORTED -> return R.string.set_ar_unsupported
+            com.staros.vr.vr.ArTracker.Status.CHECKING -> return null
+            com.staros.vr.vr.ArTracker.Status.READY -> {}
+        }
+        if (arFailed) return R.string.set_ar_failed
+        if (!ar.running || ar.tracking) return null
+        val since = ar.lostSinceMs
+        if (since == 0L || android.os.SystemClock.uptimeMillis() - since < WALK_PATIENCE_MS) return null
+        if (!ar.gotFrame) return R.string.walk_no_frames
+        return when (ar.failure) {
+            "INSUFFICIENT_LIGHT" -> R.string.walk_dark
+            "INSUFFICIENT_FEATURES" -> R.string.walk_blank
+            "EXCESSIVE_MOTION" -> R.string.walk_motion
+            "CAMERA_UNAVAILABLE", "CameraNotAvailableException" -> R.string.walk_cam_busy
+            else -> R.string.walk_lost
+        }
+    }
+
+    /** Short state of walking for the settings page (string id). */
+    fun walkingState(): Int = when {
+        !settings.sixDof -> R.string.walk_off
+        arStatus == com.staros.vr.vr.ArTracker.Status.CHECKING -> R.string.walk_checking
+        ar.running && ar.tracking -> R.string.walk_ok
+        else -> walkingProblem() ?: R.string.walk_starting
+    }
+
+    private var blockedChecks = 0
+    private var walkChecks = 0
+    private val toldAt = HashMap<Int, Long>()
+    private var lastCameraNoticeAt = 0L
 
     /**
-     * Once a second while hands are on: a back camera that sees almost nothing (the headset's front
-     * cover closed over it, or a dark room) is said plainly, in the headset, because hands and walking
-     * both need it.
+     * Once a second: when the back camera sees nothing, or walking has stopped, say why in the
+     * headset (each message at most once a minute, one message at a time), because hands and
+     * walking both need the back camera to see the room.
      */
     private val cameraWatch = object : Runnable {
         override fun run() {
             if (!resumed) return
-            val b = hands.brightness
-            darkChecks = if (handsWantCamera && handSource() != 0 && com.staros.vr.input.HandMath.cameraBlocked(b)) darkChecks + 1 else 0
+            val blocked = handsWantCamera && handSource() != 0 &&
+                com.staros.vr.input.HandMath.cameraBlocked(hands.brightness, hands.spread)
+            blockedChecks = if (blocked) blockedChecks + 1 else 0
+            val walk = walkingProblem()
+            walkChecks = if (walk != null) walkChecks + 1 else 0
+            val message = when {
+                blockedChecks >= 3 -> R.string.hands_blocked
+                walkChecks >= 2 -> walk
+                else -> null
+            }
             val now = android.os.SystemClock.uptimeMillis()
-            if (darkChecks >= 3 && now - darkToldAt > 60_000) {
-                darkToldAt = now
-                toasts.show(ui.getString(R.string.hands_blocked), 9f)
+            if (message != null && now - (toldAt[message] ?: -60_000L) > 60_000 && now - lastCameraNoticeAt > 12_000) {
+                toldAt[message] = now
+                lastCameraNoticeAt = now
+                toasts.show(ui.getString(message), 9f)
             }
             main.postDelayed(this, 1000)
         }
@@ -1179,6 +1225,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         const val PAN_EVERY_MS = 120L
         /** Time to read the reason in VR before Android's permission question covers it. */
         const val ASK_DELAY_MS = 3500L
+        /** ARCore gets this long to find the room before walking is said to be stopped. */
+        const val WALK_PATIENCE_MS = 5000L
         const val REQ_PHOTO = 42
 
         /** The phone's own density, with the chosen language and direction (2D screens). */

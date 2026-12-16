@@ -407,7 +407,7 @@ class SettingsPage(private val sys: StarSystem) {
             })
         }
         // What is happening right now, in numbers, so a problem can be named (no guessing).
-        val handDiag = ctx.label("", 14f, Ui.TEXT2, lines = 3)
+        val handDiag = ctx.label("", 14f, Ui.TEXT2, lines = 8)
         addView(handDiag, lp(Ui.MATCH, Ui.WRAP))
         var lastIn = sys.hands.picturesIn; var lastFound = sys.hands.handsFound; var lastT = android.os.SystemClock.uptimeMillis()
         handDiag.every(1500, sys) {
@@ -422,7 +422,8 @@ class SettingsPage(private val sys: StarSystem) {
             val light = sys.hands.brightness
             text = listOfNotNull(
                 ctx.getString(R.string.hands_diag, src, facing, pics, found, chip, light.coerceAtLeast(0)),
-                ctx.getString(R.string.hands_blocked).takeIf { com.staros.vr.input.HandMath.cameraBlocked(light) && pics > 0 },
+                ctx.getString(R.string.walk_diag, ctx.getString(sys.walkingState())),
+                ctx.getString(R.string.hands_blocked).takeIf { com.staros.vr.input.HandMath.cameraBlocked(light, sys.hands.spread) && pics > 0 },
                 sys.hands.error?.take(120),
             ).joinToString("\n")
         }
