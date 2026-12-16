@@ -646,6 +646,20 @@ class VrRenderer(
             reticle.f3("uColor", 1f, 1f, 1f)
             quad.draw()
         }
+        // A ring between the fingers while they pinch: you see that the pinch was felt.
+        for (p in input.pointers) {
+            if (p.kind == Pointer.Kind.GAZE || !p.active || !p.pressed || p.fist) continue
+            val at = p.pinchPoint ?: continue
+            val look = at - eye
+            Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
+            Mat4.mul(mvp, viewProj, model)
+            reticle.mat4("uMvp", mvp)
+            reticle.f1("uProgress", 0f)
+            reticle.f1("uActive", 1f)
+            reticle.f1("uPressed", 0f)
+            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
+            quad.draw()
+        }
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
@@ -698,6 +712,9 @@ class VrRenderer(
         const val HAND_STYLE_SHADOW = 3
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
+        /** The pinch ring: size (metres) and colour (Star OS blue). */
+        const val PINCH_RING_M = 0.022f
+        private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
         const val MAX_AR_STEP_M = 0.3f
         /** Hands not seen for this long: looking and the screen tap work again, as without hand tracking. */

@@ -250,12 +250,12 @@
     <string name="tut_hands_title">Your hands do everything</string>
     <string name="tut_hands_body">Pinch (thumb and index finger) = press what is under your fingers.\nPinch the bar under a screen and move your hand = move it; push your hand to send it away, pull to bring it close. (Or close your hand on the screen.)\nPinch a screen with both hands: apart to make it bigger, together to make it smaller.\nTurn both wrists in = the screen curves; out = flat again.\nPalm up = the menu comes to you.\nTry it now on this board.</string>
     <string name="tut_scale_title">Make it bigger and smaller</string>
-    <string name="tut_scale_hands">The cube is on the floor in front of you: walk to it. Hold it with both hands: apart to grow it, together to shrink it.</string>
-    <string name="tut_scale_hands_3dof">The cube is in front of you: reach for it. Hold it with both hands: apart to grow it, together to shrink it.</string>
+    <string name="tut_scale_hands">The cube is on the floor in front of you: walk to it. Pinch it with both hands: apart to grow it, together to shrink it.</string>
+    <string name="tut_scale_hands_3dof">The cube is in front of you: pinch it with both hands. Apart to grow it, together to shrink it.</string>
     <string name="tut_scale_buttons">Grow it with \"Bigger\", then shrink it with \"Smaller\".</string>
     <string name="tut_hit_look">Look at the cube and press, or keep looking at it.</string>
     <string name="tut_throw_title">Pick it up and throw it!</string>
-    <string name="tut_throw_hands">Close your hand on the cube, lift it, then throw it and open your hand. Want another? Press “Another cube”.</string>
+    <string name="tut_throw_hands">Pinch the cube with one hand, pick it up, throw it at the cubes in front of you and open your fingers. Want another? Press \"Another cube\".</string>
     <string name="tut_btn_another">Another cube</string>
     <string name="tut_walk_title">There is a board on your right</string>
     <string name="tut_walk_body">Turn right and walk a few steps to the board that says “Ready?”.</string>

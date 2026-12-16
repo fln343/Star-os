@@ -25,6 +25,26 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
         private set
     /** Resting cubes sit on the floor (6DoF, where the floor is real), not in the air. */
     var restsOnFloor = false
+    /** The top of whatever is under it (another cube), set each frame by [CubeWorld]; NaN = only the floor. */
+    var supportY = Float.NaN
+
+    /** What it lands on and rests on: the floor, or a cube under it. */
+    val groundY get() = if (supportY.isNaN()) floorY else max(floorY, supportY)
+
+    /** It sits where it is, on whatever is under it, and falls if that goes. */
+    fun rest() { landed = true }
+
+    /** Knocked by something with velocity [v] (m/s): it starts moving. */
+    fun push(v: Vec3) {
+        if (held) return
+        vel.set(vel + v)
+        if (!flying) {
+            val axis = v.cross(Vec3(0f, 1f, 0f))
+            spinAxis = if (axis.length() > 1e-3f) axis.normalized() else Vec3(1f, 0f, 0f)
+            spin = -1.5f * min(v.length(), MAX_THROW)
+        }
+        flying = true
+    }
 
     fun scaleTo(s: Float) { size = s.coerceIn(MIN_SIZE, MAX_SIZE) }
 
@@ -62,18 +82,24 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
 
     fun step(dt: Float) {
         if (held) return
+        val ground = groundY
         if (!flying) {
-            if (restsOnFloor) pos.y = floorY + size / 2f
-            return
+            if (restsOnFloor) pos.y = ground + size / 2f
+            // What it rested on was taken away or knocked off: it falls.
+            else if (landed && pos.y - size / 2f > ground + 0.01f) { flying = true; vel.set(Vec3()) }
+            if (!flying) return
         }
         vel.y -= GRAVITY * dt
         pos.x += vel.x * dt; pos.y += vel.y * dt; pos.z += vel.z * dt
         val half = size / 2f
-        if (pos.y - half < floorY) {
-            pos.y = floorY + half
-            if (vel.y < 0f) vel.y = -vel.y * 0.42f
-            vel.x *= 0.78f; vel.z *= 0.78f
-            spin *= 0.6f
+        if (pos.y - half < ground) {
+            pos.y = ground + half
+            // A real landing bounces and loses some speed; sliding along the ground only meets friction (below).
+            if (vel.y < -IMPACT) {
+                vel.y = -vel.y * 0.42f
+                vel.x *= 0.78f; vel.z *= 0.78f
+                spin *= 0.6f
+            } else if (vel.y < 0f) vel.y = 0f
             landed = true
             if (abs(vel.y) < 0.35f) vel.y = 0f
         }
@@ -86,18 +112,23 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
             if (out > 0f) { vel.x -= 1.6f * out * nx; vel.z -= 1.6f * out * nz }
         }
         if (abs(spin) > 1e-3f) rot = (rot * Quat.axisAngle(spinAxis.x, spinAxis.y, spinAxis.z, spin * dt)).normalized()
-        val onFloor = pos.y - half <= floorY + 1e-4f
+        val onFloor = pos.y - half <= ground + 1e-4f
         if (onFloor) {
             // Rolling friction.
             val k = max(0f, 1f - 3.5f * dt)
             vel.x *= k; vel.z *= k; spin *= k
-            if (vel.length() < 0.06f) { vel.set(Vec3()); spin = 0f; flying = false }
+            if (vel.length() < 0.06f) {
+                vel.set(Vec3()); spin = 0f; flying = false
+                // Settles flat on a face (a cube looks the same on any face): only its turn about the vertical stays.
+                val f = rot.rotate(Vec3(0f, 0f, -1f))
+                rot = Quat.axisAngle(0f, 1f, 0f, kotlin.math.atan2(-f.x, -f.z))
+            }
         }
     }
 
-    /** Distance along the ray to the cube (its bounding box, a little generous), or null. */
-    fun rayHit(origin: Vec3, dir: Vec3): Float? {
-        val h = size / 2f
+    /** Distance along the ray to the cube (its bounding box, made [margin] bigger each way), or null. */
+    fun rayHit(origin: Vec3, dir: Vec3, margin: Float = 0f): Float? {
+        val h = size / 2f + margin
         var tMin = 0f; var tMax = Float.MAX_VALUE
         val o = floatArrayOf(origin.x, origin.y, origin.z)
         val d = floatArrayOf(dir.x, dir.y, dir.z)
@@ -124,6 +155,8 @@ class CubeBody(val pos: Vec3, size: Float, var floorY: Float = -1.6f) {
 
     companion object {
         const val GRAVITY = 6.5f
+        /** Falling faster than this (m/s) onto the ground is a landing, not sliding along it. */
+        const val IMPACT = 0.5f
         const val MIN_SIZE = 0.08f
         const val MAX_SIZE = 0.9f
         const val ROOM_RADIUS = 4f
