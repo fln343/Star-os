@@ -162,7 +162,12 @@ class VrRenderer(
     private lateinit var box: Mesh
     /** The grey shadow hands: one smooth shape per hand, rebuilt each frame (GL thread). */
     private lateinit var handProg: Program
-    private val handMeshes = arrayOfNulls<Mesh>(2)
+    /** Slots 0 and 1: your hands; 2 and 3: the first-run clip's hands. */
+    private val handMeshes = arrayOfNulls<Mesh>(4)
+    /** The first-run clip: hands showing each gesture (world points), and where its ring shows. GL thread. */
+    val demoHands = ArrayList<Array<Vec3>>(2)
+    var demoRing: Vec3? = null
+    private var demoBuilt = 0
     private val handData = FloatArray(HandShape.VERTS * HandShape.STRIDE)
     private val handBuf = java.nio.ByteBuffer.allocateDirect(handData.size * 4)
         .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
@@ -215,7 +220,7 @@ class VrRenderer(
         box = Mesh.towerBox()
         frost = try { com.staros.vr.gl.Frost(lib) } catch (t: Throwable) { Log.w(TAG, "no frosted glass", t); null }
         handProg = lib.program("hand", listOf("hand.vert"), listOf("hand.frag"))
-        for (i in 0..1) handMeshes[i] = Mesh(handData, HandShape.STRIDE, listOf(0 to 3, 1 to 3, 2 to 1),
+        for (i in 0..3) handMeshes[i] = Mesh(handData, HandShape.STRIDE, listOf(0 to 3, 1 to 3, 2 to 1),
             HandShape.INDICES, usage = GLES30.GL_DYNAMIC_DRAW)
         env = EnvironmentRenderer(context, lib)
         passProg = lib.oesProgram("passthrough", "passthrough.vert", "passthrough.frag")
@@ -402,6 +407,7 @@ class VrRenderer(
             if (stream?.showWindows == true) {
                 desktop.draw(viewProj, eye, dim, panelLight)
                 drawHands(eye, dim)
+                drawDemoHands(eye, dim)
                 drawPointers(eye)
             }
             fbo.finish()
@@ -411,6 +417,7 @@ class VrRenderer(
         for (l in layers) l.glDraw(viewProj, eye, dim, panelLight)
         desktop.draw(viewProj, eye, dim, panelLight, blur, fbo.width, fbo.height)
         drawHands(eye, dim)
+        drawDemoHands(eye, dim)
         drawPointers(eye)
         fbo.finish()
     }
@@ -521,6 +528,15 @@ class VrRenderer(
 
     /** Once a frame (both eyes use it): the grey shadow hands' shapes from the newest tracked points. */
     private fun buildShadowHands() {
+        demoBuilt = 0
+        for (pts in demoHands) {
+            if (demoBuilt == 2) break
+            HandShape.build(pts, handData)
+            handBuf.position(0)
+            handBuf.put(handData)
+            handMeshes[2 + demoBuilt]!!.update(handBuf, handData.size)
+            demoBuilt++
+        }
         handsBuilt = 0
         if (handStyle != HAND_STYLE_SHADOW && handStyle != HAND_STYLE_REAL) return
         for (h in handInput.visible) {
@@ -569,6 +585,32 @@ class VrRenderer(
             } else handProg.f4("uColor", c[0], c[1], c[2], c[3])
             handMeshes[i]!!.draw()
         }
+        GLES30.glDepthFunc(GLES30.GL_LESS)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    /** The first-run clip's hands: see-through, light blue, so they are never taken for yours. */
+    private fun drawDemoHands(eye: Vec3, dim: Float) {
+        if (demoBuilt == 0) return
+        GLES30.glDepthMask(true)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        handProg.use()
+        handProg.mat4("uViewProj", viewProj)
+        handProg.f3("uEye", eye.x, eye.y, eye.z)
+        GLES30.glColorMask(false, false, false, false)
+        for (i in 0 until demoBuilt) handMeshes[2 + i]!!.draw()
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glDepthMask(false)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        handProg.f3("uLight", 1f, 1f, 1f)
+        handProg.f1("uBright", dim)
+        handProg.f1("uSolid", 0f)
+        handProg.f4("uColor", DEMO_HAND[0], DEMO_HAND[1], DEMO_HAND[2], DEMO_HAND[3])
+        for (i in 0 until demoBuilt) handMeshes[2 + i]!!.draw()
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -683,6 +725,14 @@ class VrRenderer(
             reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
             quad.draw()
         }
+        demoRing?.let { at ->
+            Mat4.trs(model, at, Quat.lookRotation((at - eye).normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
+            Mat4.mul(mvp, viewProj, model)
+            reticle.mat4("uMvp", mvp)
+            reticle.f1("uProgress", 0f); reticle.f1("uActive", 1f); reticle.f1("uPressed", 0f)
+            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
+            quad.draw()
+        }
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
@@ -742,6 +792,7 @@ class VrRenderer(
         /** The pinch ring: size (metres) and colour (Star OS blue). */
         const val PINCH_RING_M = 0.022f
         const val TAP_RING_MS = 220L
+        private val DEMO_HAND = floatArrayOf(0.55f, 0.78f, 1f, 0.72f)
         private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
         const val MAX_AR_STEP_M = 0.3f

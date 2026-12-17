@@ -39,6 +39,10 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         const val THROW_SPEED = 1.2f
         /** The cubes of the stack to knock over (metres). */
         const val STACK_CUBE = 0.15f
+        /** The hands clip: this far in front of you, this much below your eyes, this much bigger than a hand. */
+        const val DEMO_DISTANCE = 0.85f
+        const val DEMO_DROP = -0.12f
+        const val DEMO_SCALE = 1.4f
     }
 
     private val ctx = sys.ui
@@ -53,6 +57,14 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     // GL-thread state.
     private class Cube(val body: CubeBody, val solid: SolidObject)
     private val cubes = ArrayList<Cube>()
+    // The hands clip (GL thread): where it plays, how long it has played, the part shown on the board.
+    private val demo = HandDemo.Frame()
+    private val demoWorld = arrayOf(Array(com.staros.vr.input.HandMath.COUNT) { Vec3() }, Array(com.staros.vr.input.HandMath.COUNT) { Vec3() })
+    private val demoRingAt = Vec3()
+    private var demoAnchor: Vec3? = null
+    private var demoYaw = 0f
+    private var demoTime = 0f
+    private var demoPart: HandDemo.Part? = null
     private var stackBuilt = false
     private val grip = CubeHand()
     private val heldVel = Vec3()
@@ -125,7 +137,8 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             }
             Step.HANDS -> {
                 title.text = ctx.getString(R.string.tut_hands_title)
-                body.text = ctx.getString(R.string.tut_hands_body)
+                // A clip shows each gesture (glFrame plays it); the board says it in a few words.
+                body.text = ctx.getString(R.string.demo_tap)
                 actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_cube), Glyph.Kind.PLAY, primary = true) { spawnCube() })
             }
             Step.SCALE -> {
@@ -242,6 +255,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             for (c in cubes) sys.renderer.solids.remove(c.solid)
             cubes.clear(); held = null; scaling = null
             sys.renderer.dwellProgress = 0f
+            sys.renderer.demoHands.clear(); sys.renderer.demoRing = null
         }
         window.close()
         startBoard?.close()
@@ -303,9 +317,46 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         }
     }
 
+    /** The hands clip while the hands lesson is up: in front of you, a little low, between you and the board. GL thread. */
+    private fun playDemo(dt: Float) {
+        val r = sys.renderer
+        if (step != Step.HANDS) {
+            if (demoAnchor != null) { demoAnchor = null; demoPart = null; r.demoHands.clear(); r.demoRing = null }
+            return
+        }
+        val anchor = demoAnchor ?: run {
+            val (yaw, _) = PanelGeometry.yawPitchOf(r.headPose.rotate(Vec3(0f, 0f, -1f)))
+            demoYaw = yaw; demoTime = 0f
+            (r.headPosition + Vec3(-kotlin.math.sin(yaw), 0f, -kotlin.math.cos(yaw)) * DEMO_DISTANCE + Vec3(0f, DEMO_DROP, 0f)).also { demoAnchor = it }
+        }
+        demoTime += dt
+        HandDemo.frame(demoTime, demo)
+        // The clip's own frame (x right, y up, z toward you) turned to face you.
+        val right = Vec3(kotlin.math.cos(demoYaw), 0f, -kotlin.math.sin(demoYaw))
+        val back = Vec3(kotlin.math.sin(demoYaw), 0f, kotlin.math.cos(demoYaw))
+        fun place(p: Vec3, out: Vec3) = out.set(anchor + right * (p.x * DEMO_SCALE) + Vec3(0f, p.y * DEMO_SCALE, 0f) + back * (p.z * DEMO_SCALE))
+        r.demoHands.clear()
+        for (h in 0 until demo.count) {
+            for (i in demo.hands[h].indices) place(demo.hands[h][i], demoWorld[h][i])
+            r.demoHands.add(demoWorld[h])
+        }
+        r.demoRing = if (demo.ring) place(demo.ringAt, demoRingAt) else null
+        if (demo.part != demoPart) {
+            demoPart = demo.part
+            val words = when (demo.part) {
+                HandDemo.Part.TAP -> R.string.demo_tap
+                HandDemo.Part.SCROLL -> R.string.demo_scroll
+                HandDemo.Part.SIZE -> R.string.demo_size
+                HandDemo.Part.BIN -> R.string.demo_bin
+            }
+            sys.main.post { if (step == Step.HANDS) body.text = ctx.getString(words) }
+        }
+    }
+
     /** Called every frame on the GL thread. */
     fun glFrame(dt: Float) {
         clock += dt
+        playDemo(dt)
         val input = sys.renderer.input
         if (cubes.isEmpty()) { for ((i, p) in input.pointers.withIndex()) wasPressed[i] = p.pressed; return }
         val st = step

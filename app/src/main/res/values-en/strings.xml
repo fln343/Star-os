@@ -248,7 +248,6 @@
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
-    <string name="tut_hands_body">Point at it and straighten your index finger quickly (or push your hand forward a little) = press.\nPinch thumb and index and move your hand = drag: the page scrolls, a slider\'s knob moves, the bar under a screen moves it.\nPinch a screen with both hands: apart to make it bigger, together to make it smaller.\nBring a screen far down = a bin comes up; let go over it and the screen closes.\nA screen you put somewhere stays there; the rest come to where you look.\nTry it now on this board.</string>
     <string name="tut_scale_title">Make it bigger and smaller</string>
     <string name="tut_scale_hands">The cube is on the floor in front of you: walk to it. Pinch it with both hands: apart to grow it, together to shrink it.</string>
     <string name="tut_scale_hands_3dof">The cube is in front of you: pinch it with both hands. Apart to grow it, together to shrink it.</string>
@@ -326,6 +325,10 @@
     <string name="set_hand_shadow">Grey shadow</string>
     <string name="set_hand_real">Real hand</string>
     <string name="set_phone_apps">Phone apps</string>
+    <string name="demo_tap">Point and straighten your index quickly = press</string>
+    <string name="demo_scroll">Pinch and move your hand = drag and scroll</string>
+    <string name="demo_size">Pinch with both hands and spread them = bigger</string>
+    <string name="demo_bin">Pinch a screen and bring it far down = close it</string>
     <string name="trash_drop">Bring it here to close it</string>
     <string name="trash_let_go">Let go to close it</string>
     <string name="hands_press_hint">To open something: put the dot on it and straighten your index finger quickly, or push your hand forward a little. To drag or scroll: pinch thumb and index and move your hand.</string>
