@@ -173,14 +173,15 @@ class Dock(private val sys: StarSystem) {
     companion object {
         const val PITCH = -0.5f
         /** Within reach of a hand (was 1.7 m). */
-        const val DISTANCE = 1.35f
-        const val WIDTH = 1.2f
+        /** Within reach, below the home, to touch (as big to the eye as before). */
+        const val DISTANCE = 0.5f
+        const val WIDTH = 0.44f
 
         /**
          * Where the dock waits while a film plays on a screen at [screenYaw]: about 60° to your left,
          * low and smaller, still in reach of your hand. Yaw, pitch, distance, width.
          */
-        fun besideFilm(screenYaw: Float) = Aside(screenYaw + 1.05f, -0.42f, 1.0f, 0.8f)
+        fun besideFilm(screenYaw: Float) = Aside(screenYaw + 1.05f, -0.42f, 0.45f, 0.36f)
     }
 
     data class Aside(val yaw: Float, val pitch: Float, val distance: Float, val width: Float)

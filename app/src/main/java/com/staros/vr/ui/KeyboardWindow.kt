@@ -67,7 +67,7 @@ class KeyboardWindow(private val sys: StarSystem) {
         keys.layoutDirection = View.LAYOUT_DIRECTION_LTR
         frame.content.addView(root)
         window = sys.open(Panel.Kind.KEYBOARD, frame, 900, 400,
-            PanelGeometry(distance = 0.95f, width = 0.72f * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE), aspect = 400f / 900f, pitch = -0.5f), visible = false)
+            PanelGeometry(distance = DISTANCE, width = WIDTH * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE), aspect = 400f / 900f, pitch = -0.5f), visible = false)
         window.frame = frame
         // Closing the keyboard only hides it.
         frame.actions = window.actions { hide() }
@@ -77,10 +77,14 @@ class KeyboardWindow(private val sys: StarSystem) {
 
     private var built = false
 
-    private companion object {
-        const val EMOJI_ROWS = 3
-        const val EMOJI_COLS = 10
-        const val EMOJI_PER_PAGE = EMOJI_ROWS * EMOJI_COLS
+    companion object {
+        /** Where the keyboard is: within reach, a little below your eyes, so your fingertips type on it. */
+        const val DISTANCE = 0.42f
+        /** Its width there (as big to the eye as before). */
+        const val WIDTH = 0.32f
+        private const val EMOJI_ROWS = 3
+        private const val EMOJI_COLS = 10
+        private const val EMOJI_PER_PAGE = EMOJI_ROWS * EMOJI_COLS
     }
 
     private fun build() {
@@ -209,8 +213,8 @@ class KeyboardWindow(private val sys: StarSystem) {
                 val g = p.target
                 g.yaw = baseYaw + (s.kbYaw.takeUnless { it.isNaN() } ?: 0f)
                 g.pitch = s.kbPitch.takeUnless { it.isNaN() } ?: -0.52f
-                g.distance = s.kbDist.takeUnless { it.isNaN() } ?: 0.95f
-                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: (0.72f * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE))
+                g.distance = s.kbDist.takeUnless { it.isNaN() } ?: DISTANCE
+                g.width = s.kbWidth.takeUnless { it.isNaN() } ?: (WIDTH * minOf(sys.uiScale, StarSystem.KEYBOARD_MAX_SCALE))
                 if (!wasShowing) p.geometry.copyFrom(g)
             }
             p.visible = true

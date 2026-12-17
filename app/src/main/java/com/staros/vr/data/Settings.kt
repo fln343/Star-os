@@ -128,8 +128,9 @@ class Settings(context: Context) {
     // Keyboard pose (yaw rad, pitch rad, distance m, width m); NaN = default
     var kbYaw: Float get() = f("kbYaw", Float.NaN); set(v) = put { putFloat("kbYaw", v) }
     var kbPitch: Float get() = f("kbPitch", Float.NaN); set(v) = put { putFloat("kbPitch", v) }
-    var kbDist: Float get() = f("kbDist", Float.NaN); set(v) = put { putFloat("kbDist", v) }
-    var kbWidth: Float get() = f("kbWidth", Float.NaN); set(v) = put { putFloat("kbWidth", v) }
+    // The keyboard moved within reach of your fingertips: where it was put before is forgotten once.
+    var kbDist: Float get() = f("kbDist2", Float.NaN); set(v) = put { putFloat("kbDist2", v) }
+    var kbWidth: Float get() = f("kbWidth2", Float.NaN); set(v) = put { putFloat("kbWidth2", v) }
     var kbLang: String get() = s("kbLang", "ar"); set(v) = put { putString("kbLang", v) }
 
     // Library
@@ -139,7 +140,7 @@ class Settings(context: Context) {
      */
     var phoneApps: Boolean get() = b("phoneApps", false); set(v) = put { putBoolean("phoneApps", v) }
     /** How many runs have shown how to press with hands (shown the first few). */
-    var pressHints: Int get() = i("pressHints2", 0); set(v) = put { putInt("pressHints2", v) }
+    var pressHints: Int get() = i("pressHints3", 0); set(v) = put { putInt("pressHints3", v) }
     var pinned: Set<String> get() = p.getStringSet("pinned", emptySet())!!.toSet(); set(v) = put { putStringSet("pinned", v) }
     var hidden: Set<String> get() = p.getStringSet("hidden", emptySet())!!.toSet(); set(v) = put { putStringSet("hidden", v) }
     /** Sites and Star OS's own tiles taken off the screens (see [HiddenTiles]). */

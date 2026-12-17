@@ -244,7 +244,7 @@
     <string name="setup_start">Start</string>
     <string name="tut_skip">Skip</string>
     <string name="tut_welcome_title">Welcome to Star OS</string>
-    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. Press the button: pinch your thumb and finger, tap the screen, or press A.</string>
+    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
@@ -294,6 +294,8 @@
     <string name="hands_state_seen">Your hand is seen now. Pinch thumb and index finger to press.</string>
     <string name="hands_state_looking">Looking for your hands… raise them in front of the camera, in good light.</string>
     <string name="hands_diag">Open camera: %1$s, %2$s · pictures a second: %3$d · hand seen a second: %4$d · %5$s · light: %6$d</string>
+    <string name="hands_lift">The picture is dim: lifted %1$s times so your hand can be read</string>
+    <string name="hands_far">Far-away hands ignored (not yours): %1$d</string>
     <string name="hands_src_ar">ARCore</string>
     <string name="hands_src_cam">plain camera</string>
     <string name="hands_src_shared">camera shared with walking</string>
@@ -325,13 +327,13 @@
     <string name="set_hand_shadow">Grey shadow</string>
     <string name="set_hand_real">Real hand</string>
     <string name="set_phone_apps">Phone apps</string>
-    <string name="demo_tap">Point and straighten your index quickly = press</string>
-    <string name="demo_scroll">Pinch and move your hand = drag and scroll</string>
+    <string name="demo_tap">Reach out and touch the screen with your fingertip = press</string>
+    <string name="demo_scroll">Touch and drag with your fingertip, or pinch and move = scroll</string>
     <string name="demo_size">Pinch with both hands and spread them = bigger</string>
     <string name="demo_bin">Pinch a screen and bring it far down = close it</string>
     <string name="trash_drop">Bring it here to close it</string>
     <string name="trash_let_go">Let go to close it</string>
-    <string name="hands_press_hint">To open something: put the dot on it and straighten your index finger quickly, or push your hand forward a little. To drag or scroll: pinch thumb and index and move your hand.</string>
+    <string name="hands_press_hint">Screens are within reach: touch them with your fingertip like a phone, and the button under your finger lights up. Scroll: touch and drag. A screen further away: point at it and pinch thumb and index.</string>
     <string name="set_phone_apps_sub">Show your phone\'s apps in Star OS. Off: only Star OS\'s apps, sites and games.</string>
     <string name="tut_btn_hands">Use your hands</string>
     <!-- SteamVR from the PC (ALVR) -->

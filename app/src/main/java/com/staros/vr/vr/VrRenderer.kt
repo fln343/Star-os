@@ -160,17 +160,26 @@ class VrRenderer(
     /** The eye being drawn (set in drawEye). */
     private var eyePos = Vec3(0f, 0f, 0f)
     private lateinit var box: Mesh
-    /** The grey shadow hands: one smooth shape per hand, rebuilt each frame (GL thread). */
+    /** Our own hands ([HandModel]): one fixed shape per side, bent to the tracked hand by its bones on the GPU. */
     private lateinit var handProg: Program
-    /** Slots 0 and 1: your hands; 2 and 3: the first-run clip's hands. */
-    private val handMeshes = arrayOfNulls<Mesh>(4)
-    /** The first-run clip: hands showing each gesture (world points), and where its ring shows. GL thread. */
+    /** The right hand and the left (its mirror), read once from the app's files. */
+    private val handModels: Array<HandModel?> by lazy {
+        try {
+            val right = HandModel.load(context.assets.open(HAND_MESH).use { it.readBytes() })
+            arrayOf(right, right.mirrored())
+        } catch (t: Throwable) { Log.w(TAG, "hand shape: ${t.message}"); arrayOf(null, null) }
+    }
+    /** GPU copies of [handModels]: 0 right, 1 left. */
+    private val handMeshes = arrayOfNulls<Mesh>(2)
+    /** The first-run clip: hands showing each gesture (world points, the right first), and where it presses. GL thread. */
     val demoHands = ArrayList<Array<Vec3>>(2)
     var demoRing: Vec3? = null
     private var demoBuilt = 0
-    private val handData = FloatArray(HandShape.VERTS * HandShape.STRIDE)
-    private val handBuf = java.nio.ByteBuffer.allocateDirect(handData.size * 4)
-        .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+    /** Bones of up to four hands this frame: 0 and 1 yours, 2 and 3 the clip's. */
+    private val handBones = Array(4) { FloatArray(HandModel.BONES * 16) }
+    private val handRight = BooleanArray(4)
+    /** Each hand's lit fingertip: x, y, z and how bright (0 = none). */
+    private val handGlow = Array(4) { FloatArray(4) }
     private var handsBuilt = 0
     private val handHolding = BooleanArray(2)
     private val meshes = arrayOfNulls<Mesh>(2)
@@ -220,8 +229,9 @@ class VrRenderer(
         box = Mesh.towerBox()
         frost = try { com.staros.vr.gl.Frost(lib) } catch (t: Throwable) { Log.w(TAG, "no frosted glass", t); null }
         handProg = lib.program("hand", listOf("hand.vert"), listOf("hand.frag"))
-        for (i in 0..3) handMeshes[i] = Mesh(handData, HandShape.STRIDE, listOf(0 to 3, 1 to 3, 2 to 1),
-            HandShape.INDICES, usage = GLES30.GL_DYNAMIC_DRAW)
+        for (i in 0..1) handMeshes[i] = handModels[i]?.let {
+            Mesh(it.vertices, HandModel.STRIDE, listOf(0 to 3, 1 to 3, 2 to 2, 3 to 3, 4 to 3), it.indices)
+        }
         env = EnvironmentRenderer(context, lib)
         passProg = lib.oesProgram("passthrough", "passthrough.vert", "passthrough.frag")
         camera?.glInit(fresh = true)
@@ -526,34 +536,53 @@ class VrRenderer(
 
     private val up = Vec3(0f, 1f, 0f)
 
-    /** Once a frame (both eyes use it): the grey shadow hands' shapes from the newest tracked points. */
+    /** Once a frame (both eyes use it): each hand's bones from the newest tracked points, and its lit fingertip. */
     private fun buildShadowHands() {
         demoBuilt = 0
-        for (pts in demoHands) {
+        for ((i, pts) in demoHands.withIndex()) {
             if (demoBuilt == 2) break
-            HandShape.build(pts, handData)
-            handBuf.position(0)
-            handBuf.put(handData)
-            handMeshes[2 + demoBuilt]!!.update(handBuf, handData.size)
+            val model = handModels[if (i == 0) 0 else 1] ?: break
+            model.bones(pts, null, handBones[2 + demoBuilt])
+            handRight[2 + demoBuilt] = i == 0
+            val g = handGlow[2 + demoBuilt]
+            val ring = demoRing
+            if (ring != null) { g[0] = ring.x; g[1] = ring.y; g[2] = ring.z; g[3] = 1f } else g[3] = 0f
             demoBuilt++
         }
         handsBuilt = 0
         if (handStyle != HAND_STYLE_SHADOW && handStyle != HAND_STYLE_REAL) return
         for (h in handInput.visible) {
             if (handsBuilt == 2) break
-            HandShape.build(h.points, handData)
-            handBuf.position(0)
-            handBuf.put(handData)
-            handMeshes[handsBuilt]!!.update(handBuf, handData.size)
-            handHolding[handsBuilt] = (if (h.right) input.right else input.left).pressed
+            val model = handModels[if (h.right) 0 else 1] ?: break
+            model.bones(h.points, null, handBones[handsBuilt])
+            handRight[handsBuilt] = h.right
+            val ptr = if (h.right) input.right else input.left
+            handHolding[handsBuilt] = ptr.pressed
+            // The fingertip lights up near a screen and when it touches; the pinching fingertips while they hold.
+            val g = handGlow[handsBuilt]
+            val tip = h.points[com.staros.vr.input.HandMath.INDEX_TIP]
+            if (ptr.touchGlow > 0f) {
+                g[0] = tip.x; g[1] = tip.y; g[2] = tip.z; g[3] = ptr.touchGlow
+            } else if (ptr.pressed && !ptr.fist) {
+                val th = h.points[com.staros.vr.input.HandMath.THUMB_TIP]
+                g[0] = (tip.x + th.x) * 0.5f; g[1] = (tip.y + th.y) * 0.5f; g[2] = (tip.z + th.z) * 0.5f; g[3] = 0.9f
+            } else g[3] = 0f
             handsBuilt++
         }
     }
 
+    /** Draws built hand [slot] (its bones, glow and side). */
+    private fun drawHandSlot(slot: Int) {
+        val mesh = handMeshes[if (handRight[slot]) 0 else 1] ?: return
+        handProg.mat4v("uBones", handBones[slot], HandModel.BONES)
+        val g = handGlow[slot]
+        handProg.f4("uGlow", g[0], g[1], g[2], g[3])
+        mesh.draw()
+    }
+
     /**
-     * Our own smooth hands ([HandShape]): see-through grey (the shadow look) or [solid] (the real-hand look). Depth
-     * goes in first so each pixel of a hand is coloured once: where fingers cross or the palm is seen through, the
-     * shadow does not get darker.
+     * Our own grey hands ([HandModel]): solid (the default) or see-through. Depth goes in first so each pixel of a
+     * hand is coloured once: where fingers cross or the palm is seen through, the see-through hand does not get darker.
      */
     private fun drawShadowHands(eye: Vec3, dim: Float, solid: Boolean = false) {
         val n = handsBuilt
@@ -564,7 +593,7 @@ class VrRenderer(
         handProg.f3("uEye", eye.x, eye.y, eye.z)
         GLES30.glColorMask(false, false, false, false)
         GLES30.glDepthMask(true)
-        for (i in 0 until n) handMeshes[i]!!.draw()
+        for (i in 0 until n) drawHandSlot(i)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glDepthMask(false)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
@@ -574,16 +603,11 @@ class VrRenderer(
         handProg.f1("uBright", dim)
         handProg.f1("uSolid", if (solid) 1f else 0f)
         for (i in 0 until n) {
-            // A pinching (holding) hand is a little more solid (or brighter), so you see that you have hold of something.
+            // Grey, always (never a skin colour); a holding hand a touch brighter, so you see you have hold.
             val c = if (solid) (if (handHolding[i]) HAND_REAL_HOLD else HAND_REAL)
                 else if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
-            // The real-hand look in your own skin's colour, once the camera has seen it.
-            val skin = hands?.takeIf { solid && it.skinSeen }?.skin
-            if (skin != null) {
-                val lift = if (handHolding[i]) 1.08f else 1f
-                handProg.f4("uColor", minOf(1f, skin[0] * lift), minOf(1f, skin[1] * lift), minOf(1f, skin[2] * lift), 1f)
-            } else handProg.f4("uColor", c[0], c[1], c[2], c[3])
-            handMeshes[i]!!.draw()
+            handProg.f4("uColor", c[0], c[1], c[2], c[3])
+            drawHandSlot(i)
         }
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glDepthMask(true)
@@ -600,7 +624,7 @@ class VrRenderer(
         handProg.mat4("uViewProj", viewProj)
         handProg.f3("uEye", eye.x, eye.y, eye.z)
         GLES30.glColorMask(false, false, false, false)
-        for (i in 0 until demoBuilt) handMeshes[2 + i]!!.draw()
+        for (i in 0 until demoBuilt) drawHandSlot(2 + i)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glDepthMask(false)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
@@ -610,7 +634,7 @@ class VrRenderer(
         handProg.f1("uBright", dim)
         handProg.f1("uSolid", 0f)
         handProg.f4("uColor", DEMO_HAND[0], DEMO_HAND[1], DEMO_HAND[2], DEMO_HAND[3])
-        for (i in 0 until demoBuilt) handMeshes[2 + i]!!.draw()
+        for (i in 0 until demoBuilt) drawHandSlot(2 + i)
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -695,10 +719,14 @@ class VrRenderer(
             // With hand tracking on there is no dot in the middle of the view: you point with your hands.
             // It comes back for a while only after a tap on the headset's button or a gamepad press.
             if (p.kind == Pointer.Kind.GAZE && !gazeDotShown()) continue
+            val hand = p.kind != Pointer.Kind.GAZE
+            // A fingertip at a screen needs no mark: it lights up itself, right where it touches.
+            if (hand && p.touching) continue
             val scene = p.sceneT
             val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
-            val size = 0.022f * t
+            // A hand pointing at something further away: a small soft light where it points, no ring.
+            val size = (if (hand) HAND_DOT else 0.022f) * t
             Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
             Mat4.mul(mvp, viewProj, model)
             reticle.mat4("uMvp", mvp)
@@ -706,31 +734,8 @@ class VrRenderer(
             reticle.f1("uProgress", if (gaze) maxOf(dwellProgress, sceneDwellProgress) else 0f)
             reticle.f1("uActive", if ((p.hoverPanel != null || scene > 0f) && (reticleActive || !gaze)) 1f else 0f)
             reticle.f1("uPressed", if (p.pressed) 1f else 0f)
+            reticle.f1("uSoft", if (hand) 1f else 0f)
             reticle.f3("uColor", 1f, 1f, 1f)
-            quad.draw()
-        }
-        // A ring between the fingers while they pinch, and for a moment after a tap: you see that it was felt.
-        val nowMs = android.os.SystemClock.uptimeMillis()
-        for (p in input.pointers) {
-            val tapped = nowMs - p.lastPressMs < TAP_RING_MS
-            if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
-            val at = p.pinchPoint ?: continue
-            val look = at - eye
-            Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
-            Mat4.mul(mvp, viewProj, model)
-            reticle.mat4("uMvp", mvp)
-            reticle.f1("uProgress", 0f)
-            reticle.f1("uActive", 1f)
-            reticle.f1("uPressed", 0f)
-            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
-            quad.draw()
-        }
-        demoRing?.let { at ->
-            Mat4.trs(model, at, Quat.lookRotation((at - eye).normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
-            Mat4.mul(mvp, viewProj, model)
-            reticle.mat4("uMvp", mvp)
-            reticle.f1("uProgress", 0f); reticle.f1("uActive", 1f); reticle.f1("uPressed", 0f)
-            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
             quad.draw()
         }
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -785,15 +790,16 @@ class VrRenderer(
         const val HAND_STYLE_SHADOW = 3
         /** Our own hand shaped like a real one, solid: the default look. */
         const val HAND_STYLE_REAL = 4
-        private val HAND_REAL = floatArrayOf(0.9f, 0.87f, 0.84f, 1f)
-        private val HAND_REAL_HOLD = floatArrayOf(0.97f, 0.96f, 0.95f, 1f)
+        /** The hand's grey (solid), and a touch brighter while it holds something. */
+        private val HAND_REAL = floatArrayOf(0.6f, 0.62f, 0.66f, 1f)
+        private val HAND_REAL_HOLD = floatArrayOf(0.68f, 0.7f, 0.75f, 1f)
+        /** Our hand's shape (tools/gen_hand_mesh.py). */
+        const val HAND_MESH = "handmesh/hand.bin"
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
-        /** The pinch ring: size (metres) and colour (Star OS blue). */
-        const val PINCH_RING_M = 0.022f
-        const val TAP_RING_MS = 220L
+        /** A hand's soft light where it points at something out of reach (its size per metre away). */
+        const val HAND_DOT = 0.012f
         private val DEMO_HAND = floatArrayOf(0.55f, 0.78f, 1f, 0.72f)
-        private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
         const val MAX_AR_STEP_M = 0.3f
         /** Hands not seen for this long: looking and the screen tap work again, as without hand tracking. */

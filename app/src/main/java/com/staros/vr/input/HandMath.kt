@@ -65,6 +65,25 @@ object HandMath {
         return (real / ang).coerceIn(NEAREST_M, FARTHEST_M)
     }
 
+    /** As [handDepth], not held to an arm's length: how far a hand really seems (someone else's across the room). */
+    fun handDepthRaw(img: FloatArray, world: FloatArray, hFov: Float, vFov: Float): Float {
+        val th = 2f * tan(hFov / 2f); val tv = 2f * tan(vFov / 2f)
+        var cu = 0f; var cv = 0f; var cx = 0f; var cy = 0f
+        for (i in 0 until COUNT) { cu += img[i * 2]; cv += img[i * 2 + 1]; cx += world[i * 3]; cy += world[i * 3 + 1] }
+        cu /= COUNT; cv /= COUNT; cx /= COUNT; cy /= COUNT
+        var ang = 0f; var real = 0f
+        for (i in 0 until COUNT) {
+            val du = (img[i * 2] - cu) * th; val dv = (img[i * 2 + 1] - cv) * tv
+            ang += sqrt(du * du + dv * dv)
+            val dx = world[i * 3] - cx; val dy = world[i * 3 + 1] - cy
+            real += sqrt(dx * dx + dy * dy)
+        }
+        return if (ang < 1e-5f) Float.MAX_VALUE else real / ang
+    }
+
+    /** A hand further from the camera than this is not yours (your arm cannot reach there): it is ignored. */
+    const val NOT_YOURS_M = 0.95f
+
     /** A hand is never nearer the camera than this, or further than an arm's length (metres). */
     const val NEAREST_M = 0.15f
     const val FARTHEST_M = 0.85f
@@ -399,35 +418,38 @@ object HandMath {
     }
 
     /**
-     * Your skin's colour from the camera picture [px] (ARGB, [w] x [h]) at [points] (u, v pairs, 0..1, on the back of
-     * the hand): its tone kept, made bright enough to see in the headset (the camera's picture is often dim). Null when
-     * the picture is too dark to tell or the colour is no skin's (a blue- or green-lit room): keep the colour you had.
-     * Writes into [out] (r, g, b; 0..1).
+     * Touching a screen with your fingertip, as you would a real one. [past] = how far the fingertip is past the
+     * screen's surface along the line from your eyes (metres; + = through it, − = still in front of it). It touches
+     * when the fingertip reaches the surface and lets go once you draw it back clearly: the camera's guess of the
+     * distance shakes by a centimetre or two, and a touch must not flicker on and off. Only a pointing finger starts one.
      */
-    fun skinTone(px: IntArray, w: Int, h: Int, points: FloatArray, out: FloatArray): FloatArray? {
-        var r = 0L; var g = 0L; var b = 0L; var n = 0
-        var k = 0
-        while (k + 1 < points.size) {
-            val cx = (points[k] * w).toInt(); val cy = (points[k + 1] * h).toInt()
-            for (dy in -2..2) for (dx in -2..2) {
-                val x = cx + dx; val y = cy + dy
-                if (x < 0 || y < 0 || x >= w || y >= h) continue
-                val c = px[y * w + x]
-                r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF; n++
-            }
-            k += 2
+    class Touch {
+        var down = false
+            private set
+
+        fun update(past: Float, pointing: Boolean): Boolean {
+            down = if (down) past > -UP_M else pointing && past >= DOWN_M
+            return down
         }
-        if (n == 0) return null
-        val ar = r.toFloat() / n; val ag = g.toFloat() / n; val ab = b.toFloat() / n
-        val top = maxOf(ar, ag, ab)
-        if (top < SKIN_MIN_LIGHT) return null
-        // Skin of every tone is red over blue, and red at least near green.
-        if (ar < ab || ar < ag * 0.9f) return null
-        out[0] = ar / top * SKIN_BRIGHT; out[1] = ag / top * SKIN_BRIGHT; out[2] = ab / top * SKIN_BRIGHT
-        return out
+
+        /** How much the fingertip lights up: nothing far off, a little as it nears the screen, fully while touching. */
+        fun glow(past: Float): Float = if (down) 1f else ((past + NEAR_M) / NEAR_M).coerceIn(0f, 1f) * 0.55f
+
+        fun reset() { down = false }
+
+        companion object {
+            /** It touches on reaching the surface ... */
+            const val DOWN_M = 0f
+            /** ... and lets go when drawn back this far in front of it. */
+            const val UP_M = 0.03f
+            /** Within this of a screen the fingertip is at it: it aims straight there and starts to light up. */
+            const val NEAR_M = 0.15f
+            /** Screens nearer than this are touched (further ones are pointed at and pinched). */
+            const val REACH_M = 0.9f
+            /** A finger reaching this far (HandMath.fingerReach) is pointing. */
+            const val POINTING = 1.45f
+        }
     }
-    const val SKIN_MIN_LIGHT = 14f
-    const val SKIN_BRIGHT = 0.86f
 
     /**
      * A tap by straightening the pointing finger: the index goes from bent to straight quickly ([WINDOW_NS]) while the
@@ -491,7 +513,10 @@ object HandMath {
      * [step] = 2 halves the size (each output pixel reads one input pixel).
      */
     fun yuvToArgb(y: ByteArray, u: ByteArray, v: ByteArray, w: Int, h: Int, yRow: Int, uvRow: Int, uvPixel: Int,
-                  out: IntArray, step: Int = 1) {
+                  out: IntArray, step: Int = 1, gain: Float = 1f) {
+        // A dim picture (a dark room, or ARCore's faster shutter while walking is on) lifted so the hand shows:
+        // brightness and colour both scaled (in 1/256 steps), clipped at white.
+        val g = (gain.coerceIn(1f, MAX_GAIN) * 256f).toInt()
         val ow = w / step; val oh = h / step
         var o = 0
         for (r in 0 until oh) {
@@ -500,10 +525,10 @@ object HandMath {
             val uvBase = (yr shr 1) * uvRow
             for (c in 0 until ow) {
                 val xc = c * step
-                val yy = (y[yBase + xc].toInt() and 0xFF)
+                val yy = ((y[yBase + xc].toInt() and 0xFF) * g) shr 8
                 val ui = uvBase + (xc shr 1) * uvPixel
-                val uu = (u[ui].toInt() and 0xFF) - 128
-                val vv = (v[ui].toInt() and 0xFF) - 128
+                val uu = (((u[ui].toInt() and 0xFF) - 128) * g) shr 8
+                val vv = (((v[ui].toInt() and 0xFF) - 128) * g) shr 8
                 var rr = yy + ((91881 * vv) shr 16)
                 var gg = yy - ((22544 * uu + 46793 * vv) shr 16)
                 var bb = yy + ((116129 * uu) shr 16)
@@ -514,4 +539,12 @@ object HandMath {
             }
         }
     }
+
+    /** The most a dim picture is lifted. */
+    const val MAX_GAIN = 2.6f
+    /** A picture darker than this (mean brightness 0..255) is lifted toward it. */
+    const val DIM_LUMA = 95
+
+    /** How much to lift a picture of mean brightness [luma] (unknown or bright enough: 1). */
+    fun liftFor(luma: Int): Float = if (luma <= 0 || luma >= DIM_LUMA) 1f else (DIM_LUMA.toFloat() / maxOf(luma, 8)).coerceAtMost(MAX_GAIN)
 }

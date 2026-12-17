@@ -49,6 +49,11 @@ class HomeWindow(private val sys: StarSystem) {
     /** The whole window: the clock and the phone's status float above the glass, as in the approved look. */
     private val root = FrameLayout(ctx)
     private val pageHost = FrameLayout(ctx)
+    /** Pages you came through, so «رجوع» takes you back one step at a time (the home is where it ends). */
+    private val history = ArrayList<Page>()
+    /** «رجوع», above the window: on every page but the home. */
+    private val backPill: View = ctx.pill(ctx.getString(R.string.web_back), Glyph.Kind.BACK) { back() }.apply { visibility = View.GONE }
+
     private val pages = HashMap<Page, View>()
     var page = Page.HOME
         private set
@@ -132,6 +137,7 @@ class HomeWindow(private val sys: StarSystem) {
         root.addView(clockBox, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(14) })
         root.addView(editBar, FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(24) })
         root.addView(statusPill(), FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(56), Gravity.TOP or Gravity.RIGHT).apply { topMargin = ctx.dp(20) })
+        root.addView(backPill, leftTop(ctx.dp(56), ctx.dp(20), ctx.dp(24)))
         root.addView(frame, FrameLayout.LayoutParams(ctx.dp(WIN_W), ctx.dp(HOME_H + WindowFrame.BAR_DP),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dp(WIN_TOP) })
         window = sys.open(Panel.Kind.HOME, root, PANEL_W, PANEL_H,
@@ -145,6 +151,11 @@ class HomeWindow(private val sys: StarSystem) {
         sys.apps.listen { refreshApps() }
         sys.apps.start()
     }
+
+    /** Above the window on the left in every language (the phone's status is on the right). */
+    @android.annotation.SuppressLint("RtlHardcoded")
+    private fun leftTop(height: Int, top: Int, left: Int) =
+        FrameLayout.LayoutParams(Ui.WRAP, height, Gravity.TOP or Gravity.LEFT).apply { topMargin = top; leftMargin = left }
 
     /** The glass pill with the network and the battery (top right, above the window). */
     private fun statusPill() = ctx.hbox(18) {
@@ -170,7 +181,12 @@ class HomeWindow(private val sys: StarSystem) {
         if (page == Page.STARVR) starVr?.onShown()
     }
 
-    fun show(p: Page) {
+    fun show(p: Page) = show(p, remember = true)
+
+    private fun show(p: Page, remember: Boolean) {
+        if (p == Page.HOME) history.clear()
+        else if (remember && p != page) { history.add(page); while (history.size > MAX_HISTORY) history.removeAt(0) }
+        backPill.visibility = if (p == Page.HOME) View.GONE else View.VISIBLE
         val enteringVr = p == Page.STARVR && page != Page.STARVR
         // Another page: editing ends, and a question or sheet left open goes with it.
         if (p != page) { edit.stop(); closeOverlay() }
@@ -216,7 +232,12 @@ class HomeWindow(private val sys: StarSystem) {
         libraryScroll?.post { libraryScroll?.smoothScrollTo(0, (box.top - ctx.dp(8)).coerceAtLeast(0)) }
     }
 
-    fun back() { if (page != Page.HOME) show(Page.HOME) }
+    /** One step back: the page you were on before this one (the home in the end). */
+    fun back() {
+        if (page == Page.HOME) return
+        val prev = if (history.isEmpty()) Page.HOME else history.removeAt(history.size - 1)
+        show(if (prev == page) Page.HOME else prev, remember = false)
+    }
 
     fun focusSearch() { show(Page.LIBRARY); searchField?.activate() }
 
@@ -960,10 +981,11 @@ class HomeWindow(private val sys: StarSystem) {
     }
 
     companion object {
-        /** Close enough to reach and read easily (it was 2.05 m: too far). */
-        const val DISTANCE = 1.6f
-        /** Width in metres of the glass part at [DISTANCE] (a little smaller to the eye than before). */
-        const val WIDTH_M = 1.5f
+        private const val MAX_HISTORY = 12
+        /** Within reach: you touch it with your fingertip, as a real screen (it looks as big as before, nearer). */
+        const val DISTANCE = 0.55f
+        /** Width in metres of the glass part at [DISTANCE]. */
+        const val WIDTH_M = 0.52f
         /** The approved look, in dp: the glass window, the home's height, the other pages' height. */
         private const val WIN_W = 1140
         private const val HOME_H = 494

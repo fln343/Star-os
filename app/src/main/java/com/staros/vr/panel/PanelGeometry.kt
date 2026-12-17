@@ -135,10 +135,11 @@ class PanelGeometry(
 
     companion object {
         const val MAX_ARC = 2.6f
-        const val MIN_WIDTH = 0.35f
+        /** Windows within reach are small (as big to the eye as a big one further away). */
+        const val MIN_WIDTH = 0.12f
         /** About 900 inches: as big as anyone asks for (a 300-inch screen is 6.6 m wide). */
         const val MAX_WIDTH = 20f
-        const val MIN_DISTANCE = 0.45f
+        const val MIN_DISTANCE = 0.3f
         /** Far enough for the biggest screen to fit in view. */
         const val MAX_DISTANCE = 25f
 

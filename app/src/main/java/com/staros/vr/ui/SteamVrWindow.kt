@@ -61,7 +61,7 @@ class SteamVrWindow(private val sys: StarSystem, val roblox: Boolean) {
         }
         col.setPadding(ctx.dp(28), ctx.dp(20), ctx.dp(28), ctx.dp(28))
         frame.content.addView(ctx.scroll(col))
-        val geo = sys.inFront(1.5f, 640f / 900f, 1.9f)
+        val geo = sys.inFront(0.47f, 640f / 900f)
         window = sys.open(Panel.Kind.WINDOW, frame, 900, 640, geo)
         window.frame = frame
         frame.curved = geo.curved
@@ -122,7 +122,7 @@ class SteamVrWindow(private val sys: StarSystem, val roblox: Boolean) {
 
     /** Brings the open window back in front of you and listening again. */
     fun bringToFront() {
-        val g = sys.inFront(1.5f, 640f / 900f, 1.9f)
+        val g = sys.inFront(0.47f, 640f / 900f)
         g.width *= sys.uiScale
         window.gl { p -> p.target.copyFrom(g); p.visible = true; sys.renderer.input.setFocused(p) }
         vr.onChange = listener

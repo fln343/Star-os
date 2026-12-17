@@ -31,6 +31,8 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         /** The "تبدأ؟" board stands this far to the right of where you first looked (yaw grows to the left). */
         fun startBoardYaw(lookYaw: Float) = lookYaw - 0.85f
         fun startBoardDistance(sixDof: Boolean) = if (sixDof) 3.2f else 2.3f
+        /** The practice board: within reach, touched with a fingertip. */
+        const val BOARD_DISTANCE = 0.6f
         /** How far in front the cube waits: a few steps when you can walk to it, in reach when you cannot. */
         fun cubeDistance(sixDof: Boolean) = if (sixDof) 1.3f else 0.7f
         /** Cubes in play at most (the stack and a few of yours). */
@@ -112,7 +114,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         val q = sys.renderer.headPose
         boardYaw = PanelGeometry.yawPitchOf(q.rotate(Vec3(0f, 0f, -1f))).first
         window = sys.open(Panel.Kind.TUTORIAL, root, 900, 640,
-            PanelGeometry(yaw = boardYaw, pitch = 0.12f, distance = 1.7f, width = 1.25f, aspect = 640f / 900f))
+            PanelGeometry(yaw = boardYaw, pitch = 0.12f, distance = BOARD_DISTANCE, width = 1.25f * BOARD_DISTANCE / 1.7f, aspect = 640f / 900f))
         // Hands are the main way to use Star OS: ask for the camera now (with the reason shown first).
         if (sys.settings.hands && !sys.camera.hasPermission()) sys.applyHands(ask = true)
         show(Step.WELCOME)
@@ -241,7 +243,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         val b = startBoard ?: return
         sys.gl {
             val t = b.panel.target
-            t.distance = 1.5f; t.pitch = 0.08f
+            t.width *= BOARD_DISTANCE / t.distance; t.distance = BOARD_DISTANCE; t.pitch = 0.08f
         }
     }
 

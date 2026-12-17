@@ -15,18 +15,26 @@ class HandDemoTest {
     private fun reach(p: Array<Vec3>) = FloatArray(4).also { HandMath.fingerReach(world(p), it) }
     private fun gap(p: Array<Vec3>) = (p[HandMath.THUMB_TIP] - p[HandMath.INDEX_TIP]).length()
 
-    @Test fun theTapPartIsTwoTapsTheAppTakes() {
-        val flick = HandMath.IndexFlick()
-        var taps = 0
+    /** The clip touches a screen standing where its fingertip reaches: two touches, with a pointing finger. */
+    @Test fun theTapPartIsTwoTouchesTheAppTakes() {
+        val touch = HandMath.Touch()
+        HandDemo.frame(0f, f)
+        val start = f.hands[0][HandMath.INDEX_TIP].z
+        // The screen is a little short of the furthest the fingertip goes (z toward you, so further is less).
+        val screen = start - HandDemo.TOUCH_REACH + 0.015f
+        var touches = 0
         var t = 0f
         while (t < HandDemo.PART_S) {
             HandDemo.frame(t, f)
             assertEquals(HandDemo.Part.TAP, f.part)
             val r = reach(f.hands[0])
-            if (flick.update(r[0], HandMath.othersCurled(r), (t * 1e9).toLong())) taps++
+            assertTrue("pointing ${r[0]}", r[0] >= HandMath.Touch.POINTING)
+            val was = touch.down
+            if (touch.update(screen - f.hands[0][HandMath.INDEX_TIP].z, r[0] >= HandMath.Touch.POINTING) && !was) touches++
             t += 1f / 30f
         }
-        assertEquals(2, taps)
+        assertEquals(2, touches)
+        assertFalse(touch.down)
     }
 
     @Test fun thePinchPartsPinchAndThePointingDoesNot() {

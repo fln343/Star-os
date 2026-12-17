@@ -43,7 +43,7 @@ class ScreenHandsTest {
         // Never wider than about 95 degrees of view at its distance (a giant screen does not wrap round you).
         assertEquals(1.5f * Motion.WIDEST_PER_METRE, TwoHands.width(3f, 0.3f, 0.9f, 1.5f), 1e-4f)
         // And never smaller than the smallest window.
-        assertEquals(PanelGeometry.MIN_WIDTH, TwoHands.width(0.5f, 0.6f, 0.05f, 2f), 1e-5f)
+        assertEquals(PanelGeometry.MIN_WIDTH, TwoHands.width(0.3f, 0.6f, 0.05f, 2f), 1e-5f)
     }
 
     @Test fun turningBothWristsInBendsTheWindow() {
@@ -108,7 +108,7 @@ class ScreenHandsTest {
         val drawn = PanelGeometry()
         Motion.popFrom(drawn, target)
         assertEquals(1.6f * Motion.POP_SCALE, drawn.width, 1e-5f)
-        assertEquals(2f + Motion.POP_BACK, drawn.distance, 1e-5f)
+        assertEquals(2f * (1f + Motion.POP_BACK), drawn.distance, 1e-5f)
         assertEquals(0.3f, drawn.yaw, 1e-5f)
         // Easing covers most of the way in a quarter second whatever the frame rate.
         var left = 1f

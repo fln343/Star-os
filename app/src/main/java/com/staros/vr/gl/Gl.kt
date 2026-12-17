@@ -103,6 +103,8 @@ class Program(vs: String, fs: String, private val name: String, attribs: List<St
     fun loc(n: String): Int = uniforms.getOrPut(n) { GLES30.glGetUniformLocation(id, n) }
 
     fun mat4(n: String, m: FloatArray) = GLES30.glUniformMatrix4fv(loc(n), 1, false, m, 0)
+    /** An array of [count] 4x4 matrices (column-major, one after another in [m]). */
+    fun mat4v(n: String, m: FloatArray, count: Int) = GLES30.glUniformMatrix4fv(loc(n), count, false, m, 0)
     fun f1(n: String, v: Float) = GLES30.glUniform1f(loc(n), v)
     fun f2(n: String, a: Float, b: Float) = GLES30.glUniform2f(loc(n), a, b)
     fun f3(n: String, a: Float, b: Float, c: Float) = GLES30.glUniform3f(loc(n), a, b, c)

@@ -5,15 +5,18 @@ import com.staros.vr.vr.Vec3
 
 /**
  * The first-run clip: a hand (two for resizing) showing each gesture, instead of words. It loops through four parts:
- * TAP straighten the pointing finger quickly; SCROLL pinch and move; SIZE pinch with both hands and spread them; BIN
- * pinch a screen and bring it far down. The hand shapes are real hands' measured points (MediaPipe's own test
- * pictures), bent where a gesture needs it, so the clip shows exactly what the app takes as that gesture.
+ * TAP reach out and touch the screen with the fingertip; SCROLL pinch and move; SIZE pinch with both hands and spread them; BIN
+ * pinch a screen and bring it far down. The pointing hand is a real hand's measured points (MediaPipe's own test
+ * pictures), the open one the hand our shape is made around, bent where a gesture needs it, so the clip shows exactly
+ * what the app takes as that gesture.
  * Positions are metres in the clip's own frame: x right, y up, z toward you.
  */
 object HandDemo {
     enum class Part { TAP, SCROLL, SIZE, BIN }
 
     const val PART_S = 4f
+    /** How far the hand reaches forward to touch the screen in the clip (metres). */
+    const val TOUCH_REACH = 0.07f
     const val LOOP_S = PART_S * 4
 
     class Frame {
@@ -21,33 +24,34 @@ object HandDemo {
         /** How many of [hands] show (the right first). */
         var count = 1
         var part = Part.TAP
-        /** A tap or a pinch is happening now (a ring shows at [ringAt]). */
+        /** A touch or a pinch is happening now (the fingertip lights up at [ringAt]). */
         var ring = false
         val ringAt = Vec3()
     }
 
+    /** An open hand: the one our own hand shape is made around (tools/gen_hand_mesh.py), middle knuckle at 0. */
     private val OPEN = floatArrayOf(
-        0.0129f, -0.0605f, -0.0396f,
-        -0.0134f, -0.0439f, -0.031f,
-        -0.0244f, -0.0264f, -0.028f,
-        -0.0404f, -0.0043f, -0.0191f,
-        -0.0624f, 0.0088f, -0.0097f,
-        -0.014f, -0.0f, 0.0004f,
-        -0.0216f, 0.0198f, 0.0041f,
-        -0.0291f, 0.0399f, -0.0005f,
-        -0.0375f, 0.0625f, -0.0088f,
-        -0.0022f, 0.0014f, 0.0009f,
-        -0.003f, 0.0292f, 0.0029f,
-        -0.0075f, 0.0565f, 0.0017f,
-        -0.0165f, 0.0855f, -0.007f,
-        0.0071f, 0.0016f, 0.0012f,
-        0.0105f, 0.0198f, 0.0004f,
-        0.0141f, 0.049f, -0.0007f,
-        0.012f, 0.0721f, -0.007f,
-        0.0136f, -0.0087f, -0.0098f,
-        0.0262f, 0.0088f, -0.0088f,
-        0.0329f, 0.0318f, -0.0072f,
-        0.033f, 0.0485f, -0.0109f,
+        0.0060f, -0.0950f, -0.0020f,
+        -0.0160f, -0.0730f, -0.0120f,
+        -0.0360f, -0.0510f, -0.0160f,
+        -0.0510f, -0.0270f, -0.0150f,
+        -0.0610f, -0.0050f, -0.0130f,
+        -0.0200f, -0.0040f, -0.0050f,
+        -0.0250f, 0.0360f, -0.0040f,
+        -0.0280f, 0.0600f, -0.0040f,
+        -0.0300f, 0.0820f, -0.0050f,
+        0.0000f, 0.0000f, 0.0000f,
+        -0.0010f, 0.0440f, 0.0000f,
+        -0.0010f, 0.0720f, -0.0010f,
+        -0.0010f, 0.0960f, -0.0020f,
+        0.0190f, -0.0050f, -0.0020f,
+        0.0230f, 0.0360f, -0.0020f,
+        0.0260f, 0.0620f, -0.0030f,
+        0.0280f, 0.0850f, -0.0040f,
+        0.0360f, -0.0160f, -0.0070f,
+        0.0430f, 0.0160f, -0.0070f,
+        0.0470f, 0.0350f, -0.0070f,
+        0.0500f, 0.0540f, -0.0080f,
     )
     private val POINT = floatArrayOf(
         -0.017f, -0.0864f, 0.036f,
@@ -77,8 +81,6 @@ object HandDemo {
 
     /** Pointing, index straight. */
     private val point = pose(POINT)
-    /** Pointing hand with the index bent like the other fingers (curled as the middle finger is). */
-    private val bent = pose(POINT).also { p -> for (j in 6..8) p[j] = p[5] + (point[j + 4] - point[9]) }
     /** An open hand, back toward you. */
     private val open = pose(OPEN)
     /** The open hand pinching: thumb and index tips meet in front of the palm, the index bent to it. */
@@ -114,10 +116,10 @@ object HandDemo {
         val here = Vec3()
         when (part) {
             Part.TAP -> {
-                // Bent, then straightened quickly (a tap), held, bent again; twice.
-                val k = maxOf(ramp(u, 0.7f, 0.82f) - ramp(u, 1.8f, 2.2f), ramp(u, 2.6f, 2.72f) - ramp(u, 3.6f, 3.95f))
-                blend(bent, point, k, here, out.hands[0])
-                out.ring = (u in 0.82f..1.1f) || (u in 2.72f..3.0f)
+                // Pointing, the hand reaches forward until the fingertip touches the screen, and draws back; twice.
+                val k = maxOf(ramp(u, 0.5f, 0.95f) - ramp(u, 1.45f, 1.85f), ramp(u, 2.3f, 2.75f) - ramp(u, 3.25f, 3.65f))
+                blend(point, point, 0f, Vec3(0f, 0f, -TOUCH_REACH * k), out.hands[0])
+                out.ring = k > 0.95f
                 out.ringAt.set(out.hands[0][8])
             }
             Part.SCROLL -> {

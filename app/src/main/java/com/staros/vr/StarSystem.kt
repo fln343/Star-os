@@ -70,8 +70,8 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
     fun actions(onClose: () -> Unit = { close() }) = object : WindowActions {
         override fun smaller() = system.gl { system.renderer.input.adjust(panel, 1f / SIZE_STEP, 0f) }
         override fun bigger() = system.gl { system.renderer.input.adjust(panel, SIZE_STEP, 0f) }
-        override fun closer() = system.gl { system.renderer.input.adjust(panel, 1f, -0.3f) }
-        override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, 0.3f) }
+        override fun closer() = system.gl { system.renderer.input.adjust(panel, 1f, 1f / DISTANCE_STEP) }
+        override fun farther() = system.gl { system.renderer.input.adjust(panel, 1f, DISTANCE_STEP) }
         override fun toggleCurve() {
             val f = frame
             val next = !(f?.curved ?: panel.target.curved)
@@ -99,6 +99,8 @@ class VrWindow(val system: StarSystem, val panel: Panel, val host: PanelHost) {
     companion object {
         /** Each "bigger" press (only without tracked hands). */
         const val SIZE_STEP = 1.15f
+        /** Each "nearer" / "further" press: this many times further. */
+        const val DISTANCE_STEP = 1.3f
     }
 }
 
@@ -681,7 +683,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     /** Places a new window where the person looks, at a comfortable distance. */
-    fun inFront(width: Float, aspect: Float, distance: Float = 2f, pitchOffset: Float = 0f): PanelGeometry {
+    fun inFront(width: Float, aspect: Float, distance: Float = WINDOW_DISTANCE, pitchOffset: Float = 0f): PanelGeometry {
         val q = renderer.headPose
         val f = q.rotate(Vec3(0f, 0f, -1f))
         val (yaw, pitch) = PanelGeometry.yawPitchOf(f)
@@ -788,8 +790,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             KeyEvent.KEYCODE_BUTTON_SELECT -> { if (first) screenshot(); return true }
             KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) gl { renderer.input.adjust(null, 1f / 1.1f, 0f) }; return true }
             KeyEvent.KEYCODE_BUTTON_R1 -> { if (down) gl { renderer.input.adjust(null, 1.1f, 0f) }; return true }
-            KeyEvent.KEYCODE_BUTTON_L2 -> { if (down) gl { renderer.input.adjust(null, 1f, -0.15f) }; return true }
-            KeyEvent.KEYCODE_BUTTON_R2 -> { if (down) gl { renderer.input.adjust(null, 1f, 0.15f) }; return true }
+            KeyEvent.KEYCODE_BUTTON_L2 -> { if (down) gl { renderer.input.adjust(null, 1f, 1f / 1.12f) }; return true }
+            KeyEvent.KEYCODE_BUTTON_R2 -> { if (down) gl { renderer.input.adjust(null, 1f, 1.12f) }; return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 focusedHost()?.dispatchKeyEvent(e); return true
             }
@@ -831,8 +833,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
                 }
             } else lastHat = 0
             val lt = e.getAxisValue(MotionEvent.AXIS_LTRIGGER); val rt = e.getAxisValue(MotionEvent.AXIS_RTRIGGER)
-            if (lt > 0.6f && !ltDown) { ltDown = true; gl { renderer.input.adjust(null, 1f, -0.15f) } } else if (lt < 0.3f) ltDown = false
-            if (rt > 0.6f && !rtDown) { rtDown = true; gl { renderer.input.adjust(null, 1f, 0.15f) } } else if (rt < 0.3f) rtDown = false
+            if (lt > 0.6f && !ltDown) { ltDown = true; gl { renderer.input.adjust(null, 1f, 1f / 1.12f) } } else if (lt < 0.3f) ltDown = false
+            if (rt > 0.6f && !rtDown) { rtDown = true; gl { renderer.input.adjust(null, 1f, 1.12f) } } else if (rt < 0.3f) rtDown = false
             return true
         }
         return false
@@ -1198,7 +1200,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             val t = w.window.panel.target
             t.copyFrom(before)
             // Cinema mode had made it bigger and further; that ends with the film.
-            if (stopping) { t.width /= 1.55f; t.distance = (t.distance - 0.5f).coerceAtLeast(0.6f) }
+            if (stopping) {
+                t.width /= WebWindow.CINEMA_GROW * WebWindow.CINEMA_BACK
+                t.distance = (t.distance / WebWindow.CINEMA_BACK).coerceAtLeast(PanelGeometry.MIN_DISTANCE)
+            }
         }
     }
 
@@ -1381,6 +1386,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
         /** The keyboard sits close; past this it no longer fits under the hands. */
         const val KEYBOARD_MAX_SCALE = 1.3f
+        /** A new window opens within reach, to touch with your fingertip ... */
+        const val WINDOW_DISTANCE = 0.6f
+        /** ... this wide (as big to the eye as 1.75 m at 2.1 m before). */
+        const val WINDOW_WIDTH = 0.5f
 
         fun screenGeometry(m: android.util.DisplayMetrics): com.staros.vr.vr.ScreenGeometry {
             val w = maxOf(m.widthPixels, m.heightPixels); val h = minOf(m.widthPixels, m.heightPixels)

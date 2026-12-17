@@ -13,8 +13,8 @@ object Motion {
     const val FOLLOW_RATE = 22f
     /** A window that opens starts this much smaller ... */
     const val POP_SCALE = 0.9f
-    /** ... and this many metres further away. */
-    const val POP_BACK = 0.22f
+    /** ... and this share further away. */
+    const val POP_BACK = 0.14f
 
     /**
      * Push and pull with the hand: the distance multiplies, so the same hand move does more when
@@ -63,12 +63,12 @@ object Motion {
     fun popFrom(drawn: PanelGeometry, target: PanelGeometry) {
         drawn.copyFrom(target)
         drawn.width = target.width * POP_SCALE
-        drawn.distance = target.distance + POP_BACK
+        drawn.distance = target.distance * (1f + POP_BACK)
     }
 
     /** Where a closing window shrinks to while it fades. */
     fun closeTo(target: PanelGeometry) {
         target.width *= 0.94f
-        target.distance += POP_BACK * 0.7f
+        target.distance *= 1f + POP_BACK * 0.7f
     }
 }

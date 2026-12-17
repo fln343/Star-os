@@ -53,6 +53,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         private set
     @Volatile var handsFound = 0L
         private set
+    /** Hands seen too far away to be yours (someone else's), and so left out. */
+    @Volatile var farHands = 0L
+        private set
     /** Mean brightness 0..255 of the last picture: near 0 = the camera is covered (headset front) or the room is dark. */
     @Volatile var brightness = -1
         private set
@@ -126,7 +129,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             val opts = HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(base)
                 .setRunningMode(RunningMode.LIVE_STREAM)
-                .setNumHands(2)
+                // Three, so a hand further away (someone else's) never takes the place of one of yours: it is seen,
+                // then dropped (see onResult).
+                .setNumHands(3)
                 .setMinHandDetectionConfidence(0.5f)
                 // Keep a hand through a fast, blurred move instead of losing it for a moment.
                 .setMinHandPresenceConfidence(0.4f)
@@ -209,7 +214,7 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         try {
             val n = p.w * p.h
             if (pixels.size != n) pixels = IntArray(n)
-            HandMath.yuvToArgb(yBuf, uBuf, vBuf, p.w, p.h, p.yRow, p.uvRow, p.uvPixel, pixels)
+            HandMath.yuvToArgb(yBuf, uBuf, vBuf, p.w, p.h, p.yRow, p.uvRow, p.uvPixel, pixels, gain = HandMath.liftFor(brightness))
             var bm = s.bitmap
             if (bm == null || bm.width != p.w || bm.height != p.h) {
                 bm?.recycle()
@@ -244,34 +249,7 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     private val depthLeft = HandMath.DepthFilter()
     private val depthRight = HandMath.DepthFilter()
 
-    /** Your own skin's colour from the camera (r, g, b; 0..1), once [skinSeen]: the real-hand look takes it. */
-    val skin = floatArrayOf(0.9f, 0.87f, 0.84f)
-    @Volatile var skinSeen = false
-    private val skinAt = FloatArray(6)
-    private val skinNow = FloatArray(3)
-
-    /** Reads the hand's colour from the picture just looked at (before the next picture is copied over it). */
-    private fun readSkin(r: HandLandmarkerResult) {
-        val l = r.landmarks().firstOrNull() ?: return
-        if (l.size < HandMath.COUNT) return
-        val p = pending
-        if (pixels.size < p.w * p.h || p.w <= 0) return
-        fun mean(vararg ids: Int, out: Int) {
-            var u = 0f; var v = 0f
-            for (i in ids) { u += l[i].x(); v += l[i].y() }
-            skinAt[out] = u / ids.size; skinAt[out + 1] = v / ids.size
-        }
-        // The back of the hand (or the palm): between the wrist and the knuckles.
-        mean(0, 5, 17, out = 0); mean(5, 9, 13, 17, out = 2); mean(0, 9, out = 4)
-        val c = HandMath.skinTone(pixels, p.w, p.h, skinAt, skinNow) ?: return
-        // Calm: a passing shadow or highlight does not flicker it.
-        val k = if (skinSeen) 0.12f else 1f
-        for (i in 0..2) skin[i] += (c[i] - skin[i]) * k
-        skinSeen = true
-    }
-
     private fun onResult(r: HandLandmarkerResult) {
-        try { readSkin(r) } catch (_: Throwable) {}
         busySinceMs = 0L
         looked++
         if (r.landmarks().isNotEmpty()) { handsFound++; lastSeenMs = SystemClock.uptimeMillis() }
@@ -283,12 +261,27 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
         val vFov = if (turned) f.hFov else f.vFov
         val out = ArrayList<HandPose>(2)
         val lms = r.landmarks(); val wls = r.worldLandmarks(); val hs = r.handedness()
+        // Nearest first: your own hands are the near ones; one further than an arm's reach is not yours.
+        val order = ArrayList<Pair<Int, Float>>(lms.size)
         for (k in lms.indices) {
             val l = lms[k]; val wl = wls.getOrNull(k) ?: continue
             if (l.size < HandMath.COUNT || wl.size < HandMath.COUNT) continue
+            for (i in 0 until HandMath.COUNT) {
+                HandMath.upright(l[i].x(), l[i].y(), up, tmp)
+                img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
+                world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
+            }
+            val far = HandMath.handDepthRaw(img, world, hFov, vFov)
+            if (far > HandMath.NOT_YOURS_M) { farHands++; continue }
+            order.add(k to far)
+        }
+        order.sortBy { it.second }
+        for ((k, _) in order) {
+            if (out.size == 2) break
+            val l = lms[k]; val wl = wls[k]
             val label = hs.getOrNull(k)?.firstOrNull()?.categoryName() ?: continue
             val right = HandMath.isRightHand(label)
-            // Two hands of the same side means one is wrong: keep the first (most confident).
+            // Two hands of the same side means one is wrong: keep the nearer.
             if (out.any { it.right == right }) continue
             val pose = HandPose(right)
             for (i in 0 until HandMath.COUNT) {

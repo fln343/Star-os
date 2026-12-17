@@ -247,7 +247,7 @@
     <string name="setup_start">ابدأ</string>
     <string name="tut_skip">تخطي</string>
     <string name="tut_welcome_title">هلا فيك في Star OS</string>
-    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. اضغط الزر: اقرص بأصابعك (الإبهام والسبابة)، أو المس الشاشة، أو زر A.</string>
+    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
     <string name="tut_btn_cube">طلّع المكعب</string>
     <string name="tut_btn_go">يلا نبدأ</string>
     <string name="tut_hands_title">يدينك هي كل شي</string>
@@ -297,6 +297,8 @@
     <string name="hands_state_seen">شايف يدك الحين. اقرص بالإبهام والسبابة عشان تضغط.</string>
     <string name="hands_state_looking">يدوّر على يدينك… ارفعها قدام الكاميرا وخلّ المكان منوّر.</string>
     <string name="hands_diag">الكاميرا المفتوحة: %1$s، %2$s · صور: %3$d بالثانية · شاف يد: %4$d مرة بالثانية · %5$s · الإضاءة: %6$d</string>
+    <string name="hands_lift">الصورة غامقة، فتّحتها %1$s مرة عشان تنقرأ يدك</string>
+    <string name="hands_far">أيادي بعيدة تجاهلتها (مو يدك): %1$d</string>
     <string name="hands_src_ar">ARCore</string>
     <string name="hands_src_cam">الكاميرا العادية</string>
     <string name="hands_src_shared">الكاميرا مشتركة مع المشي</string>
@@ -328,13 +330,13 @@
     <string name="set_hand_shadow">ظل رمادي</string>
     <string name="set_hand_real">يد حقيقية</string>
     <string name="set_phone_apps">تطبيقات الجوال</string>
-    <string name="demo_tap">أشّر ومد سبابتك بسرعة = تضغط</string>
-    <string name="demo_scroll">اقرص وحرّك يدك = تسحب وتمرّر</string>
+    <string name="demo_tap">مد يدك والمس الشاشة بإصبعك = تضغط</string>
+    <string name="demo_scroll">المس واسحب بإصبعك، أو اقرص وحرّك = تمرّر</string>
     <string name="demo_size">اقرص بيدينك الثنتين وبعّدهم = تكبّر</string>
     <string name="demo_bin">اقرص الشاشة ونزّلها لتحت = تنقفل</string>
     <string name="trash_drop">نزّلها هنا تنقفل</string>
     <string name="trash_let_go">فكّها وتنقفل</string>
-    <string name="hands_press_hint">عشان تفتح شي: خلّ الدائرة عليه ومد سبابتك بسرعة، أو ادفع يدك لقدام شوي. وعشان تسحب أو تمرر: اقرص الإبهام والسبابة وحرّك يدك.</string>
+    <string name="hands_press_hint">الشاشة قريبة منك: المسها بإصبعك مثل الجوال، والزر اللي تحت إصبعك ينوّر. تمرّر: المس واسحب. الشاشة البعيدة: أشّر عليها واقرص الإبهام والسبابة.</string>
     <string name="set_phone_apps_sub">تطلع تطبيقات جوالك في Star OS. إذا طافي، يطلع بس تطبيقات Star OS والمواقع والألعاب.</string>
     <string name="tut_btn_hands">استخدم يديك</string>
     <!-- SteamVR from the PC (ALVR) -->

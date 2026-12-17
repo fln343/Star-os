@@ -6,13 +6,14 @@ import com.staros.vr.vr.Vec3
 
 /**
  * Turns tracked hands into the input router's hand pointers (GL thread, every frame):
- * - the pointer goes from the eyes through the point between the thumb and index fingertips, so its dot sits under
- *   your fingers as you see them; push the pointing hand forward a little (like pressing a real button) or pinch
- *   (thumb and index together) = press: press and let go clicks, press and move drags (a slider, a page, a window
- *   by its bar), two pinching hands on one window resize it (apart = bigger, together = smaller); a closed hand grabs;
+ * - a screen within reach is touched with the fingertip, like a real one: the fingertip at the screen aims right where
+ *   it is, lights up as it nears, touches on reaching the surface (drag it to scroll, draw it back to let go), and the
+ *   drawn hand stops at the surface instead of going through. On the keyboard each touch types at once;
+ * - a screen further away is pointed at from the eyes through the point between thumb and index: pinch (thumb and
+ *   index together) = press and hold (drag a page, a slider, a window by its bar), push the pointing hand forward a
+ *   little = a click; two pinching hands on one window resize it; a closed hand held a moment grabs;
  * - palm up and open for a moment: [onPalmUp] (opens the menu).
- * The one-euro filter keeps the ray still when the hand is still, and [HandMath.SteadyPress] keeps a pinch from
- * nudging it.
+ * The hands are drawn smoothly between camera pictures, a little ahead to where they are by now.
  */
 class HandInput(private val router: InputRouter) {
     var onPalmUp: (() -> Unit)? = null
@@ -25,7 +26,6 @@ class HandInput(private val router: InputRouter) {
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
         val push = HandMath.PushPress()
-        val flick = HandMath.IndexFlick()
         /** When the hand closed (a fist grabs only once held a moment; a quick bend of the finger is a tap). */
         var fistSince = 0L
         var lastPoseNs = 0L
@@ -47,6 +47,18 @@ class HandInput(private val router: InputRouter) {
         var pose: HandPose? = null
         /** The hand's turn, smoothed (camera points shake a little). */
         var turn: Quat? = null
+        /** The index fingertip, smoothed, and its touch on a screen within reach. */
+        val tipAt = OneEuro3(1.2f, 0.03f)
+        val tipF = Vec3()
+        val touch = HandMath.Touch()
+        /** The fingertip is at a screen within reach (aiming and touching with it). */
+        var near = false
+        /** The hand as drawn: smoothed between camera pictures, and stopped at a screen it touches. */
+        val shown = HandPose(right)
+        val rel = Array(HandMath.COUNT) { Vec3() }
+        val centreSm = Vec3()
+        var smoothed = false
+        val stop = Vec3()
     }
 
     private val left = Side(router.left, right = false)
@@ -81,10 +93,51 @@ class HandInput(private val router: InputRouter) {
             for (i in 0 until HandMath.COUNT) d.points[i].set(p.points[i] + s.ahead)
             d.pinchGap = p.pinchGap; System.arraycopy(p.reach, 0, d.reach, 0, d.reach.size)
             d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
-            shown.add(d)
             step(s, d, head, headQ, dt, now)
+            shown.add(draw(s, d, head, dt))
         }
         visible = shown
+    }
+
+    /**
+     * The hand as drawn: its fingers follow the camera smoothly (no jumps from one picture to the next), and a
+     * fingertip touching a screen stops at its surface (the hand never goes through it).
+     */
+    private fun draw(s: Side, d: HandPose, head: Vec3, dt: Float): HandPose {
+        val out = s.shown
+        val pts = d.points
+        val cx = (pts[HandMath.WRIST].x + pts[HandMath.INDEX_MCP].x + pts[HandMath.MIDDLE_MCP].x + pts[HandMath.PINKY_MCP].x) * 0.25f
+        val cy = (pts[HandMath.WRIST].y + pts[HandMath.INDEX_MCP].y + pts[HandMath.MIDDLE_MCP].y + pts[HandMath.PINKY_MCP].y) * 0.25f
+        val cz = (pts[HandMath.WRIST].z + pts[HandMath.INDEX_MCP].z + pts[HandMath.MIDDLE_MCP].z + pts[HandMath.PINKY_MCP].z) * 0.25f
+        val kMove = if (s.smoothed) 1f - kotlin.math.exp(-dt / MOVE_S) else 1f
+        val kShape = if (s.smoothed) 1f - kotlin.math.exp(-dt / SHAPE_S) else 1f
+        s.smoothed = true
+        val c = s.centreSm
+        c.x += (cx - c.x) * kMove; c.y += (cy - c.y) * kMove; c.z += (cz - c.z) * kMove
+        for (i in 0 until HandMath.COUNT) {
+            val r = s.rel[i]
+            r.x += (pts[i].x - cx - r.x) * kShape; r.y += (pts[i].y - cy - r.y) * kShape; r.z += (pts[i].z - cz - r.z) * kShape
+            out.points[i].x = c.x + r.x; out.points[i].y = c.y + r.y; out.points[i].z = c.z + r.z
+        }
+        // Touching a screen: the drawn hand is held back so the fingertip rests on its surface.
+        var sx = 0f; var sy = 0f; var sz = 0f
+        if (s.near) {
+            val tip = out.points[HandMath.INDEX_TIP]
+            val tx = tip.x - head.x; val ty = tip.y - head.y; val tz = tip.z - head.z
+            val dist = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz)
+            if (dist > 1e-3f) {
+                val dir = Vec3(tx / dist, ty / dist, tz / dist)
+                val t = router.touchable(head, dir)
+                if (t != null && dist > t) { val past = dist - t; sx = -dir.x * past; sy = -dir.y * past; sz = -dir.z * past }
+            }
+        }
+        val kStop = 1f - kotlin.math.exp(-dt / STOP_S)
+        val st = s.stop
+        st.x += (sx - st.x) * kStop; st.y += (sy - st.y) * kStop; st.z += (sz - st.z) * kStop
+        for (i in 0 until HandMath.COUNT) { out.points[i].x += st.x; out.points[i].y += st.y; out.points[i].z += st.z }
+        out.pinchGap = d.pinchGap; System.arraycopy(d.reach, 0, out.reach, 0, out.reach.size)
+        out.timeNs = d.timeNs; out.rawDepth = d.rawDepth
+        return out
     }
 
     /** A new camera result: each hand to the side it belongs to (see [HandSides]), the same hand never drawn twice. */
@@ -107,7 +160,7 @@ class HandInput(private val router: InputRouter) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.flick.reset(); s.fistSince = 0L
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.fistSince = 0L
         s.lastPoseNs = 0L; s.lead.reset()
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
@@ -115,6 +168,9 @@ class HandInput(private val router: InputRouter) {
         s.pose = null
         s.turn = null
         s.pointer.handTurn = null
+        s.tipAt.reset(); s.touch.reset(); s.near = false; s.smoothed = false
+        s.stop.x = 0f; s.stop.y = 0f; s.stop.z = 0f
+        s.pointer.touching = false; s.pointer.touchGlow = 0f
     }
 
     private fun step(s: Side, p: HandPose, head: Vec3, headQ: Quat, dt: Float, nowNs: Long) {
@@ -143,21 +199,52 @@ class HandInput(private val router: InputRouter) {
         s.palmSince = 0L; s.palmFired = false
 
         val pinched = s.pinch.update(p.pinchGap, p.reach[0])
-        // A closed hand grabs once it has been closed a moment: bending the finger quickly to tap is not a grab.
+        // A closed hand grabs once it has been closed a moment (a quick bend of the finger is not a grab).
         val closed = s.grip.update(p.reach)
         if (!closed) s.fistSince = 0L else if (s.fistSince == 0L) s.fistSince = nowNs
         val fist = closed && (ptr.pressed && s.pressFist || nowNs - s.fistSince >= FIST_HOLD_NS)
-        // Taps, once per camera picture: the pointing hand pushed forward a little, or the index straightened quickly.
+
+        // The fingertip at a screen within reach: it aims right where it is and touches the screen.
+        val tip = pts[HandMath.INDEX_TIP]
+        s.tipAt.filter(tip.x, tip.y, tip.z, dt, s.tipF)
+        val tx = s.tipF.x - head.x; val ty = s.tipF.y - head.y; val tz = s.tipF.z - head.z
+        val tipDist = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-3f)
+        val tipDir = Vec3(tx / tipDist, ty / tipDist, tz / tipDist)
+        val surface = if (pinched || fist) null else router.touchable(head, tipDir)
+        val past = if (surface != null) tipDist - surface else -1f
+        val pointing = p.reach[0] >= HandMath.Touch.POINTING
+        s.near = surface != null && (s.touch.down || (pointing && past > -HandMath.Touch.NEAR_M))
+        if (s.near) {
+            val down = s.touch.update(past, pointing)
+            // Nothing else presses while the fingertip is at a screen: no push or straightened-finger taps.
+            s.push.reset(); s.steady.reset(); s.pressFist = false
+            ptr.origin.set(head)
+            ptr.dir.set(tipDir)
+            ptr.pressed = down
+            ptr.touching = true
+            ptr.touchGlow = s.touch.glow(past)
+            ptr.fist = false
+            ptr.pinchPoint = s.tipF.copy3()
+            ptr.active = true
+            return
+        }
+        s.touch.reset()
+        ptr.touching = false
+        ptr.touchGlow = 0f
+
+        // Further away: a click by pushing the pointing hand forward a little (once per camera picture). Only a
+        // pointing hand (index out, the others curled): an open hand reaching for something is no click.
         var tap = false
-        var tapBack = 150_000_000L
+        var tapBack = 0L
         if (p.timeNs != s.lastPoseNs) {
             s.lastPoseNs = p.timeNs
-            val was = s.push.pressed
-            s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
-            if (s.push.pressed && !was) { tap = true; tapBack = (nowNs - s.push.startNs).coerceIn(0L, 500_000_000L) }
-            if (s.flick.update(p.reach[0], HandMath.othersCurled(p.reach), p.timeNs)) tap = true
+            if (pointing && HandMath.othersCurled(p.reach)) {
+                val was = s.push.pressed
+                s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
+                if (s.push.pressed && !was) { tap = true; tapBack = (nowNs - s.push.startNs).coerceIn(0L, MAX_TAP_BACK_NS) }
+            } else s.push.reset()
         }
-        if (pinched || fist) { s.push.reset(); s.flick.reset(); tap = false }
+        if (pinched || fist) { s.push.reset(); tap = false }
         // Holding (to drag a page, a slider, a screen's bar) is a pinch, or a fist held on something.
         val holding = pinched || fist
         // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
@@ -165,8 +252,9 @@ class HandInput(private val router: InputRouter) {
         if (!holding) s.pressFist = false
         val hold = HandMath.palmCentre(pts); s.holdAt.filter(hold.x, hold.y, hold.z, dt, s.holdF)
         // From the eyes through the point between thumb and index: what is under your fingers is what you press.
-        // A tap takes its aim from before the finger or hand moved to make it.
-        val lookBack = if (tap) tapBack else 120_000_000L
+        // A press takes its aim from a moment before the hand moved to make it (never longer, or a quick next
+        // press would land where you were before).
+        val lookBack = if (tap) tapBack else MAX_TAP_BACK_NS
         s.steady.update(HandMath.pointerDir(head, s.pinchF), holding || tap, nowNs, s.dirNow, lookBack)
         ptr.origin.set(head)
         ptr.dir.set(s.dirNow)
@@ -191,5 +279,13 @@ class HandInput(private val router: InputRouter) {
         const val PALM_STILL_M = 0.06f
         /** How fast the smoothed hand turn follows the camera's (per second). */
         const val TURN_RATE = 18f
+        /** The most a press looks back for its aim (a quick next press must not land on the last one's spot). */
+        const val MAX_TAP_BACK_NS = 100_000_000L
+        /** How quickly the drawn hand follows: where it is (seconds) ... */
+        const val MOVE_S = 0.02f
+        /** ... its fingers' shape ... */
+        const val SHAPE_S = 0.04f
+        /** ... and stopping at a screen it touches. */
+        const val STOP_S = 0.03f
     }
 }

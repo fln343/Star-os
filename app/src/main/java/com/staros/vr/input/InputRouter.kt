@@ -33,6 +33,10 @@ class Pointer(val kind: Kind) {
     var fist = false
     /** How the hand is turned (see HandMath.handTurn), smoothed; null for the look or a lost hand. */
     var handTurn: com.staros.vr.vr.Quat? = null
+    /** The fingertip is at a screen within reach: it aims there, and [pressed] is its touch on the surface. */
+    var touching = false
+    /** How much the fingertip lights up (0 away from screens .. 1 touching): also which hand's hover a window shows. */
+    var touchGlow = 0f
 
     // Results, read by the renderer for cursors.
     var hoverPanel: Panel? = null
@@ -100,7 +104,9 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         // turn both wrists in (like bending a sheet) to curve it, out to flatten it.
         val l = left; val r = right
         val eye = gaze.origin
-        if (l.pressed && r.pressed && l.capture != null && l.capture === r.capture) {
+        // Only pinching hands: two fingertips touching one screen (typing, two-finger taps) never resize it.
+        if (l.pressed && r.pressed && !l.touching && !r.touching && l.capture != null && l.capture === r.capture &&
+            l.capture!!.kind != Panel.Kind.KEYBOARD) {
             val panel = l.capture!!
             val lp = l.pinchPoint; val rp = r.pinchPoint
             if (lp != null && rp != null && panel.resizable) {
@@ -196,6 +202,9 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         }
         p.hoverPanel = panel; p.hoverU = u; p.hoverV = v
         if (panel == null || p.capture != null) return
+        // Both hands over one window: it shows the hover of the hand nearer touching it (a window has one hover).
+        val other = if (p === left) right else if (p === right) left else null
+        if (other != null && other.active && other.hoverPanel === panel && other.touchGlow > p.touchGlow) return
         val (x, y) = px(panel, u, v)
         if (!p.hovered) {
             p.hovered = true
@@ -217,9 +226,18 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             focused = panel
             onFocus?.let { cb -> post(Runnable { cb(panel) }) }
         }
-        // A window's bar, or a closed hand anywhere on a window or the dock: take hold of it.
-        if (panel.grabbable && (panel.host.inGrabZone(x, y) || p.fist)) {
+        // A window's bar, or a closed hand anywhere on a window or the dock (never the keyboard: typing curls the
+        // fingers): take hold of it.
+        if (panel.grabbable && (panel.host.inGrabZone(x, y) || (p.fist && panel.kind != Panel.Kind.KEYBOARD))) {
             beginGrab(p, panel)
+            return
+        }
+        // A fingertip on the keyboard types the key at once, and holds nothing: tap, tap, tap, with either hand.
+        if (p.touching && panel.kind == Panel.Kind.KEYBOARD) {
+            p.capture = null
+            p.mode = Pointer.Mode.NONE
+            val host = panel.host
+            post(Runnable { Injector.click(host, x, y) })
             return
         }
         p.mode = Pointer.Mode.TOUCH
@@ -307,18 +325,29 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         post(Runnable { Injector.scroll(host, x, y, h, v) })
     }
 
-    /** Buttons on a window bar or gamepad: scale width by [factor], move by [dDistance] metres. */
-    fun adjust(panel: Panel?, factor: Float, dDistance: Float) {
+    /** Buttons on a window bar or gamepad: scale width by [factor], and distance by [distanceFactor]. */
+    fun adjust(panel: Panel?, factor: Float, distanceFactor: Float) {
         val target = panel ?: focused ?: return
         if (!target.resizable) return
         target.userPlaced = true
         val t = target.target
         t.width = (t.width * factor).coerceIn(PanelGeometry.MIN_WIDTH, minOf(PanelGeometry.MAX_WIDTH, TwoHands.widest(t.distance)))
-        t.distance = (t.distance + dDistance).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)
+        t.distance = (t.distance * distanceFactor).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)
         onMoved?.let { cb -> post(Runnable { cb(target) }) }
     }
 
     fun setFocused(panel: Panel?) { focused = panel }
+
+    /**
+     * How far along [dir] from [origin] (the eyes) a screen you can touch is: the nearest window within reach
+     * ([HandMath.Touch.REACH_M]), or null when there is none that way.
+     */
+    fun touchable(origin: Vec3, dir: Vec3): Float? {
+        val hit = desktop.hit(origin, dir) ?: return null
+        val kind = hit.first.kind
+        if (kind == Panel.Kind.TOAST || kind == Panel.Kind.BOOT) return null
+        return hit.second.t.takeIf { it <= HandMath.Touch.REACH_M }
+    }
 
     /** Forget a window that is closing. */
     fun forget(panel: Panel) {

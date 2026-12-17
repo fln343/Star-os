@@ -1,32 +1,36 @@
 in vec3 vNormal;
 in vec3 vWorld;
 in float vFade;
+in float vCrease;
+// rgb: the hand's grey; a: how solid it is.
 uniform vec4 uColor;
 uniform vec3 uEye;
+// The place's light: it tints the hand only a little.
 uniform vec3 uLight;
 uniform float uBright;
-// 0: the grey shadow hand (see-through); 1: the real-hand look (solid).
+// 1: solid grey; 0: see-through (more solid at its outline).
 uniform float uSolid;
+// xyz: the fingertip (world, metres); w: how much it lights up (near a screen, touching, pinching).
+uniform vec4 uGlow;
 out vec4 fragColor;
 void main() {
     vec3 n = normalize(vNormal);
     vec3 v = normalize(uEye - vWorld);
+    if (dot(n, v) < 0.0) n = -n;
     float edge = 1.0 - abs(dot(n, v));
-    vec3 l = normalize(vec3(0.3, 1.0, 0.4));
-    // Shadow: soft light from above, darker toward its outline, a little more solid at the outline.
-    float key = max(dot(n, l), 0.0);
-    float shade = (0.62 + 0.38 * key) * (1.0 - 0.45 * edge * edge);
-    vec3 shadowC = uColor.rgb * uLight * shade;
-    float shadowA = clamp(uColor.a * (0.85 + 0.4 * edge * edge) * vFade, 0.0, 1.0);
-    // Real: soft wrapped light (no hard black side), light from the sky, a faint sheen, warm toward the outline.
-    float wrap = clamp((dot(n, l) + 0.4) / 1.4, 0.0, 1.0);
+    vec3 l = normalize(vec3(0.35, 0.85, 0.45));
+    // Soft wrapped light (no hard black side), light from the sky, a faint sheen and a cool rim.
+    float wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0);
     float sky = 0.5 + 0.5 * n.y;
-    float sheen = pow(max(dot(n, normalize(l + v)), 0.0), 28.0) * 0.16;
-    // Mostly its own colour: the place's light only tints it a little (a coloured night must not turn it lilac).
-    vec3 lit = mix(vec3(1.0), uLight, 0.35);
-    vec3 solidC = uColor.rgb * lit * (0.32 + 0.52 * wrap + 0.16 * sky)
-        + lit * sheen + vec3(0.10, 0.05, 0.03) * edge * edge;
-    vec3 c = mix(shadowC, solidC, uSolid);
-    float a = mix(shadowA, clamp(uColor.a * vFade, 0.0, 1.0), uSolid);
+    float sheen = pow(max(dot(n, normalize(l + v)), 0.0), 24.0) * 0.12;
+    float rim = edge * edge * edge * 0.35;
+    vec3 lit = mix(vec3(1.0), uLight, 0.3);
+    vec3 c = uColor.rgb * lit * (0.30 + 0.55 * wrap + 0.18 * sky) * (0.55 + 0.45 * vCrease)
+        + lit * (sheen + rim * (0.6 + 0.4 * vCrease)) * vec3(0.85, 0.9, 1.0);
+    // The fingertip lights up softly as it nears a screen, and fully when it touches.
+    float g = uGlow.w * smoothstep(0.024, 0.004, distance(vWorld, uGlow.xyz));
+    c = mix(c, vec3(0.78, 0.92, 1.0), g * 0.85);
+    float see = clamp(uColor.a * (0.8 + 0.5 * edge * edge), 0.0, 1.0);
+    float a = clamp(max(mix(see, uColor.a, uSolid), g), 0.0, 1.0) * vFade;
     fragColor = vec4(c * a * uBright, a);
 }

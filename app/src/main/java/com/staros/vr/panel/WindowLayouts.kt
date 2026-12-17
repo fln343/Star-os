@@ -19,12 +19,12 @@ object WindowLayouts {
     /** The widest arrangement, so nothing ends up behind your shoulder. */
     const val MAX_SPAN = 2.4f
     private const val GAP = 0.05f
-    private const val SIDE_DIST = 2.0f
+    private const val SIDE_DIST = 0.6f
     private const val CINEMA_DIST = 2.4f
     private const val SMALL_DIST = 2.2f
     private const val SMALL_WIDTH = 0.85f
-    private const val GRID_DIST = 2.2f
-    private const val GRID_WIDTH = 1.25f
+    private const val GRID_DIST = 0.65f
+    private const val GRID_WIDTH = 0.37f
 
     fun next(p: Preset) = Preset.entries[(p.ordinal + 1) % Preset.entries.size]
 

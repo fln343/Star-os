@@ -14,6 +14,7 @@ import com.staros.vr.R
 import com.staros.vr.StarSystem
 import com.staros.vr.VrWindow
 import com.staros.vr.panel.Panel
+import com.staros.vr.panel.PanelGeometry
 import com.staros.vr.ui.Glyph
 import com.staros.vr.ui.InputField
 import com.staros.vr.ui.TextTarget
@@ -46,6 +47,13 @@ class WebWindow(
     private val browser: Boolean = false,
     private val app: WebApp? = null,
 ) : TabEvents, TextTarget {
+    companion object {
+        /** Watching (cinema mode): the screen goes this many times further, out of reach ... */
+        const val CINEMA_BACK = 1.8f
+        /** ... and this many times bigger to the eye. */
+        const val CINEMA_GROW = 1.55f
+    }
+
     private val ctx = sys.ui
     private val act = sys.activity
     val window: VrWindow
@@ -75,6 +83,12 @@ class WebWindow(
     private var startPage: View? = null
     private val hideKb = Runnable { if (sys.keyboard.target === this) sys.keyboard.hide() }
     private val autoHide = Runnable { hideNotice() }
+    /** «رجوع» on the page itself (top corner): there whenever the page can go back, even while a film plays. */
+    private val floatBack: View = ctx.iconButton(Glyph.Kind.BACK, ctx.getString(R.string.web_back), sizeDp = 60, iconDp = 30) { back() }.apply {
+        background = ctx.pressable(30f, normal = 0xC81A2233.toInt())
+        visibility = View.GONE
+    }
+    private val checkBack = Runnable { updateBack() }
 
     init {
         desktopBtn = ctx.toggleIcon(Glyph.Kind.DESKTOP, ctx.getString(R.string.web_desktop)) { v -> setDesktop(v.isSelected) }
@@ -108,8 +122,12 @@ class WebWindow(
         stage.layoutDirection = View.LAYOUT_DIRECTION_LTR
         stage.addView(scaled, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.LEFT))
         stage.addView(noticeBox, FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP))
+        // (The stage is laid out left to right, so its start is its left corner.)
+        if (!browser) stage.addView(floatBack, FrameLayout.LayoutParams(ctx.dp(60), ctx.dp(60), Gravity.TOP or Gravity.START).apply {
+            marginStart = ctx.dp(14); topMargin = ctx.dp(14)
+        })
         stage.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob -> if (r - l != or_ - ol || b - t != ob - ot) fit() }
-        val geo = sys.inFront(1.75f, 620f / 960f, 2.1f)
+        val geo = sys.inFront(StarSystem.WINDOW_WIDTH, 620f / 960f)
         window = sys.open(Panel.Kind.WINDOW, frame, 960, 620, geo)
         window.frame = frame
         frame.curved = geo.curved
@@ -177,6 +195,14 @@ class WebWindow(
         fullscreenView?.let { scaled.addView(it, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) }
         frame.setTitle(frameTitle(t.title))
         address?.set(t.url)
+        updateBack()
+    }
+
+    /** The page's own «رجوع» shows when there is somewhere to go back to (and not over a full-screen film). */
+    private fun updateBack() {
+        if (browser) return
+        val can = fullscreenView == null && current?.web?.canGoBack() == true
+        floatBack.visibility = if (can) View.VISIBLE else View.GONE
     }
 
     private fun frameTitle(pageTitle: String) = WebChrome.title(appTitle, pageTitle, ctx.getString(R.string.web_browser))
@@ -224,6 +250,7 @@ class WebWindow(
         if (cinema) { setCinema(false); return }
         val w = current?.web ?: return
         if (w.canGoBack()) w.goBack()
+        sys.main.removeCallbacks(checkBack); sys.main.postDelayed(checkBack, 600)
     }
 
     private fun toggleBookmark() {
@@ -254,8 +281,9 @@ class WebWindow(
         frame.autoHideBar = on
         sys.gl {
             val t = window.panel.target
-            if (on) { t.width *= 1.55f; t.distance += 0.5f }
-            else { t.width /= 1.55f; t.distance = (t.distance - 0.5f).coerceAtLeast(0.6f) }
+            // Watching: it goes back out of reach and grows bigger to the eye; it comes back when the film ends.
+            if (on) { t.width *= CINEMA_GROW * CINEMA_BACK; t.distance *= CINEMA_BACK }
+            else { t.width /= CINEMA_GROW * CINEMA_BACK; t.distance = (t.distance / CINEMA_BACK).coerceAtLeast(PanelGeometry.MIN_DISTANCE) }
         }
         if (on) { sys.startWatching(this); if (!gameMode && ask) showPlaces() }
         else { hideNotice(); sys.stopWatching(this) }
@@ -335,6 +363,8 @@ class WebWindow(
 
     override fun onUrl(tab: WebTab, url: String) {
         if (tab === current && sys.keyboard.target !== address) address?.set(url)
+        // The page's history updates a moment after its address does.
+        updateBack(); sys.main.removeCallbacks(checkBack); sys.main.postDelayed(checkBack, 600)
         noteGame(tab)
     }
 
@@ -415,6 +445,7 @@ class WebWindow(
     override fun onFullscreen(tab: WebTab, view: View?, done: (() -> Unit)?) {
         fullscreenView?.let { scaled.removeView(it) }
         fullscreenView = view; fullscreenDone = done
+        updateBack()
         if (view != null) {
             scaled.addView(view, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
             // Settings say: ask where to watch, go straight to the cinema place, or stay as you are.
@@ -495,6 +526,7 @@ class WebWindow(
     fun onResume() { tabs.forEach { it.web.onResume() } }
 
     fun close() {
+        sys.main.removeCallbacks(checkBack)
         if (sys.keyboard.target === this) sys.keyboard.hide()
         if (cinema) sys.stopWatching(this)
         destroy()
