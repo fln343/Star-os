@@ -27,6 +27,8 @@ class HandPose(val right: Boolean) {
     var timeNs = 0L
     /** The camera's own guess of how far the hand is in this picture (metres), before smoothing: pushes show in it. */
     var rawDepth = 0.45f
+    /** How solid it is drawn (0..1): it fades out when the camera loses it for a moment, and in when found. */
+    var alpha = 1f
 }
 
 /**
@@ -129,13 +131,14 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
             val opts = HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(base)
                 .setRunningMode(RunningMode.LIVE_STREAM)
-                // Three, so a hand further away (someone else's) never takes the place of one of yours: it is seen,
-                // then dropped (see onResult).
-                .setNumHands(3)
+                // Two: with more, the hand finder would run on every picture (it runs while fewer hands than this
+                // are followed), which costs pictures a second and made the hands stutter. A hand too far to be yours
+                // is dropped in onResult.
+                .setNumHands(2)
                 .setMinHandDetectionConfidence(0.5f)
                 // Keep a hand through a fast, blurred move instead of losing it for a moment.
-                .setMinHandPresenceConfidence(0.4f)
-                .setMinTrackingConfidence(0.4f)
+                .setMinHandPresenceConfidence(0.35f)
+                .setMinTrackingConfidence(0.35f)
                 .setResultListener { r, _ -> if (session === s) onResult(r) }
                 .setErrorListener { e ->
                     Log.w(TAG, "hands: ${e.message}")

@@ -55,6 +55,8 @@ class HandInput(private val router: InputRouter) {
         val touch = HandMath.Touch()
         /** The fingertip is at a screen within reach (aiming and touching with it). */
         var near = false
+        /** When it was found again (for its fade in), 0 while lost. */
+        var foundNs = 0L
         /** The hand as drawn: smoothed between camera pictures, and stopped at a screen it touches. */
         val shown = HandPose(right)
         val rel = Array(HandMath.COUNT) { Vec3() }
@@ -88,6 +90,7 @@ class HandInput(private val router: InputRouter) {
         for (s in arrayOf(left, right)) {
             val fresh = s.pose != null && now - s.lastSeenNs < LOST_NS
             if (!fresh) { lose(s); continue }
+            if (s.foundNs == 0L) s.foundNs = now
             val p = s.pose!!
             // Moved on to where the hand is by now (the picture is some tens of milliseconds old).
             s.lead.offset(now, s.ahead)
@@ -96,7 +99,12 @@ class HandInput(private val router: InputRouter) {
             d.pinchGap = p.pinchGap; System.arraycopy(p.reach, 0, d.reach, 0, d.reach.size)
             d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
             step(s, d, head, headQ, dt, now)
-            shown.add(draw(s, d, head, dt))
+            // Found: it fades in quickly; not seen for a moment (a fast move, a blur): it stays where it was going and
+            // fades out, instead of popping off and on.
+            val unseen = (now - s.lastSeenNs) / 1e9f
+            val fadeOut = (1f - (unseen - HOLD_S) / (LOST_NS / 1e9f - HOLD_S)).coerceIn(0f, 1f)
+            val fadeIn = ((now - s.foundNs) / 1e9f / FADE_IN_S).coerceIn(0f, 1f)
+            shown.add(draw(s, d, head, dt).also { it.alpha = minOf(fadeIn, fadeOut) })
         }
         visible = shown
     }
@@ -111,14 +119,21 @@ class HandInput(private val router: InputRouter) {
         val cx = (pts[HandMath.WRIST].x + pts[HandMath.INDEX_MCP].x + pts[HandMath.MIDDLE_MCP].x + pts[HandMath.PINKY_MCP].x) * 0.25f
         val cy = (pts[HandMath.WRIST].y + pts[HandMath.INDEX_MCP].y + pts[HandMath.MIDDLE_MCP].y + pts[HandMath.PINKY_MCP].y) * 0.25f
         val cz = (pts[HandMath.WRIST].z + pts[HandMath.INDEX_MCP].z + pts[HandMath.MIDDLE_MCP].z + pts[HandMath.PINKY_MCP].z) * 0.25f
-        val kMove = if (s.smoothed) 1f - kotlin.math.exp(-dt / MOVE_S) else 1f
-        val kShape = if (s.smoothed) 1f - kotlin.math.exp(-dt / SHAPE_S) else 1f
+        // Smoothing that adapts, as a real hand would feel: steady when the hand is still (the camera's shake is
+        // hidden), quick when it moves (no lag behind a fast move or a hand closing).
+        val first = !s.smoothed
         s.smoothed = true
         val c = s.centreSm
+        val moveTau = MOVE_S + (MOVE_FAST_S - MOVE_S) * (s.lead.speed() / FAST_MOVE).coerceIn(0f, 1f)
+        val kMove = if (first) 1f else 1f - kotlin.math.exp(-dt / moveTau)
         c.x += (cx - c.x) * kMove; c.y += (cy - c.y) * kMove; c.z += (cz - c.z) * kMove
         for (i in 0 until HandMath.COUNT) {
             val r = s.rel[i]
-            r.x += (pts[i].x - cx - r.x) * kShape; r.y += (pts[i].y - cy - r.y) * kShape; r.z += (pts[i].z - cz - r.z) * kShape
+            val ex = pts[i].x - cx - r.x; val ey = pts[i].y - cy - r.y; val ez = pts[i].z - cz - r.z
+            val err = kotlin.math.sqrt(ex * ex + ey * ey + ez * ez)
+            val tau = SHAPE_S + (SHAPE_FAST_S - SHAPE_S) * (err / FAST_SHAPE).coerceIn(0f, 1f)
+            val k = if (first) 1f else 1f - kotlin.math.exp(-dt / tau)
+            r.x += ex * k; r.y += ey * k; r.z += ez * k
             out.points[i].x = c.x + r.x; out.points[i].y = c.y + r.y; out.points[i].z = c.z + r.z
         }
         // Touching a screen: the drawn hand is held back so the fingertip rests on its surface.
@@ -170,7 +185,7 @@ class HandInput(private val router: InputRouter) {
         s.pose = null
         s.turn = null
         s.pointer.handTurn = null
-        s.tipAt.reset(); s.touch.reset(); s.near = false; s.smoothed = false
+        s.tipAt.reset(); s.touch.reset(); s.near = false; s.smoothed = false; s.foundNs = 0L
         s.stop.x = 0f; s.stop.y = 0f; s.stop.z = 0f
         s.pointer.touching = false; s.pointer.touchGlow = 0f
     }
@@ -274,8 +289,11 @@ class HandInput(private val router: InputRouter) {
     }
 
     companion object {
-        /** A hand not seen for this long is gone. */
-        const val LOST_NS = 350_000_000L
+        /** A hand not seen for this long is gone (it fades out after [HOLD_S]: a moment's miss is no gap). */
+        const val LOST_NS = 550_000_000L
+        const val HOLD_S = 0.2f
+        /** A hand found fades in over this long. */
+        const val FADE_IN_S = 0.12f
         /** A closed hand grabs after this long (a quick bend of the finger to tap is not a grab). */
         const val FIST_HOLD_NS = 350_000_000L
         const val PALM_MS = 1100L
@@ -287,10 +305,15 @@ class HandInput(private val router: InputRouter) {
         const val TURN_RATE = 18f
         /** The most a press looks back for its aim (a quick next press must not land on the last one's spot). */
         const val MAX_TAP_BACK_NS = 100_000_000L
-        /** How quickly the drawn hand follows: where it is (seconds) ... */
-        const val MOVE_S = 0.02f
-        /** ... its fingers' shape ... */
-        const val SHAPE_S = 0.04f
+        /** How quickly the drawn hand follows: where it is (seconds; still .. moving fast) ... */
+        const val MOVE_S = 0.035f
+        const val MOVE_FAST_S = 0.008f
+        /** The hand's speed (m/s) counted as fast. */
+        const val FAST_MOVE = 1.0f
+        /** ... its fingers' shape (still .. changing fast), a finger this far off its drawn place counting as fast ... */
+        const val SHAPE_S = 0.05f
+        const val SHAPE_FAST_S = 0.012f
+        const val FAST_SHAPE = 0.025f
         /** ... and stopping at a screen it touches. */
         const val STOP_S = 0.03f
     }

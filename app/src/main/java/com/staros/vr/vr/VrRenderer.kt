@@ -178,6 +178,8 @@ class VrRenderer(
     /** Bones of up to four hands this frame: 0 and 1 yours, 2 and 3 the clip's. */
     private val handBones = Array(4) { FloatArray(HandModel.BONES * 16) }
     private val handRight = BooleanArray(4)
+    /** How solid each of your hands is drawn (it fades when the camera loses it a moment). */
+    private val handAlpha = FloatArray(2) { 1f }
     /** Each hand's lit fingertip: x, y, z and how bright (0 = none). */
     private val handGlow = Array(4) { FloatArray(4) }
     private var handsBuilt = 0
@@ -556,6 +558,7 @@ class VrRenderer(
             val model = handModels[if (h.right) 0 else 1] ?: break
             model.bones(h.points, null, handBones[handsBuilt])
             handRight[handsBuilt] = h.right
+            handAlpha[handsBuilt] = h.alpha
             val ptr = if (h.right) input.right else input.left
             handHolding[handsBuilt] = ptr.pressed
             // The fingertip lights up near a screen and when it touches; the pinching fingertips while they hold.
@@ -606,7 +609,7 @@ class VrRenderer(
             // Grey, always (never a skin colour); a holding hand a touch brighter, so you see you have hold.
             val c = if (solid) (if (handHolding[i]) HAND_REAL_HOLD else HAND_REAL)
                 else if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
-            handProg.f4("uColor", c[0], c[1], c[2], c[3])
+            handProg.f4("uColor", c[0], c[1], c[2], c[3] * handAlpha[i])
             drawHandSlot(i)
         }
         GLES30.glDepthFunc(GLES30.GL_LESS)

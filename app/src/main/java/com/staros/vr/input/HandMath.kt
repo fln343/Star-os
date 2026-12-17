@@ -410,6 +410,9 @@ object HandMath {
 
         fun reset() { v.x = 0f; v.y = 0f; v.z = 0f; lastNs = 0L }
 
+        /** How fast the hand is going now (m/s). */
+        fun speed() = v.length()
+
         companion object {
             const val MAX_LEAD_S = 0.08f
             /** Faster than this (m/s) between two pictures is a mistaken find. */
