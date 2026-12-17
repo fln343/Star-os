@@ -302,8 +302,9 @@ class RobotScene(
     }
 
     /**
-     * Blood from each cut: it spurts with the beat, strong at first, then weaker, from the body's stump away from the
-     * trunk (a piece bleeds anyhow); a stump lying near the floor pools.
+     * Blood from each cut: it pours out in a steady stream, like a light fountain, gently swelling with the beat and
+     * weakening as it goes, from the body's stump away from the trunk (a piece pours anyhow); a stump lying near the
+     * floor pools.
      */
     private fun stepFountains(dt: Float) {
         val it = fountains.iterator()
@@ -314,13 +315,14 @@ class RobotScene(
             val at = body.pos[f.point]
             val out = if (f.from >= 0) (at - body.pos[f.from]).normalized() else Vec3(rnd.nextFloat() - 0.5f, 1f, rnd.nextFloat() - 0.5f).normalized()
             val strong = f.left / FOUNTAIN_S
-            // A spurt every beat, a trickle between.
-            val beat = sin(time * BEAT * 2f * PI.toFloat()).let { if (it > 0.55f) 1f else 0.25f }
-            val n = ((1 + strong * 7f) * beat).toInt().coerceAtLeast(1)
+            // A steady stream that swells a little with each beat (never stops between beats).
+            val beat = 0.82f + 0.18f * sin(time * BEAT * 2f * PI.toFloat())
+            val n = (2 + strong * 3f).toInt()
             for (i in 0 until n) {
                 if (drops.size >= MAX_DROPS) drops.removeAt(0)
-                val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * (0.5f + 0.6f * (1f - beat))
-                drops.add(Drop(at + out * 0.03f, out * ((0.6f + 2.4f * strong) * beat) + spread, 0.004f + rnd.nextFloat() * 0.011f))
+                val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * 0.28f
+                val speed = (0.8f + 1.0f * strong) * beat * (0.9f + rnd.nextFloat() * 0.2f)
+                drops.add(Drop(at + out * 0.03f, out * speed + spread, 0.004f + rnd.nextFloat() * 0.006f))
             }
             // Near the floor: a pool spreads under it.
             if (at.y < body.floorY + 0.25f && !f.pooled) {
@@ -706,7 +708,7 @@ class RobotScene(
         /** After the head came off, a whole robot stands again after this long (seconds). */
         const val RESPAWN_S = 6f
         /** Blood from the neck this long after the cut. */
-        const val FOUNTAIN_S = 3.2f
+        const val FOUNTAIN_S = 4.5f
         /** The beat of a cut's spurts (per second). */
         const val BEAT = 1.6f
         const val MAX_DROPS = 260

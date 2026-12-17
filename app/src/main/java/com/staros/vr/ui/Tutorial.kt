@@ -25,7 +25,7 @@ import com.staros.vr.vr.Vec3
  *    walking); "نعم" opens Star OS. Skippable any time.
  */
 class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
-    enum class Step { WELCOME, HANDS, SCALE, THROW, WALK }
+    enum class Step { WELCOME, HANDS, SCALE, THROW, ROBOT_ASK, ROBOT, WALK }
 
     companion object {
         /** The "تبدأ؟" board stands this far to the right of where you first looked (yaw grows to the left). */
@@ -121,15 +121,18 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             PanelGeometry(yaw = boardYaw, pitch = 0.12f, distance = BOARD_DISTANCE, width = 1.25f * BOARD_DISTANCE / 1.7f, aspect = 640f / 900f))
         // Hands are the main way to use Star OS: ask for the camera now (with the reason shown first).
         if (sys.settings.hands && !sys.camera.hasPermission()) sys.applyHands(ask = true)
-        placeRobot()
         show(Step.WELCOME)
     }
 
     // ------------------------------------------------------------------ the robot (GL thread)
-    /** The practice robot, there from the start: in front of you and a little to the left, to hit, grab and throw. */
+    /** The robot game, only if you said yes to it (it is bloody): on your left, to box, grab, throw and cut apart. */
     private var robot: RobotScene? = null
+    /** Placed once (UI thread). */
+    private var robotAsked = false
 
     private fun placeRobot() {
+        if (robotAsked) return
+        robotAsked = true
         val blood = sys.settings.robotBlood
         sys.gl {
             val r = RobotScene({ sys.renderer.lib }, sys.renderer.floorY) { hard, cut ->
@@ -193,7 +196,21 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
                 title.text = ctx.getString(R.string.tut_throw_title)
                 body.text = ctx.getString(if (hands) R.string.tut_throw_hands else R.string.tut_hit_look)
                 actions.addView(ctx.pill(ctx.getString(R.string.tut_btn_another), Glyph.Kind.PLUS) { sys.gl { addCube() } })
-                actions.addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.PLAY) { next(Step.THROW, Step.WALK) })
+                actions.addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.PLAY) { next(Step.THROW, Step.ROBOT_ASK) })
+            }
+            Step.ROBOT_ASK -> {
+                // The robot game is bloody: asked first, with a warning; no means it never shows.
+                title.text = ctx.getString(R.string.tut_robot_ask_title)
+                body.text = ctx.getString(R.string.tut_robot_ask_body)
+                actions.addView(ctx.pill(ctx.getString(R.string.tut_robot_yes), Glyph.Kind.PLAY, primary = true) {
+                    placeRobot(); next(Step.ROBOT_ASK, Step.ROBOT)
+                })
+                actions.addView(ctx.pill(ctx.getString(R.string.tut_robot_no), Glyph.Kind.CLOSE) { next(Step.ROBOT_ASK, Step.WALK) })
+            }
+            Step.ROBOT -> {
+                title.text = ctx.getString(R.string.tut_robot_title)
+                body.text = ctx.getString(R.string.tut_robot_body)
+                actions.addView(ctx.pill(ctx.getString(R.string.about_next), Glyph.Kind.PLAY, primary = true) { next(Step.ROBOT, Step.WALK) })
             }
             Step.WALK -> {
                 title.text = ctx.getString(R.string.tut_walk_title)
@@ -494,10 +511,11 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             }
         }
 
+        // A throw done: on to the next step (the question about the robot game).
         if (st == Step.THROW && thrownAt > 0f && clock - thrownAt > 1.6f) {
             thrownAt = -1f
-            step = Step.WALK
-            sys.main.post { show(Step.WALK) }
+            step = Step.ROBOT_ASK
+            sys.main.post { show(Step.ROBOT_ASK) }
         }
     }
 

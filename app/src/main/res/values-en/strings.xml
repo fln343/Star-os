@@ -246,7 +246,7 @@
     <string name="setup_start">Start</string>
     <string name="tut_skip">Skip</string>
     <string name="tut_welcome_title">Welcome to Star OS</string>
-    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. And on your left, a robot: box it, every punch makes it bleed a little, a hard one knocks it down and it gets back up, and you can pinch it and throw it. Beside it, a sword: close your hand on its grip to take it, and swing: you can cut off its arms, legs, head and waist. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
+    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
@@ -258,6 +258,13 @@
     <string name="tut_throw_title">Pick it up and throw it!</string>
     <string name="tut_throw_hands">Pinch the cube with one hand, pick it up, throw it at the cubes in front of you and open your fingers. Want another? Press \"Another cube\".</string>
     <string name="tut_btn_another">Another cube</string>
+    <string name="tut_robot_ask_title">Play the robot game?</string>
+    <string name="tut_robot_ask_body">Box a robot and cut it apart with a sword.
+⚠️ Warning: lots of blood and gore.</string>
+    <string name="tut_robot_yes">Yes, let\'s go</string>
+    <string name="tut_robot_no">No</string>
+    <string name="tut_robot_title">Hit the robot!</string>
+    <string name="tut_robot_body">On your left: box it, pinch it and throw it, and close your hand on the sword\'s grip to cut it apart. A new robot stands up by itself.</string>
     <string name="tut_walk_title">There is a board on your right</string>
     <string name="tut_walk_body">Turn right and walk a few steps to the board that says “Ready?”.</string>
     <string name="tut_walk_3dof">Turn right and look at the board. Your phone knows where you look but not that you walk, so you can press \"Bring the board\".</string>

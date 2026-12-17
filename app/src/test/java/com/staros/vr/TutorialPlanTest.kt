@@ -22,4 +22,14 @@ class TutorialPlanTest {
     @Test fun thePracticeEndsOnTheStartBoard() {
         assertEquals(Tutorial.Step.WALK, Tutorial.Step.values().last())
     }
+
+    /** The robot game is never shown first: after the cubes the board asks (it warns of blood); then the walk. */
+    @Test fun theRobotGameIsAskedAfterTheCubesNotAtTheStart() {
+        val steps = Tutorial.Step.values().toList()
+        assertEquals(Tutorial.Step.WELCOME, steps.first())
+        val ask = steps.indexOf(Tutorial.Step.ROBOT_ASK)
+        assertEquals(steps.indexOf(Tutorial.Step.THROW) + 1, ask)
+        assertEquals(ask + 1, steps.indexOf(Tutorial.Step.ROBOT))
+        assertEquals(steps.indexOf(Tutorial.Step.ROBOT) + 1, steps.indexOf(Tutorial.Step.WALK))
+    }
 }

@@ -249,7 +249,7 @@
     <string name="setup_start">ابدأ</string>
     <string name="tut_skip">تخطي</string>
     <string name="tut_welcome_title">هلا فيك في Star OS</string>
-    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. وعلى يسارك روبوت: بوكسه، كل ضربة تنزّفه شوي، والقوية تطيّحه ويقوم، وتقدر تمسكه بالقرصة وترميه. وجنبه سيف: سكّر يدك على مقبضه وتشيله، واضرب فيه: تقطع يدينه ورجوله وراسه ووسطه. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
+    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
     <string name="tut_btn_cube">طلّع المكعب</string>
     <string name="tut_btn_go">يلا نبدأ</string>
     <string name="tut_hands_title">يدينك هي كل شي</string>
@@ -261,6 +261,13 @@
     <string name="tut_throw_title">شيله وارمه!</string>
     <string name="tut_throw_hands">اقرص المكعب بيد وحدة وشيله، وارمه على المكعبات اللي قدامك وافتح أصابعك. تبي واحد ثاني؟ اضغط «مكعب ثاني».</string>
     <string name="tut_btn_another">مكعب ثاني</string>
+    <string name="tut_robot_ask_title">تبي تلعب لعبة الروبوت؟</string>
+    <string name="tut_robot_ask_body">تبوكس روبوت وتقطّعه بسيف.
+⚠️ تحذير: فيها دم كثير وتقطيع.</string>
+    <string name="tut_robot_yes">إيه، يلا</string>
+    <string name="tut_robot_no">لا</string>
+    <string name="tut_robot_title">اضرب الروبوت!</string>
+    <string name="tut_robot_body">على يسارك: بوكسه، امسكه بالقرصة وارمه، وسكّر يدك على مقبض السيف وقطّعه. يقوم روبوت جديد لحاله.</string>
     <string name="tut_walk_title">فيه لوحة على يمينك</string>
     <string name="tut_walk_body">لف يمينك وامشِ شوي لين توصل اللوحة اللي مكتوب فيها «تبدأ؟».</string>
     <string name="tut_walk_3dof">لف يمينك وطالع اللوحة. جوالك يعرف وين تطالع بس ما يعرف إنك تمشي، فتقدر تضغط «قرّب اللوحة».</string>
