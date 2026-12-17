@@ -40,8 +40,18 @@ class Ragdoll(val floorY: Float) {
     private var heldPoint = -1
     private val heldAt = Vec3()
 
-    /** Places it standing at [at] facing [yaw], still. */
+    /** Bones cut through (a sword): they hold nothing any more. */
+    private val cut = BooleanArray(STICKS.size / 2)
+    /** Its head has been cut off: it falls and never gets up (until it is stood up whole again). */
+    var headOff = false
+        private set
+    /** How long ago the head came off (seconds). */
+    var headOffFor = 0f
+        private set
+
+    /** Places it standing at [at] facing [yaw], still and whole. */
     fun stand(at: Vec3, yaw: Float) {
+        cut.fill(false); headOff = false; headOffFor = 0f
         base.set(at); base.y = floorY; facing = yaw
         poseTargets(1f)
         for (i in 0 until COUNT) { pos[i].set(target[i]); prev[i].set(target[i]) }
@@ -73,6 +83,16 @@ class Ragdoll(val floorY: Float) {
 
     private fun knockOut() { state = State.OUT; stateTime = 0f; strength = 0f }
 
+    /** A blade through its neck: the head comes off and flies with [velocity]; the body drops. */
+    fun cutHead(velocity: Vec3) {
+        if (headOff) return
+        headOff = true; headOffFor = 0f
+        for (s in STICKS.indices step 2) if (STICKS[s] == HEAD || STICKS[s + 1] == HEAD) cut[s / 2] = true
+        if (heldPoint == HEAD) heldPoint = -1
+        push(HEAD, velocity, 0.5f)
+        knockOut()
+    }
+
     /** Takes point [i] in a hand at [at] (it goes limp and follows the hand). */
     fun hold(i: Int, at: Vec3) {
         if (heldPoint != i) knockOut()
@@ -97,9 +117,10 @@ class Ragdoll(val floorY: Float) {
     /** One fixed step forward ([DT]); call it as often as time passes. */
     fun step() {
         time += DT; stateTime += DT
+        if (headOff) headOffFor += DT
         when (state) {
             State.STANDING -> strength += (1f - strength) * (1f - exp(-DT / RECOVER_S))
-            State.OUT -> if (!held && stateTime > OUT_S && settled()) {
+            State.OUT -> if (!headOff && !held && stateTime > OUT_S && settled()) {
                 state = State.RISING; stateTime = 0f
                 for (i in 0 until COUNT) lying[i].set(pos[i])
                 // It gets up where it lies, facing the way its chest points.
@@ -131,8 +152,12 @@ class Ragdoll(val floorY: Float) {
         if (heldPoint >= 0) pos[heldPoint].set(heldAt)
         // Lengths, a few rounds; the floor; and limits so no limb folds through the body.
         repeat(ITERATIONS) {
-            for (s in STICKS.indices step 2) keep(STICKS[s], STICKS[s + 1], REST_LEN[s / 2], REST_LEN[s / 2])
-            for (s in APART_MIN.indices) keepApart(APART[s * 2], APART[s * 2 + 1], APART_MIN[s])
+            for (s in STICKS.indices step 2) if (!cut[s / 2]) keep(STICKS[s], STICKS[s + 1], REST_LEN[s / 2], REST_LEN[s / 2])
+            for (s in APART_MIN.indices) {
+                val a = APART[s * 2]; val b = APART[s * 2 + 1]
+                if (headOff && (a == HEAD || b == HEAD)) continue
+                keepApart(a, b, APART_MIN[s])
+            }
             for (i in 0 until COUNT) {
                 val p = pos[i]
                 val low = floorY + RADIUS[i]

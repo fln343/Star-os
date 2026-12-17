@@ -19,16 +19,30 @@ import kotlin.random.Random
 /**
  * The practice robot in the first-run place: white and grey with a glowing visor, standing guard in front of you.
  * Hit it with your hands and it reels or falls (a [Ragdoll]); it gets back up. Pinch it or close your hand on it to
- * grab it, drag it about and throw it. With [blood] on, hard hits spray blood that splashes and stays on the floor a
- * while. Our own shapes and colours, drawn with the chess set's lit material. GL thread throughout.
+ * grab it, drag it about and throw it. Beside it a [Sword] floats on its stand: close your hand on the grip and swing;
+ * the blade knocks it about, and through its neck it takes the head off (the body drops, the head rolls, and a
+ * moment later a whole robot stands there again). With [blood] on, hard hits and cuts spray blood that splashes and
+ * stays on the floor a while. Our own shapes and colours, drawn with the chess set's lit material. GL thread.
  */
 class RobotScene(
     private val lib: () -> ShaderLib,
     floorY: Float,
-    /** A hit landed (its speed, m/s), for the thud. */
-    private val onHit: (Float) -> Unit,
+    /** A hit landed (its speed, m/s; [cut]: the head came off), for the sound. */
+    private val onHit: (speed: Float, cut: Boolean) -> Unit,
 ) : SceneLayer {
     val body = Ragdoll(floorY)
+    val sword = Sword(floorY)
+    /** Where it was first stood (a new one stands there after its head came off). */
+    private val spawnAt = Vec3()
+    private var spawnYaw = 0f
+    // The head once off: its own axes (it tumbles as it flies and rolls), and how fast it turns.
+    private val headX = Vec3(); private val headY = Vec3(); private val headZ = Vec3()
+    private val headSpin = Vec3()
+    private var fountain = 0f
+    // The blade a frame ago (for a fast swing between pictures), and its speed.
+    private val lastBase = Vec3(); private val lastTip = Vec3(); private var bladeSeen = false
+    private val tipVel = Vec3()
+    private val partHitS = FloatArray(Ragdoll.COUNT) { -9f }
     @Volatile var blood = true
     @Volatile var visible = true
 
@@ -60,8 +74,12 @@ class RobotScene(
 
     /** Stands it at [at] (on the floor) facing [yaw] (as a window's yaw: it faces you when you look that way). */
     fun place(at: Vec3, yaw: Float) {
+        spawnAt.set(at); spawnYaw = yaw
         body.stand(at, yaw + PI.toFloat())
     }
+
+    /** The sword's stand: the middle of its grip floats at [at]. */
+    fun placeSword(at: Vec3) = sword.setStand(at)
 
     /**
      * Once a frame: your hands hit, grab and throw it; it moves; blood flies and settles. [shown] are the drawn hands
@@ -83,6 +101,20 @@ class RobotScene(
                 s.vel.z += ((palm.z - s.last.z) / step - s.vel.z) * k
             }
             s.last.set(palm); s.seen = true
+            val side = if (h.right) 1 else 0
+            // The sword: a closed hand (or a pinch) on its grip takes it; held, it follows the fist.
+            if (sword.heldBy == side) {
+                holdSword(h, ptr.pressed, s.vel, step)
+                s.wasPressed = ptr.pressed
+                continue
+            }
+            if (ptr.pressed && !s.wasPressed && !ptr.touching && s.holding < 0 && sword.heldBy < 0 &&
+                sword.gripDistance(palm) < SWORD_REACH) {
+                sword.take(side)
+                holdSword(h, true, s.vel, step)
+                s.wasPressed = true
+                continue
+            }
             // Grab: a pinch or a closed hand on it takes the part under it; letting go throws it.
             val grabAt = if (ptr.fist) palm else (ptr.pinchPoint ?: palm)
             if (ptr.pressed && !ptr.touching && !s.wasPressed && s.holding < 0) s.holding = body.nearest(grabAt, GRAB_REACH)
@@ -103,23 +135,124 @@ class RobotScene(
                 val hard = body.hit(part, s.vel * HIT_GAIN)
                 if (hard > 0f) {
                     s.lastHitS = time
-                    onHit(hard)
+                    onHit(hard, false)
                     if (blood && hard >= BLEED_SPEED) bleed(body.pos[part], p, s.vel, hard)
                 }
                 break
             }
         }
-        // A hand gone from view lets go of what it held.
+        // A hand gone from view lets go of what it held (the sword only after a moment: a blurred swing is no drop).
         for (side in 0..1) if (shown.none { (if (it.right) 1 else 0) == side }) {
             val s = hands[side]
             s.seen = false
             if (s.holding >= 0) { s.holding = -1; body.release() }
+            if (sword.heldBy == side) sword.lost(s.vel, step)
         }
+        sword.step(step)
+        blade(step)
         accum += step
         var n = 0
         while (accum >= Ragdoll.DT && n < 10) { body.step(); accum -= Ragdoll.DT; n++ }
         if (n == 10) accum = 0f
+        if (body.headOff) tumbleHead(step)
+        // Some time after its head came off, a whole one stands there again.
+        if (body.headOff && body.headOffFor > RESPAWN_S) {
+            body.stand(spawnAt, spawnYaw + PI.toFloat())
+            fountain = 0f
+        }
         stepBlood(step)
+    }
+
+    /** The sword in hand [h]: the grip inside the fist, the blade out of the thumb side, its edge facing forward. */
+    private fun holdSword(h: HandPose, closed: Boolean, vel: Vec3, dt: Float) {
+        val p = h.points
+        val knuckles = (p[HandMath.INDEX_MCP] + p[HandMath.PINKY_MCP]) * 0.5f
+        val grip = knuckles.lerp(HandMath.palmCentre(p), 0.45f)
+        val blade = p[HandMath.INDEX_MCP] - p[HandMath.PINKY_MCP]
+        val edge = p[HandMath.MIDDLE_MCP] - p[HandMath.WRIST]
+        sword.held(grip, blade.normalized(), edge, closed, vel, dt)
+    }
+
+    /**
+     * What the blade does this frame: through the neck fast enough, the head comes off; against the body, a blow.
+     * The swing between two frames is checked in steps, so a fast one is not missed.
+     */
+    private fun blade(dt: Float) {
+        val base = sword.base(); val tip = sword.tip()
+        val moving = sword.state == Sword.State.HELD || sword.state == Sword.State.DROPPED
+        if (!moving) { bladeSeen = false; return }
+        if (!bladeSeen) { lastBase.set(base); lastTip.set(tip); bladeSeen = true; return }
+        val k = 0.6f
+        tipVel.x += ((tip.x - lastTip.x) / dt - tipVel.x) * k
+        tipVel.y += ((tip.y - lastTip.y) / dt - tipVel.y) * k
+        tipVel.z += ((tip.z - lastTip.z) / dt - tipVel.z) * k
+        val speed = tipVel.length()
+        if (speed >= CUT_SPEED) {
+            for (i in 0..STEPS) {
+                val f = i.toFloat() / STEPS
+                val b = lastBase.lerp(base, f); val t = lastTip.lerp(tip, f)
+                // Through the neck: the head comes off.
+                if (!body.headOff) {
+                    val neck = Sword.segmentsDistance(body.pos[Ragdoll.NECK], body.pos[Ragdoll.HEAD], b, t)
+                    if (neck < NECK_REACH) { cutHead(tipVel); break }
+                }
+                // Against the body: a blow where it lands.
+                for (part in 0 until Ragdoll.COUNT) {
+                    if (part == Ragdoll.HEAD && body.headOff) continue
+                    if (time - partHitS[part] < HIT_GAP_S) continue
+                    if (Sword.segmentDistance(body.pos[part], b, t) > Ragdoll.RADIUS[part] + 0.015f) continue
+                    partHitS[part] = time
+                    // The blade there moves about as fast as the part of it that struck.
+                    val along = ((body.pos[part] - b).dot(t - b) / (t - b).dot(t - b).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+                    val hard = body.hit(part, tipVel * (0.35f + 0.65f * along) * BLADE_GAIN)
+                    if (hard > 0f) {
+                        onHit(hard, false)
+                        if (blood && hard >= BLEED_SPEED) bleed(body.pos[part], b.lerp(t, along), tipVel, hard)
+                    }
+                }
+            }
+        }
+        lastBase.set(base); lastTip.set(tip)
+    }
+
+    private fun cutHead(v: Vec3) {
+        // The head's axes as they are now, so it flies off as it was.
+        val p = body.pos
+        val right = (p[Ragdoll.R_SHOULDER] - p[Ragdoll.L_SHOULDER]).normalized()
+        val up0 = p[Ragdoll.HEAD] - p[Ragdoll.NECK]
+        headY.set((up0 - right * up0.dot(right)).normalized())
+        headX.set(right); headZ.set(right.cross(headY))
+        body.cutHead(v * 0.6f)
+        // It tumbles the way the blade swept it.
+        headSpin.set(headY.cross(v.normalized()) * (6f + v.length() * 2f))
+        fountain = if (blood) FOUNTAIN_S else 0f
+        onHit(v.length(), true)
+        if (blood) bleed(p[Ragdoll.NECK], p[Ragdoll.NECK] - v.normalized() * 0.1f, v, maxOf(v.length(), 2.5f))
+    }
+
+    /** The head off: it turns as it flies, and settles once it lies on the floor. */
+    private fun tumbleHead(dt: Float) {
+        val w = headSpin.length()
+        if (w > 1e-4f) {
+            val k = headSpin * (1f / w)
+            for (a in arrayOf(headX, headY, headZ)) a.set(Sword.rotate(a, k, w * dt))
+            headY.set(headY.normalized()); headZ.set((headZ - headY * headZ.dot(headY)).normalized()); headX.set(headY.cross(headZ))
+        }
+        if (body.pos[Ragdoll.HEAD].y < body.floorY + Ragdoll.RADIUS[Ragdoll.HEAD] + 0.01f) {
+            headSpin.x *= 0.9f; headSpin.y *= 0.9f; headSpin.z *= 0.9f
+        }
+        // Blood from the neck, strong at first, then less.
+        if (fountain > 0f) {
+            fountain -= dt
+            val neck = body.pos[Ragdoll.NECK]
+            val out = (neck - body.pos[Ragdoll.CHEST]).normalized()
+            val n = (2 + (fountain / FOUNTAIN_S * 4f)).toInt()
+            for (i in 0 until n) {
+                if (drops.size >= MAX_DROPS) drops.removeAt(0)
+                val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * 0.9f
+                drops.add(Drop(neck + out * 0.03f, out * (1.2f + 1.6f * fountain / FOUNTAIN_S) + spread, 0.005f + rnd.nextFloat() * 0.009f))
+            }
+        }
     }
 
     /** A spray from a hard hit at [at] (on the part), toward the side the hand came from and onward with it. */
@@ -194,12 +327,14 @@ class RobotScene(
         val chestC = (p[Ragdoll.CHEST] * 0.6f + p[Ragdoll.NECK] * 0.4f) - up * 0.02f
         draw(box, viewProj, chestC, right, up, back, 0.17f, 0.15f, 0.105f)
         draw(box, viewProj, p[Ragdoll.PELVIS] + up * 0.02f, right, up, back, 0.13f, 0.08f, 0.09f)
-        // The head: its own up toward the head point, a little rounded block.
-        val hUp0 = p[Ragdoll.HEAD] - p[Ragdoll.NECK]
-        val hUp = (hUp0 - right * hUp0.dot(right)).normalized()
-        val hBack = right.cross(hUp)
+        // The head: its own up toward the head point, a little rounded block; off, it keeps its own tumbling axes.
+        val hX: Vec3; val hUp: Vec3; val hBack: Vec3
+        if (body.headOff) { hX = headX; hUp = headY; hBack = headZ } else {
+            val hUp0 = p[Ragdoll.HEAD] - p[Ragdoll.NECK]
+            hUp = (hUp0 - right * hUp0.dot(right)).normalized(); hX = right; hBack = right.cross(hUp)
+        }
         val headC = p[Ragdoll.HEAD]
-        draw(box, viewProj, headC, right, hUp, hBack, 0.095f, 0.11f, 0.1f)
+        draw(box, viewProj, headC, hX, hUp, hBack, 0.095f, 0.11f, 0.1f)
         // Limbs: upper and lower plates.
         limb(viewProj, Ragdoll.L_SHOULDER, Ragdoll.L_ELBOW, 0.047f)
         limb(viewProj, Ragdoll.R_SHOULDER, Ragdoll.R_ELBOW, 0.047f)
@@ -228,10 +363,43 @@ class RobotScene(
         val awake = if (body.state == Ragdoll.State.OUT) 0.25f else 1f
         pr.f3("uBase", 0.02f, 0.05f, 0.08f); pr.f3("uBase2", 0.02f, 0.05f, 0.08f); pr.f1("uSpec", 0.9f); pr.f1("uShine", 60f)
         pr.f3("uGlow", 0.2f * awake, 0.75f * awake, 1f * awake)
-        draw(box, viewProj, headC - hBack * 0.085f + hUp * 0.015f, right, hUp, hBack, 0.075f, 0.03f, 0.03f)
+        draw(box, viewProj, headC - hBack * 0.085f + hUp * 0.015f, hX, hUp, hBack, 0.075f, 0.03f, 0.03f)
         draw(sphere, viewProj, chestC - back * 0.1f + up * 0.04f, right, up, back, 0.03f, 0.03f, 0.012f)
         pr.f3("uGlow", 0f, 0f, 0f)
+        // Where the head was cut: raw red on the neck and under the head.
+        if (body.headOff) {
+            pr.f3("uBase", 0.45f, 0.02f, 0.03f); pr.f3("uBase2", 0.45f, 0.02f, 0.03f); pr.f1("uSpec", 0.7f); pr.f1("uShine", 40f)
+            val neckUp = (p[Ragdoll.NECK] - p[Ragdoll.CHEST]).normalized()
+            val nx = (if (kotlin.math.abs(neckUp.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)).cross(neckUp).normalized()
+            draw(sphere, viewProj, p[Ragdoll.NECK] + neckUp * 0.02f, nx, neckUp, nx.cross(neckUp), 0.04f, 0.012f, 0.04f)
+            draw(sphere, viewProj, headC - hUp * 0.105f, hX, hUp, hBack, 0.05f, 0.012f, 0.05f)
+        }
+        drawSword(pr, viewProj)
         drawBlood(pr, viewProj)
+    }
+
+    /** The sword: a bright steel blade, a gold guard and pommel, a dark grip; on its stand, a soft blue ring below. */
+    private fun drawSword(pr: Program, viewProj: FloatArray) {
+        val s = sword
+        val at = s.pos
+        // Blade: a long thin rounded slab from the guard to the tip.
+        pr.f3("uBase", 0.78f, 0.81f, 0.86f); pr.f3("uBase2", 0.78f, 0.81f, 0.86f); pr.f1("uSpec", 1.1f); pr.f1("uShine", 90f)
+        val mid = (Sword.GUARD + Sword.TIP) / 2f; val half = (Sword.TIP - Sword.GUARD) / 2f
+        draw(box, viewProj, at + s.y * mid, s.x, s.y, s.z, 0.006f, half, 0.024f)
+        // Guard and pommel: gold.
+        pr.f3("uBase", 0.86f, 0.66f, 0.28f); pr.f3("uBase2", 0.86f, 0.66f, 0.28f); pr.f1("uSpec", 0.9f); pr.f1("uShine", 50f)
+        draw(box, viewProj, at + s.y * (Sword.GUARD - 0.008f), s.x, s.y, s.z, 0.02f, 0.012f, 0.1f)
+        draw(sphere, viewProj, at + s.y * Sword.POMMEL, s.x, s.y, s.z, 0.022f, 0.022f, 0.022f)
+        // Grip: dark wrapped leather.
+        pr.f3("uBase", 0.12f, 0.08f, 0.06f); pr.f3("uBase2", 0.12f, 0.08f, 0.06f); pr.f1("uSpec", 0.2f); pr.f1("uShine", 12f)
+        draw(tube, viewProj, at + s.y * Sword.GRIP_LOW, s.x, s.y, s.z, 0.016f, Sword.GRIP_HIGH - Sword.GRIP_LOW, 0.016f)
+        // Its stand: a glowing ring floating under it.
+        if (s.state == Sword.State.RESTING) {
+            pr.f3("uBase", 0.02f, 0.05f, 0.08f); pr.f3("uBase2", 0.02f, 0.05f, 0.08f); pr.f1("uSpec", 0.5f)
+            pr.f3("uGlow", 0.2f, 0.7f, 1f)
+            draw(sphere, viewProj, at + Vec3(0f, Sword.POMMEL - 0.05f, 0f), Vec3(1f, 0f, 0f), Vec3(0f, 1f, 0f), Vec3(0f, 0f, 1f), 0.07f, 0.006f, 0.07f)
+            pr.f3("uGlow", 0f, 0f, 0f)
+        }
     }
 
     private fun plate(pr: Program) {
@@ -315,6 +483,20 @@ class RobotScene(
         const val HIT_GAIN = 1.15f
         /** One hit per hand per punch. */
         const val HIT_GAP_S = 0.28f
+        /** A hand this near the sword's grip takes it. */
+        const val SWORD_REACH = 0.1f
+        /** The blade's tip this fast (m/s) cuts and strikes; slower, it only touches. */
+        const val CUT_SPEED = 1.3f
+        /** Steps a swing between two frames is checked in. */
+        private const val STEPS = 6
+        /** The blade passing this near the neck takes the head off. */
+        const val NECK_REACH = 0.07f
+        /** A blade's blow is harder than a fist's. */
+        const val BLADE_GAIN = 1.4f
+        /** After the head came off, a whole robot stands again after this long (seconds). */
+        const val RESPAWN_S = 6f
+        /** Blood from the neck this long after the cut. */
+        const val FOUNTAIN_S = 1.8f
         /** Hits this hard draw blood. */
         const val BLEED_SPEED = 1.1f
         const val MAX_DROPS = 160

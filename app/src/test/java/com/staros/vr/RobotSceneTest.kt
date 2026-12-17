@@ -5,6 +5,7 @@ import com.staros.vr.input.HandPose
 import com.staros.vr.input.Pointer
 import com.staros.vr.ui.Ragdoll
 import com.staros.vr.ui.RobotScene
+import com.staros.vr.ui.Sword
 import com.staros.vr.vr.Vec3
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,7 +21,7 @@ class RobotSceneTest {
     private fun hand(at: Vec3) = HandPose(true).also { h -> for (i in 0 until HandMath.COUNT) h.points[i].set(at) }
 
     private fun scene(hits: MutableList<Float> = ArrayList()) =
-        RobotScene({ throw IllegalStateException("no GL in tests") }, floor) { hits.add(it) }.also {
+        RobotScene({ throw IllegalStateException("no GL in tests") }, floor) { h, cut -> hits.add(if (cut) -h else h) }.also {
             // In front of you (yaw 0 = straight ahead), facing you.
             it.place(Vec3(0f, 0f, -0.6f), 0f)
         }
@@ -85,5 +86,69 @@ class RobotSceneTest {
         right.pressed = false
         s.update(1f / 60f, listOf(hand(at)), left, right, head)
         assertTrue(!s.body.held)
+    }
+
+    /** A fist at [p] whose knuckles run along x: a sword in it points along +x, its edge forward (−z). */
+    private fun fist(p: Vec3) = HandPose(true).also { h ->
+        for (i in 0 until HandMath.COUNT) h.points[i].set(p)
+        h.points[HandMath.INDEX_MCP].set(p + Vec3(0.04f, 0f, 0f))
+        h.points[HandMath.PINKY_MCP].set(p + Vec3(-0.04f, 0f, 0f))
+        h.points[HandMath.MIDDLE_MCP].set(p + Vec3(0.013f, 0f, -0.01f))
+        h.points[HandMath.WRIST].set(p + Vec3(0f, 0f, 0.08f))
+    }
+
+    /** Takes the sword from its stand with the right hand at [at]. */
+    private fun takeSword(s: RobotScene, at: Vec3) {
+        s.placeSword(at)
+        right.pressed = true; right.fist = true
+        s.update(1f / 60f, listOf(fist(at)), left, right, head)
+        assertEquals(Sword.State.HELD, s.sword.state)
+        assertEquals(1, s.sword.heldBy)
+    }
+
+    @Test fun aFastSwingThroughTheNeckTakesTheHeadOff() {
+        val hits = ArrayList<Float>()
+        val s = scene(hits)
+        repeat(20) { s.update(1f / 60f, emptyList(), left, right, head) }
+        val neckY = (s.body.pos[Ragdoll.NECK].y + s.body.pos[Ragdoll.HEAD].y) / 2f
+        // The hilt to the left at neck height, the blade reaching across in front of it ...
+        val hilt = Vec3(-0.5f, neckY, -0.3f)
+        takeSword(s, hilt)
+        // ... swept back through the neck in a tenth of a second.
+        for (k in 1..6) { hilt.z -= 0.1f; s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue("the head is off", s.body.headOff)
+        assertTrue("a cut was heard", hits.any { it < 0f })
+        // It drops; the head lies apart from the body.
+        repeat(120) { s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue(s.body.headHeight() < 0.3f)
+        assertTrue((s.body.pos[Ragdoll.HEAD] - s.body.pos[Ragdoll.NECK]).length() > 0.2f)
+        // A while later a whole one stands there again.
+        repeat((RobotScene.RESPAWN_S * 60).toInt()) { s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue(!s.body.headOff)
+        repeat(60) { s.update(1f / 60f, emptyList(), left, right, head) }
+        assertTrue(s.body.headHeight() > 1.3f)
+    }
+
+    @Test fun aSlowBladeDoesNotCut() {
+        val s = scene()
+        repeat(20) { s.update(1f / 60f, emptyList(), left, right, head) }
+        val neckY = (s.body.pos[Ragdoll.NECK].y + s.body.pos[Ragdoll.HEAD].y) / 2f
+        val hilt = Vec3(-0.5f, neckY, -0.3f)
+        takeSword(s, hilt)
+        // The same path, slowly (0.6 m/s): it only touches.
+        for (k in 1..60) { hilt.z -= 0.01f; s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue(!s.body.headOff)
+    }
+
+    @Test fun letGoTheSwordFallsAndGoesBackToItsStand() {
+        val s = scene()
+        val at = Vec3(0.3f, -0.4f, -0.4f)
+        takeSword(s, at)
+        right.pressed = false; right.fist = false
+        repeat(30) { s.update(1f / 60f, listOf(fist(at)), left, right, head) }
+        assertTrue(s.sword.state == Sword.State.DROPPED)
+        repeat(((Sword.RETURN_S + Sword.RETURN_TRIP_S + 2f) * 60).toInt()) { s.update(1f / 60f, emptyList(), left, right, head) }
+        assertEquals(Sword.State.RESTING, s.sword.state)
+        assertEquals(at.x, s.sword.pos.x, 0.01f)
     }
 }

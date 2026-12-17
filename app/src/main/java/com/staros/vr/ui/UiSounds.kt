@@ -34,6 +34,7 @@ class UiSounds(context: Context) {
     private val chessEnd: Int
     private val chessNo: Int
     private val punch: Int
+    private val slash: Int
     @Volatile var enabled = true
 
     init {
@@ -50,6 +51,9 @@ class UiSounds(context: Context) {
         chessEnd = load(dir, "chess_end_v1", tone(listOf(Note(523f, 0f, 0.25f, 0.28f), Note(659f, 0.12f, 0.25f, 0.28f), Note(784f, 0.24f, 0.4f, 0.28f))))
         chessNo = load(dir, "chess_no_v1", tone(listOf(Note(220f, 0f, 0.09f, 0.35f), Note(196f, 0.08f, 0.12f, 0.35f))))
         // A hit on the robot: a deep thud with a knock on top.
+        // The blade through the robot's neck: a bright ring of steel over a heavy cut.
+        slash = load(dir, "slash_v1", tone(listOf(Note(2600f, 0f, 0.05f, 0.22f), Note(1700f, 0.01f, 0.12f, 0.2f), Note(110f, 0f, 0.18f, 0.75f),
+            Note(70f, 0.03f, 0.22f, 0.6f))))
         punch = load(dir, "punch_v1", tone(listOf(Note(95f, 0f, 0.16f, 0.8f), Note(62f, 0f, 0.2f, 0.6f), Note(240f, 0f, 0.05f, 0.35f),
             Note(1300f, 0f, 0.012f, 0.18f))))
     }
@@ -64,6 +68,7 @@ class UiSounds(context: Context) {
     fun chessIllegal() = play(chessNo, 0.35f)
     /** A hit on the robot, louder the harder it was ([speed] m/s). */
     fun punch(speed: Float) = play(punch, (0.35f + speed * 0.18f).coerceAtMost(0.95f))
+    fun slash() = play(slash, 0.9f)
 
     fun release() = pool.release()
 

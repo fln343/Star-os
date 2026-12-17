@@ -47,6 +47,11 @@ class Panel(
     var held = false
     /** You put it where it is (moved or sized it yourself): it stays there instead of coming round with you. */
     var userPlaced = false
+    /**
+     * Only a fingertip at its surface shows it a pointer (a web page): pointing from further away, or the look, sends
+     * it nothing, so a playing video's buttons are not woken over the film by a hand's or head's small shake.
+     */
+    @Volatile var nearHoverOnly = false
 
     val isShown get() = visible && opacity > 0.01f && texture?.hasContent == true
 }

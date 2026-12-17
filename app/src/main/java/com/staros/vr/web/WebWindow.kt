@@ -132,7 +132,7 @@ class WebWindow(
         window.frame = frame
         frame.curved = geo.curved
         frame.actions = window.actions { close() }
-        sys.gl { sys.renderer.input.setFocused(window.panel) }
+        sys.gl { sys.renderer.input.setFocused(window.panel); window.panel.nearHoverOnly = true }
         if (browser && startUrl.isEmpty()) newTab(null) else newTab(startUrl)
         if (game) setGameMode(true)
         app?.note(sys.settings.language)?.let { showNotice(it, seconds = 14f) }

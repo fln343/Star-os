@@ -217,6 +217,15 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         p.hoverPanel = panel; p.hoverU = u; p.hoverV = v
         if (panel == null || p.capture != null) return
         if (p.kind == Pointer.Kind.GAZE && !gazeHovers) return
+        if (panel.nearHoverOnly && !p.touching) {
+            // Was hovering it with a fingertip and drew back: the page sees the pointer leave, once.
+            if (p.hovered) {
+                val host = panel.host; val x = p.lastHoverX; val y = p.lastHoverY
+                post(Runnable { Injector.hover(host, MotionEvent.ACTION_HOVER_EXIT, x, y) })
+                p.hovered = false
+            }
+            return
+        }
         // Both hands over one window: it shows the hover of the hand nearer touching it (a window has one hover).
         val other = if (p === left) right else if (p === right) left else null
         if (other != null && other.active && other.hoverPanel === panel && other.touchGlow > p.touchGlow) return
