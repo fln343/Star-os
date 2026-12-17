@@ -149,9 +149,12 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         private set
     private var arTries = 0
     /** Camera hand tracking: on when the setting is on and the camera is allowed. */
-    val hands = com.staros.vr.input.HandTracker(activity) { q, p ->
-        val h = renderer.headPose; q.x = h.x; q.y = h.y; q.z = h.z; q.w = h.w
-        p.set(renderer.headPosition)
+    val hands = com.staros.vr.input.HandTracker(activity) { timeNs, q, p ->
+        // The head when the picture was taken; before the first drawn frame, the head of now.
+        if (!renderer.headHistory.at(timeNs, q, p)) {
+            val h = renderer.headPose; q.x = h.x; q.y = h.y; q.z = h.z; q.w = h.w
+            p.set(renderer.headPosition)
+        }
     }
     /** SteamVR streamed from the person's own PC (ALVR). */
     val steamVr = com.staros.vr.stream.SteamVr(this)

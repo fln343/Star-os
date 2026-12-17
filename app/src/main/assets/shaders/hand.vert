@@ -11,6 +11,8 @@ out vec3 vNormal;
 out vec3 vWorld;
 out float vFade;
 out float vCrease;
+// Where this point sits on the resting hand: the nails and creases are drawn from it, so they stay on the fingers.
+out vec3 vRest;
 void main() {
     mat4 m = uBones[int(aBone.x + 0.5)] * aWeight.x
            + uBones[int(aBone.y + 0.5)] * aWeight.y
@@ -20,5 +22,6 @@ void main() {
     vNormal = mat3(m) * aNormal;
     vFade = aShade.y;
     vCrease = aShade.x;
+    vRest = aPos;
     gl_Position = uViewProj * w;
 }

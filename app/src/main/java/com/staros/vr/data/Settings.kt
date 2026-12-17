@@ -52,7 +52,6 @@ class Settings(context: Context) {
      * "on" does not stick): with walking always on it showed the camera in the middle of work.
      */
     var boundaryOn: Boolean get() = b("boundaryOn2", false); set(v) = put { putBoolean("boundaryOn2", v) }
-    /** Walking with ARCore (6DoF), when the phone has it. */
     /** Windows come with you when you walk to another spot or room. */
     var windowsFollow: Boolean get() = b("windowsFollow", true); set(v) = put { putBoolean("windowsFollow", v) }
     /**
@@ -63,10 +62,10 @@ class Settings(context: Context) {
     /** Head turns drawn a moment ahead (HeadPredictor). */
     var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
     /**
-     * Off from the start: on the owner's phone the hands work only while walking is off (ARCore's camera
-     * pictures are too dark for them). A new key, so the old "on from the start" does not stick.
+     * Walking with ARCore (6DoF), when the phone has it: on from the start (the owner's choice). ARCore's darker camera
+     * pictures are lifted before the hands are read. A new key, so the old "off from the start" does not stick.
      */
-    var sixDof: Boolean get() = b("sixDof3", false); set(v) = put { putBoolean("sixDof3", v) }
+    var sixDof: Boolean get() = b("sixDof4", true); set(v) = put { putBoolean("sixDof4", v) }
 
     // Performance ("تحسين الأداء")
     var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }

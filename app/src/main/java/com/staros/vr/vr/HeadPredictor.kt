@@ -43,9 +43,14 @@ class HeadPredictor(@Volatile var aheadS: Float = DEFAULT_AHEAD_S) {
         state = State(q, sampleNanos, clockNanos, wx, wy, wz)
     }
 
+    /** The moment the last [predict] stands for (same clock as `clockNanos`): later than the newest sample by the guess. */
+    @Volatile var targetNanos = 0L
+        private set
+
     /** The orientation expected at [nowNanos] plus [aheadS], on the same clock as `clockNanos`. */
     fun predict(nowNanos: Long): Quat {
-        val st = state ?: return Quat()
+        val st = state ?: return Quat().also { targetNanos = nowNanos }
+        targetNanos = st.clockNanos
         val ahead = aheadS
         if (ahead <= 0f) return st.q
         val since = (nowNanos - st.clockNanos) / 1e9f
@@ -55,6 +60,7 @@ class HeadPredictor(@Volatile var aheadS: Float = DEFAULT_AHEAD_S) {
         // Below a slow drift it is jitter: fade the guess in, so starting a turn does not jump.
         val keep = ((rate - STILL_RAD_S) / STILL_RAD_S).coerceIn(0f, 1f)
         if (keep == 0f) return st.q
+        targetNanos = st.clockNanos + (h * keep * 1e9f).toLong()
         val angle = rate * h * keep
         val s = sin(angle / 2f) / rate
         return (st.q * Quat(st.wx * s, st.wy * s, st.wz * s, cos(angle / 2f))).normalized()

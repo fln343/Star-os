@@ -22,6 +22,9 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     /** The rest points (metres), the hand the shape was made around. */
     fun restPoint(i: Int) = Vec3(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2])
 
+    /** The rest points as x, y, z in a row (for the shader's nails and creases). Do not change. */
+    val restFlat: FloatArray get() = rest
+
     /** The left hand: this one seen in a mirror (across x), its triangles turned so they still face outward. */
     fun mirrored(): HandModel {
         val v = vertices.copyOf()

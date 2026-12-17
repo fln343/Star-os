@@ -109,6 +109,7 @@ class Program(vs: String, fs: String, private val name: String, attribs: List<St
     fun f2(n: String, a: Float, b: Float) = GLES30.glUniform2f(loc(n), a, b)
     fun f3(n: String, a: Float, b: Float, c: Float) = GLES30.glUniform3f(loc(n), a, b, c)
     fun f4(n: String, a: Float, b: Float, c: Float, d: Float) = GLES30.glUniform4f(loc(n), a, b, c, d)
+    fun f3v(n: String, v: FloatArray, count: Int) = GLES30.glUniform3fv(loc(n), count, v, 0)
     fun i1(n: String, v: Int) = GLES30.glUniform1i(loc(n), v)
 
     fun release() = GLES30.glDeleteProgram(id)

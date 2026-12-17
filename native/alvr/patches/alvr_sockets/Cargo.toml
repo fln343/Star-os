@@ -1,7 +1,8 @@
 # ALVR's alvr_sockets v20.14.1 (MIT, see LICENSE), unchanged except for this file and KEEPALIVE_TIMEOUT in
-# src/lib.rs: the headset now waits 8 seconds (not 2) without word from the PC before it gives the connection up.
+# src/lib.rs: the headset now waits 20 seconds (not 2) without word from the PC before it gives the connection up.
 # On a phone's Wi-Fi a busy moment can hold the PC's messages back a second or two; that froze the picture for a
-# moment and then dropped the whole connection. Only this client uses it; the PC streamer is untouched.
+# moment and then dropped the whole connection. Only this client uses it; the PC streamer is untouched (it keeps
+# its own 2-second wait for word from the headset, which only the PC side can change).
 [package]
 name = "alvr_sockets"
 version = "20.14.1"

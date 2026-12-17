@@ -10,3 +10,4 @@ captures/
 .cxx/
 .kotlin/
 native/alvr/target/
+__pycache__/

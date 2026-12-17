@@ -92,6 +92,8 @@ class VrRenderer(
     @Volatile var headPose = Quat()
         private set
     val headPosition = Vec3()
+    /** Head poses of the last second, so a camera picture of a hand is placed with the head of its own moment. */
+    val headHistory = HeadHistory()
     /** 0..1 dim of the whole view (fades). */
     var fade = 1f
     /** 0..1 dim of the place only (cinema mode darkens the room, not the screen). */
@@ -301,6 +303,7 @@ class VrRenderer(
         val q = tracker.orientation()
         headPose = q
         updatePosition(q, dt)
+        headHistory.record(tracker.poseTimeNanos, q, headPosition)
         if (!practising && walkabout.update(headPosition, positionTracked, windowsFollow, dt, desktop.nearestTo(headPosition)))
             desktop.setCenter(walkabout.center)
         if (!practising && windowsFollow) {
@@ -576,7 +579,9 @@ class VrRenderer(
 
     /** Draws built hand [slot] (its bones, glow and side). */
     private fun drawHandSlot(slot: Int) {
-        val mesh = handMeshes[if (handRight[slot]) 0 else 1] ?: return
+        val side = if (handRight[slot]) 0 else 1
+        val mesh = handMeshes[side] ?: return
+        handModels[side]?.let { handProg.f3v("uJ", it.restFlat, HandModel.COUNT) }
         handProg.mat4v("uBones", handBones[slot], HandModel.BONES)
         val g = handGlow[slot]
         handProg.f4("uGlow", g[0], g[1], g[2], g[3])

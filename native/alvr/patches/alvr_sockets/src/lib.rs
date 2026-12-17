@@ -17,8 +17,8 @@ pub const LOCAL_IP: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
 pub const CONTROL_PORT: u16 = 9943;
 pub const HANDSHAKE_PACKET_SIZE_BYTES: usize = 56; // this may change in future protocols
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(500);
-// Star OS: 8 s, not 2 (see Cargo.toml): a Wi-Fi hiccup freezes the picture for a moment instead of dropping it.
-pub const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(8);
+// Star OS: 20 s, not 2 (see Cargo.toml): a Wi-Fi hiccup freezes the picture for a moment instead of dropping it.
+pub const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub const MDNS_SERVICE_TYPE: &str = "_alvr._tcp.local.";
 pub const MDNS_PROTOCOL_KEY: &str = "protocol";

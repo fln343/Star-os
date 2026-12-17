@@ -64,11 +64,17 @@ class HeadTracker(context: Context) : SensorEventListener {
         thread = null
     }
 
+    /** The moment the last [orientation] stands for ([SystemClock.elapsedRealtimeNanos]; ahead of now when guessed ahead). */
+    @Volatile var poseTimeNanos = 0L
+        private set
+
     /** Head orientation in the GL world, recentered and including snap turns. */
     fun orientation(): Quat {
-        devLook?.let { return it }
+        val clock = SystemClock.elapsedRealtimeNanos()
+        devLook?.let { poseTimeNanos = clock; return it }
         // Tilt from gravity alone is too noisy to run ahead of.
-        val now = if (quality == Quality.TILT_ONLY) raw else predictor.predict(SystemClock.elapsedRealtimeNanos())
+        val now = if (quality == Quality.TILT_ONLY) raw else predictor.predict(clock)
+        poseTimeNanos = if (quality == Quality.TILT_ONLY) clock else predictor.targetNanos
         val q = VrMath.applyRecenter(now, yawOffset)
         val t = turnYaw
         val turned = if (t == 0f) q else (Quat.axisAngle(0f, 1f, 0f, t) * q).normalized()

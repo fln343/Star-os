@@ -289,9 +289,12 @@ class HandInput(private val router: InputRouter) {
     }
 
     companion object {
-        /** A hand not seen for this long is gone (it fades out after [HOLD_S]: a moment's miss is no gap). */
-        const val LOST_NS = 550_000_000L
-        const val HOLD_S = 0.2f
+        /**
+         * A hand not seen for this long is gone (it fades out after [HOLD_S]: a moment's miss is no gap). Counted from
+         * the moment its last picture was taken, which is some 40–60 ms before the app gets the picture.
+         */
+        const val LOST_NS = 600_000_000L
+        const val HOLD_S = 0.25f
         /** A hand found fades in over this long. */
         const val FADE_IN_S = 0.12f
         /** A closed hand grabs after this long (a quick bend of the finger to tap is not a grab). */

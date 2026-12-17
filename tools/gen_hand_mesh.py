@@ -34,11 +34,12 @@ J = np.array([
     [0.030, 0.079, -0.005], [0.037, 0.111, -0.005], [0.041, 0.130, -0.005], [0.044, 0.149, -0.006],
 ])
 FINGERS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]
-RAD = [[0.0134, 0.0119, 0.0108, 0.0096],
-       [0.0106, 0.0098, 0.0090, 0.0083],
-       [0.0109, 0.0101, 0.0093, 0.0085],
-       [0.0103, 0.0095, 0.0088, 0.0080],
-       [0.0092, 0.0085, 0.0078, 0.0071]]
+# Fingertips nearly as full as the last joint (a round pad, not a point).
+RAD = [[0.0134, 0.0119, 0.0108, 0.0104],
+       [0.0106, 0.0098, 0.0090, 0.0087],
+       [0.0109, 0.0101, 0.0093, 0.0090],
+       [0.0103, 0.0095, 0.0088, 0.0085],
+       [0.0092, 0.0085, 0.0078, 0.0076]]
 ARM = 0.10
 # The body's cross-section along y (metres): half width, half thickness, squareness (2 = oval, higher = flatter
 # sides) and middle across, at each height; smoothed between them.
@@ -53,8 +54,8 @@ PROFILE_Y = _Y
 PROFILE = _profile()
 # Where the palm's body ends, just under the knuckles (the knuckles and fingers carry on from there).
 PALM_TOP = 0.084
-# Blur of the shape's field, in grid steps.
-SOFTEN = 1.1
+# Blur of the shape's field (metres): where the shapes meet there is neither a seam nor a swelling.
+SOFTEN_M = 0.004
 # How strongly a bone lets go of what lies behind its start and beyond its end (see weights).
 BEHIND = 2.5
 BEYOND = 2.5
@@ -164,15 +165,15 @@ def weights(v):
     return top, tw
 
 
-def build(voxel=0.0036):
+def build(voxel=0.0028):
     lo = np.array([-0.085, -ARM - 0.02, -0.03])
     hi = np.array([0.065, 0.205, 0.03])
     xs = np.arange(lo[0], hi[0], voxel)
     ys = np.arange(lo[1], hi[1], voxel)
     zs = np.arange(lo[2], hi[2], voxel)
     G = np.stack(np.meshgrid(xs, ys, zs, indexing="ij"), -1).reshape(-1, 3)
-    # Softened a little (about 4 mm) so where the shapes meet there is neither a seam nor a swelling.
-    vol = gaussian_filter(sdf(G).reshape(len(xs), len(ys), len(zs)), SOFTEN)
+    # A fine grid (smooth shading up close) softened by about 4 mm.
+    vol = gaussian_filter(sdf(G).reshape(len(xs), len(ys), len(zs)), SOFTEN_M / voxel)
     v, f, n, _ = measure.marching_cubes(vol, 0.0, spacing=(voxel, voxel, voxel))
     v = v + lo
     # Normals out of the hand (the field grows outward).
