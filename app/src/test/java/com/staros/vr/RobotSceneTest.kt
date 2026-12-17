@@ -152,14 +152,17 @@ class RobotSceneTest {
         assertEquals(at.x, s.sword.pos.x, 0.01f)
     }
 
-    @Test fun everyPunchBleedsALittleAndLeavesAMark() {
+    @Test fun everyPunchBleedsAndLeavesAMark() {
         val s = scene()
         repeat(30) { s.update(1f / 60f, emptyList(), left, right, head) }
-        // A light punch to the chest (about 1 m/s): it reels, a few drops, a mark stays on it.
+        // A light punch to the chest (about 1 m/s): it reels, blood flies, a mark stays on it.
         val chest = s.body.pos[Ragdoll.CHEST].copy3() + Vec3(0f, 0f, Ragdoll.RADIUS[Ragdoll.CHEST])
         for (k in 0..6) s.update(1f / 60f, listOf(hand(chest + Vec3(0f, 0f, 0.1f - 0.017f * k))), left, right, head)
-        assertTrue(s.dropCount in 1..12)
-        assertEquals(1, s.woundCount)
+        assertTrue("blood flies: ${s.dropCount}", s.dropCount >= 8)
+        assertTrue("marks on it: ${s.woundCount}", s.woundCount >= 1)
+        // It drips and the drops land: stains on the floor.
+        repeat(120) { s.update(1f / 60f, emptyList(), left, right, head) }
+        assertTrue(s.stainCount > 0)
         assertEquals(Ragdoll.State.STANDING, s.body.state)
     }
 
@@ -180,5 +183,27 @@ class RobotSceneTest {
         assertTrue("it is not down for good", !s.body.downForGood)
         repeat(60) { s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
         assertTrue("standing: head at ${s.body.headHeight()}, ${s.body.state}", s.body.headHeight() > 1.2f)
+    }
+
+    /** The arena (games section): it stands in reach where you look, the sword at hand height; a new one is clean. */
+    @Test fun theArenaPlacesItAndANewOneIsWholeAndClean() {
+        val s = scene()
+        s.placeNear(head, six = false, robotYaw = 0.5f, swordYaw = -0.4f)
+        val base = s.body.base
+        assertEquals(RobotScene.ROBOT_REACH_M, kotlin.math.sqrt(base.x * base.x + base.z * base.z), 0.01f)
+        // Yaw grows to the left: 0.5 is ahead and to the left (−x).
+        assertTrue(base.x < 0f && base.z < 0f)
+        assertEquals(head.y - RobotScene.SWORD_DROP_M, s.sword.pos.y, 0.02f)
+        assertTrue(s.sword.pos.x > 0f)
+        // Punch it till it bleeds and cut its head off, then a new one.
+        repeat(10) { s.update(1f / 60f, emptyList(), left, right, head) }
+        punch(s, s.body.pos[Ragdoll.CHEST].copy3() + (head - s.body.pos[Ragdoll.CHEST]).normalized() * Ragdoll.RADIUS[Ragdoll.CHEST])
+        s.body.sever(0, 0f, Vec3(0f, 0f, -2f))
+        repeat(60) { s.update(1f / 60f, emptyList(), left, right, head) }
+        assertTrue("blood: ${s.dropCount} drops, ${s.stainCount} stains", s.dropCount + s.stainCount > 0)
+        s.fresh()
+        assertTrue(!s.body.headOff && !s.body.cutAny)
+        assertEquals(0, s.dropCount); assertEquals(0, s.stainCount); assertEquals(0, s.woundCount)
+        assertEquals(Sword.State.RESTING, s.sword.state)
     }
 }

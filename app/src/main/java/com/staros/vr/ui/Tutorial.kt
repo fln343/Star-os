@@ -33,12 +33,8 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         fun startBoardDistance(sixDof: Boolean) = if (sixDof) 3.2f else 2.3f
         /** The robot stands this far to the left of where you first looked (yaw grows to the left) ... */
         const val ROBOT_YAW = 0.6f
-        /** ... and this far away: in reach when you cannot walk, a step away when you can. */
-        fun robotDistance(sixDof: Boolean) = if (sixDof) 0.9f else 0.55f
-        /** The sword's stand: a little left of where you first looked, in reach, below your eyes. */
+        /** ... and the sword's stand a little left of where you first looked. */
         const val SWORD_YAW = 0.3f
-        const val SWORD_DROP = 0.38f
-        fun swordDistance(sixDof: Boolean) = if (sixDof) 0.6f else 0.42f
         /** The practice board: within reach, touched with a fingertip. */
         const val BOARD_DISTANCE = 0.6f
         /** How far in front the cube waits: a few steps when you can walk to it, in reach when you cannot. */
@@ -140,15 +136,8 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
                 sys.main.post { if (cut) sys.sounds.slash() else sys.sounds.punch(hard) }
             }
             r.blood = blood
-            val six = sys.renderer.positionTracked
-            val yaw = boardYaw + ROBOT_YAW
-            val head = sys.renderer.headPosition
-            val d = robotDistance(six)
-            r.place(Vec3(head.x - kotlin.math.sin(yaw) * d, 0f, head.z - kotlin.math.cos(yaw) * d), yaw)
             // The sword floats on its stand between you and the robot, its grip at hand height, in reach.
-            val sy = boardYaw + SWORD_YAW
-            val sd = swordDistance(six)
-            r.placeSword(Vec3(head.x - kotlin.math.sin(sy) * sd, head.y - SWORD_DROP, head.z - kotlin.math.cos(sy) * sd))
+            r.placeNear(sys.renderer.headPosition, sys.renderer.positionTracked, boardYaw + ROBOT_YAW, boardYaw + SWORD_YAW)
             sys.renderer.layers.add(r)
             robot = r
         }

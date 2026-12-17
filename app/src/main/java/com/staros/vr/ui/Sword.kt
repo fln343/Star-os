@@ -51,6 +51,9 @@ class Sword(val floorY: Float) {
     /** How near [p] is to the blade. */
     fun bladeDistance(p: Vec3): Float = segmentDistance(p, base(), tip())
 
+    /** Back on its stand now, whatever it was doing. */
+    fun release() = toStand()
+
     /** Taken in hand [side] (0 left, 1 right). */
     fun take(side: Int) { state = State.HELD; heldBy = side; stateTime = 0f; openFor = 0f }
 

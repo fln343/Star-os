@@ -2,7 +2,7 @@ package com.staros.vr.apps
 
 /**
  * What you opened last, for the home's "كمّل من حيث وقفت". Keys: "web:<catalog id>",
- * "site:<url>", "app:<package>", "chess", "steamvr", "roblox". Kept on the phone only, with the
+ * "site:<url>", "app:<package>", "chess", "robot", "steamvr", "roblox". Kept on the phone only, with the
  * time it was opened; nothing is sent anywhere.
  */
 object RecentApps {

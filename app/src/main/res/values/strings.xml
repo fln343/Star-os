@@ -384,6 +384,11 @@
 
     <!-- 3D chess -->
     <string name="chess_tile">شطرنج 3D</string>
+    <string name="robot_tile">حلبة الروبوت</string>
+    <string name="robot_how">الروبوت قدامك: بوكسه وينزف، امسكه بالقرصة وارمه، وخذ السيف اللي على يمينك وقطّعه. يقوم روبوت جديد لحاله.</string>
+    <string name="robot_blood">الدم</string>
+    <string name="robot_new">روبوت جديد</string>
+    <string name="robot_leave">خروج</string>
     <string name="chess_title">شطرنج 3D</string>
     <string name="chess_tab_play">المباراة</string>
     <string name="chess_tab_new">مباراة جديدة</string>

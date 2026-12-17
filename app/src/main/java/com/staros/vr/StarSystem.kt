@@ -729,6 +729,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         starVrIntro?.follow(renderer.headPose)
         tutorial?.glFrame(dt)
         chess?.glFrame(dt)
+        robotGame?.glFrame(dt)
         // Gamepad: left stick scrolls whatever you look at.
         val sy = stickY; val sx = stickX
         if (abs(sy) > 0.22f || abs(sx) > 0.22f) {
@@ -1083,6 +1084,24 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     /** 3D chess: the board on a table in front of you and its window above it. */
+    /** The robot arena (games section): the practice robot and its sword, wherever you are. */
+    var robotGame: com.staros.vr.ui.RobotGame? = null
+        private set
+
+    fun openRobot() {
+        if (tutorial != null) return
+        stepHomeAside()
+        noteOpened("robot")
+        val open = robotGame?.takeIf { it.window.isOpen }
+        if (open != null) { open.bringToFront(); return }
+        robotGame = com.staros.vr.ui.RobotGame(this)
+    }
+
+    internal fun onRobotClosed(g: com.staros.vr.ui.RobotGame) {
+        if (robotGame === g) robotGame = null
+        if (webWindows.isEmpty() && ::home.isInitialized && tutorial == null && boot == null) home.window.setVisible(true)
+    }
+
     fun openChess() {
         stepHomeAside()
         noteOpened("chess")

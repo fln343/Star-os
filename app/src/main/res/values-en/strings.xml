@@ -381,6 +381,11 @@
 
     <!-- 3D chess -->
     <string name="chess_tile">3D Chess</string>
+    <string name="robot_tile">Robot arena</string>
+    <string name="robot_how">The robot is in front of you: box it and it bleeds, pinch it and throw it, and take the sword on your right to cut it apart. A new robot stands up by itself.</string>
+    <string name="robot_blood">Blood</string>
+    <string name="robot_new">New robot</string>
+    <string name="robot_leave">Leave</string>
     <string name="chess_title">3D Chess</string>
     <string name="chess_tab_play">Game</string>
     <string name="chess_tab_new">New game</string>

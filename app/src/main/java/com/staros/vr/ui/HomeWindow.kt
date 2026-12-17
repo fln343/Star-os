@@ -414,6 +414,7 @@ class HomeWindow(private val sys: StarSystem) {
             Item(key, a.label, null, a.icon) { launch(a) }
         }
         key == "chess" -> Item(key, ctx.getString(R.string.chess_tile), null, ChessWindow.icon(ctx, ctx.dp(96))) { sys.openChess() }
+        key == "robot" -> Item(key, ctx.getString(R.string.robot_tile), null, RobotGame.icon(ctx, ctx.dp(96))) { sys.openRobot() }
         key == "steamvr" -> Item(key, ctx.getString(R.string.steamvr_tile), "store.steampowered.com", null) { sys.openSteamVr(roblox = false) }
         key == "roblox" -> Item(key, ctx.getString(R.string.roblox_tile), "roblox.com", null) { sys.openSteamVr(roblox = true) }
         key == "starvr" -> Item(key, ctx.getString(R.string.menu_starvr), null, starBitmap()) { show(Page.STARVR) }
@@ -728,7 +729,7 @@ class HomeWindow(private val sys: StarSystem) {
         val play = ArrayList<Item>()
         // The approved order: Xbox, SteamVR, Roblox, 3D chess, Star VR, Chess.com.
         play += web(HomeSections.PLAY_WEB)
-        listOf("steamvr", "roblox", "chess").mapNotNullTo(play) { item(it) }
+        listOf("steamvr", "roblox", "chess", "robot").mapNotNullTo(play) { item(it) }
         play += Item("starvr", ctx.getString(R.string.menu_starvr), null, starBitmap()) { show(Page.STARVR) }
         play += web(listOf("chess"))
         // Xbox games you played go straight into the game (Xbox's real icon, the game's name).

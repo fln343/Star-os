@@ -42,6 +42,8 @@ class RobotScene(
     private val lastBase = Vec3(); private val lastTip = Vec3(); private var bladeSeen = false
     private val tipVel = Vec3()
     private val partHitS = FloatArray(Ragdoll.MAX_POINTS) { -9f }
+    /** How bloody the blade is (0 clean .. 1): cuts and blows wet it; it slowly dries off. */
+    private var bladeBlood = 0f
     @Volatile var blood = true
     @Volatile var visible = true
 
@@ -49,6 +51,8 @@ class RobotScene(
     private var sphere: Mesh? = null
     private var tube: Mesh? = null
     private var box: Mesh? = null
+    /** A small, plain ball for blood (many are drawn). */
+    private var blob: Mesh? = null
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
     private var accum = 0f
@@ -66,13 +70,20 @@ class RobotScene(
     private var time = 0f
 
     private class Drop(val pos: Vec3, val vel: Vec3, val size: Float)
-    private class Stain(val pos: Vec3, var radius: Float, val grow: Float, var age: Float, val seed: Float)
+    /**
+     * Blood on the floor: a splat stretched [stretch] times along [angle] (the way the drop was going), growing by
+     * [grow] m/s up to [most] (a pool), darkening as it dries.
+     */
+    private class Stain(val pos: Vec3, var radius: Float, val grow: Float, val most: Float, var age: Float, val angle: Float, val stretch: Float)
     private val drops = ArrayList<Drop>()
     /** Blood from a cut: at [point], away from [from] (−1: any way up), for [left] more seconds. */
-    private class Fountain(val point: Int, val from: Int, var left: Float)
+    private class Fountain(val point: Int, val from: Int, var left: Float) { var pooled = false }
+    /** A cut that has stopped spurting goes on dripping a while: point [point], for [left] more seconds. */
+    private class Dripper(val point: Int, var left: Float)
+    private val drippers = ArrayList<Dripper>()
     private val fountains = ArrayList<Fountain>()
     /** A blood mark on a part, its direction from the part's middle in the trunk's axes. */
-    private class Wound(val part: Int, val dir: Vec3, val size: Float)
+    private class Wound(val part: Int, val dir: Vec3, val size: Float, var drip: Float)
     private val wounds = ArrayList<Wound>()
     private val stains = ArrayList<Stain>()
     private var poolDone = false
@@ -85,6 +96,24 @@ class RobotScene(
 
     /** The sword's stand: the middle of its grip floats at [at]. */
     fun placeSword(at: Vec3) = sword.setStand(at)
+
+    /**
+     * Stands it near you ([head], your eyes): the robot at [robotYaw], the sword on its stand at [swordYaw] (yaws as
+     * for windows, growing to the left), in reach when you cannot walk ([six] false), a step away when you can.
+     */
+    fun placeNear(head: Vec3, six: Boolean, robotYaw: Float, swordYaw: Float) {
+        val d = if (six) ROBOT_STEP_M else ROBOT_REACH_M
+        place(Vec3(head.x - sin(robotYaw) * d, 0f, head.z - cos(robotYaw) * d), robotYaw)
+        val sd = if (six) SWORD_STEP_M else SWORD_REACH_M
+        placeSword(Vec3(head.x - sin(swordYaw) * sd, head.y - SWORD_DROP_M, head.z - cos(swordYaw) * sd))
+    }
+
+    /** A whole new robot where the first one stood; the sword back on its stand; the floor clean. */
+    fun fresh() {
+        body.stand(spawnAt, spawnYaw + PI.toFloat())
+        fountains.clear(); wounds.clear(); drippers.clear(); drops.clear(); stains.clear()
+        sword.release(); bladeBlood = 0f
+    }
 
     /**
      * Once a frame: your hands hit, grab and throw it; it moves; blood flies and settles. [shown] are the drawn hands
@@ -155,6 +184,7 @@ class RobotScene(
         }
         sword.step(step)
         blade(step)
+        bladeBlood = (bladeBlood - step / BLADE_DRY_S).coerceAtLeast(0f)
         accum += step
         var n = 0
         while (accum >= Ragdoll.DT && n < 10) { body.step(); accum -= Ragdoll.DT; n++ }
@@ -164,7 +194,7 @@ class RobotScene(
         // Some time after the last cut that brought it down (or after its arms are gone), a whole one stands again.
         if ((body.downForGood && body.sinceCut > RESPAWN_S) || (body.cutAny && body.sinceCut > ARMLESS_S)) {
             body.stand(spawnAt, spawnYaw + PI.toFloat())
-            fountains.clear(); wounds.clear()
+            fountains.clear(); wounds.clear(); drippers.clear()
         }
         stepBlood(step)
     }
@@ -217,7 +247,10 @@ class RobotScene(
                     val hard = body.hit(part, tipVel * (0.35f + 0.65f * along) * BLADE_GAIN, knock = false)
                     if (hard > 0f) {
                         onHit(hard, false)
-                        if (blood) { bleed(body.pos[part], b.lerp(t, along), tipVel, hard); wound(part, b.lerp(t, along)) }
+                        if (blood) {
+                            bleed(body.pos[part], b.lerp(t, along), tipVel, hard); wound(part, b.lerp(t, along))
+                            bladeBlood = (bladeBlood + 0.15f).coerceAtMost(1f)
+                        }
                     }
                 }
             }
@@ -239,6 +272,7 @@ class RobotScene(
         val at = body.sever(bone, along, v * 0.6f)
         if (at < 0) return false
         onHit(v.length(), true)
+        if (blood) bladeBlood = (bladeBlood + 0.5f).coerceAtMost(1f)
         if (blood) {
             bleed(p[at], p[at] - v.normalized() * 0.1f, v, maxOf(v.length(), 2.5f))
             // Both sides of the cut bleed a while: the body's stump and the piece that came off.
@@ -267,21 +301,31 @@ class RobotScene(
         }
     }
 
-    /** Blood from each cut, strong at first, then less: from the body's stump away from the trunk, from a piece anyhow. */
+    /**
+     * Blood from each cut: it spurts with the beat, strong at first, then weaker, from the body's stump away from the
+     * trunk (a piece bleeds anyhow); a stump lying near the floor pools.
+     */
     private fun stepFountains(dt: Float) {
         val it = fountains.iterator()
         while (it.hasNext()) {
             val f = it.next()
             f.left -= dt
-            if (f.left <= 0f) { it.remove(); continue }
+            if (f.left <= 0f) { it.remove(); drippers.add(Dripper(f.point, STUMP_DRIP_S)); continue }
             val at = body.pos[f.point]
             val out = if (f.from >= 0) (at - body.pos[f.from]).normalized() else Vec3(rnd.nextFloat() - 0.5f, 1f, rnd.nextFloat() - 0.5f).normalized()
             val strong = f.left / FOUNTAIN_S
-            val n = (1 + strong * 4f).toInt()
+            // A spurt every beat, a trickle between.
+            val beat = sin(time * BEAT * 2f * PI.toFloat()).let { if (it > 0.55f) 1f else 0.25f }
+            val n = ((1 + strong * 7f) * beat).toInt().coerceAtLeast(1)
             for (i in 0 until n) {
                 if (drops.size >= MAX_DROPS) drops.removeAt(0)
-                val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * 0.9f
-                drops.add(Drop(at + out * 0.03f, out * (0.8f + 1.8f * strong) + spread, 0.005f + rnd.nextFloat() * 0.009f))
+                val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * (0.5f + 0.6f * (1f - beat))
+                drops.add(Drop(at + out * 0.03f, out * ((0.6f + 2.4f * strong) * beat) + spread, 0.004f + rnd.nextFloat() * 0.011f))
+            }
+            // Near the floor: a pool spreads under it.
+            if (at.y < body.floorY + 0.25f && !f.pooled) {
+                f.pooled = true
+                addStain(Vec3(at.x, body.floorY, at.z), 0.04f, POOL_GROW, POOL_MAX, 0f, 1f)
             }
         }
     }
@@ -292,7 +336,13 @@ class RobotScene(
         // Kept in the trunk's own axes, so it turns with the robot as it falls.
         val (rx, ry, rz) = trunkAxes()
         val d = (from - body.pos[part]).normalized()
-        wounds.add(Wound(part, Vec3(d.dot(rx), d.dot(ry), d.dot(rz)), 0.022f + rnd.nextFloat() * 0.02f))
+        wounds.add(Wound(part, Vec3(d.dot(rx), d.dot(ry), d.dot(rz)), 0.03f + rnd.nextFloat() * 0.03f, WOUND_DRIP_S))
+        // A few smaller spatters around it.
+        repeat(2) {
+            if (wounds.size >= MAX_WOUNDS) wounds.removeAt(0)
+            val j = (d + Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * 0.7f).normalized()
+            wounds.add(Wound(part, Vec3(j.dot(rx), j.dot(ry), j.dot(rz)), 0.01f + rnd.nextFloat() * 0.014f, 0f))
+        }
     }
 
     /** The trunk's axes: right across the shoulders, up the spine, back. */
@@ -304,15 +354,20 @@ class RobotScene(
         return Triple(right, up, right.cross(up))
     }
 
-    /** A spray from a hard hit at [at] (on the part), toward the side the hand came from and onward with it. */
+    /**
+     * A spray from a hit at [at] (on the part): heavy drops carried on with the blow, a fine mist, and some that run
+     * down from the wound. Harder hits, more blood.
+     */
     private fun bleed(at: Vec3, from: Vec3, vel: Vec3, hard: Float) {
-        val count = (hard * 6f).toInt().coerceIn(3, 26)
+        val count = (hard * 14f).toInt().coerceIn(8, 60)
         val out = (at - from).normalized()
         for (i in 0 until count) {
             if (drops.size >= MAX_DROPS) drops.removeAt(0)
-            val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() * 0.8f, rnd.nextFloat() - 0.5f) * 2.2f
-            val v = vel * (0.25f + rnd.nextFloat() * 0.25f) + out * (0.6f + rnd.nextFloat()) + spread
-            drops.add(Drop(at + out * 0.05f, v, 0.006f + rnd.nextFloat() * 0.012f))
+            val mist = i % 3 == 0
+            val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() * 0.9f - 0.2f, rnd.nextFloat() - 0.5f) * (if (mist) 3.2f else 1.8f)
+            val v = vel * (0.2f + rnd.nextFloat() * 0.45f) + out * (0.5f + rnd.nextFloat() * 1.4f) + spread
+            val size = if (mist) 0.002f + rnd.nextFloat() * 0.004f else 0.005f + rnd.nextFloat() * 0.014f
+            drops.add(Drop(at + out * 0.05f, v, size))
         }
     }
 
@@ -325,29 +380,76 @@ class RobotScene(
             d.pos.x += d.vel.x * dt; d.pos.y += d.vel.y * dt; d.pos.z += d.vel.z * dt
             if (d.pos.y <= floor + 0.001f) {
                 it.remove()
-                addStain(Vec3(d.pos.x, floor, d.pos.z), d.size * (2.2f + rnd.nextFloat() * 1.6f), 0f)
+                // A splat: stretched the way it was going, the faster the longer, with a few tiny spatters past it.
+                val flat = kotlin.math.sqrt(d.vel.x * d.vel.x + d.vel.z * d.vel.z)
+                val angle = kotlin.math.atan2(d.vel.z, d.vel.x)
+                val stretch = (1f + flat * 0.6f).coerceAtMost(3f)
+                addStain(Vec3(d.pos.x, floor, d.pos.z), d.size * (1.8f + rnd.nextFloat() * 1.4f), 0f, 0f, angle, stretch)
+                if (d.size > 0.009f && flat > 0.8f) repeat(2) {
+                    val k = 0.02f + rnd.nextFloat() * 0.05f
+                    addStain(Vec3(d.pos.x + kotlin.math.cos(angle) * k, floor, d.pos.z + kotlin.math.sin(angle) * k),
+                        d.size * (0.4f + rnd.nextFloat() * 0.5f), 0f, 0f, angle, 1.4f)
+                }
+            }
+        }
+        // Wounds drip a while after the blow.
+        if (blood) {
+            val (rx, ry, rz) = trunkAxes()
+            for (w in wounds) {
+                if (w.drip <= 0f || w.part >= body.count) continue
+                w.drip -= dt
+                if (rnd.nextFloat() < dt * DRIPS_PER_S) {
+                    if (drops.size >= MAX_DROPS) drops.removeAt(0)
+                    val dir = rx * w.dir.x + ry * w.dir.y + rz * w.dir.z
+                    drops.add(Drop(body.pos[w.part] + dir * body.radius[w.part], Vec3(0f, -0.2f, 0f), 0.004f + rnd.nextFloat() * 0.005f))
+                }
+            }
+        }
+        // Cut ends drip on after the spurting stops; the bloody blade drips from its lower end.
+        if (blood) {
+            val dr = drippers.iterator()
+            while (dr.hasNext()) {
+                val d = dr.next()
+                d.left -= dt
+                if (d.left <= 0f || d.point >= body.count) { dr.remove(); continue }
+                if (rnd.nextFloat() < dt * STUMP_DRIPS_PER_S * (0.4f + 0.6f * d.left / STUMP_DRIP_S)) {
+                    if (drops.size >= MAX_DROPS) drops.removeAt(0)
+                    drops.add(Drop(body.pos[d.point] + Vec3(0f, -0.02f, 0f), Vec3(0f, -0.3f, 0f), 0.005f + rnd.nextFloat() * 0.006f))
+                }
+            }
+            if (bladeBlood > 0.08f && sword.state != Sword.State.RESTING && rnd.nextFloat() < dt * bladeBlood * BLADE_DRIPS_PER_S) {
+                if (drops.size >= MAX_DROPS) drops.removeAt(0)
+                val tip = sword.tip(); val base = sword.base()
+                val low = if (tip.y < base.y) tip else base.lerp(tip, 0.6f)
+                drops.add(Drop(low, Vec3(0f, -0.2f, 0f), 0.004f + rnd.nextFloat() * 0.005f))
             }
         }
         // Knocked out and lying still: a pool slowly spreads under its head.
-        if (body.state == Ragdoll.State.OUT && blood) {
-            if (!poolDone && body.headHeight() < 0.3f) {
+        if (body.state == Ragdoll.State.OUT && blood && !body.headOff) {
+            if (!poolDone && body.headHeight() < 0.3f && wounds.isNotEmpty()) {
                 poolDone = true
                 val hp = body.pos[Ragdoll.HEAD]
-                addStain(Vec3(hp.x, floor, hp.z), 0.03f, 0.05f)
+                addStain(Vec3(hp.x, floor, hp.z), 0.03f, POOL_GROW * 0.6f, POOL_MAX * 0.8f, 0f, 1f)
             }
         } else poolDone = false
         val s = stains.iterator()
         while (s.hasNext()) {
             val st = s.next()
             st.age += dt
-            if (st.grow > 0f && st.radius < POOL_MAX) st.radius += st.grow * dt
+            if (st.grow > 0f && st.radius < st.most) st.radius += st.grow * dt
             if (st.age > STAIN_S) s.remove()
         }
     }
 
-    private fun addStain(at: Vec3, radius: Float, grow: Float) {
-        if (stains.size >= MAX_STAINS) stains.removeAt(0)
-        stains.add(Stain(at, radius, grow, 0f, rnd.nextFloat() * 6.28f))
+    private fun addStain(at: Vec3, radius: Float, grow: Float, most: Float, angle: Float, stretch: Float) {
+        if (stains.size >= MAX_STAINS) {
+            // The oldest small one goes first; pools stay.
+            val i = stains.indexOfFirst { it.grow == 0f }
+            stains.removeAt(if (i >= 0) i else 0)
+        }
+        // Each a little above the last, so overlapping ones do not flicker.
+        at.y += 0.0006f + (stains.size % 12) * 0.00012f
+        stains.add(Stain(at, radius, grow, most, 0f, angle, stretch))
     }
 
     override fun glDraw(viewProj: FloatArray, eye: Vec3, dim: Float, light: FloatArray) {
@@ -436,7 +538,7 @@ class RobotScene(
             stump(viewProj, p[Ragdoll.CHEST] - up * 0.06f, -up, 0.08f)
             stump(viewProj, p[Ragdoll.PELVIS] + hipUp * 0.07f, hipUp, 0.08f)
         }
-        pr.f3("uBase", 0.36f, 0.0f, 0.02f); pr.f3("uBase2", 0.36f, 0.0f, 0.02f)
+        pr.f3("uBase", 0.42f, 0.0f, 0.02f); pr.f3("uBase2", 0.42f, 0.0f, 0.02f); pr.f1("uSpec", 0.9f); pr.f1("uShine", 60f)
         for (w in wounds) {
             if (w.part >= body.count) continue
             val d = right * w.dir.x + up * w.dir.y + back * w.dir.z
@@ -452,8 +554,10 @@ class RobotScene(
     private fun drawSword(pr: Program, viewProj: FloatArray) {
         val s = sword
         val at = s.pos
-        // Blade: a long thin rounded slab from the guard to the tip.
-        pr.f3("uBase", 0.78f, 0.81f, 0.86f); pr.f3("uBase2", 0.78f, 0.81f, 0.86f); pr.f1("uSpec", 1.1f); pr.f1("uShine", 90f)
+        // Blade: a long thin rounded slab from the guard to the tip; red with what it has cut.
+        val k = bladeBlood * 0.75f
+        val br = 0.78f + (0.45f - 0.78f) * k; val bg = 0.81f + (0.03f - 0.81f) * k; val bb = 0.86f + (0.04f - 0.86f) * k
+        pr.f3("uBase", br, bg, bb); pr.f3("uBase2", br, bg, bb); pr.f1("uSpec", 1.1f); pr.f1("uShine", 90f)
         val mid = (Sword.GUARD + Sword.TIP) / 2f; val half = (Sword.TIP - Sword.GUARD) / 2f
         draw(box, viewProj, at + s.y * mid, s.x, s.y, s.z, 0.006f, half, 0.024f)
         // Guard and pommel: gold.
@@ -496,20 +600,29 @@ class RobotScene(
 
     private fun drawBlood(pr: Program, viewProj: FloatArray) {
         if (drops.isEmpty() && stains.isEmpty()) return
-        pr.f3("uBase", 0.42f, 0.01f, 0.02f); pr.f3("uBase2", 0.42f, 0.01f, 0.02f); pr.f1("uSpec", 0.8f); pr.f1("uShine", 50f)
-        val x = Vec3(1f, 0f, 0f); val y = Vec3(0f, 1f, 0f); val z = Vec3(0f, 0f, 1f)
-        for (d in drops) draw(sphere, viewProj, d.pos, x, y, z, d.size, d.size * 1.3f, d.size)
-        // Stains: flat on the floor, fading at the end.
+        // Drops in the air: deep red and wet, drawn out along the way they fly.
+        pr.f3("uBase", 0.5f, 0.01f, 0.02f); pr.f3("uBase2", 0.5f, 0.01f, 0.02f); pr.f1("uSpec", 1.0f); pr.f1("uShine", 70f)
+        for (d in drops) {
+            val sp = d.vel.length()
+            val y = if (sp > 1e-3f) d.vel * (1f / sp) else Vec3(0f, 1f, 0f)
+            val x = (if (kotlin.math.abs(y.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)).cross(y).normalized()
+            draw(blob, viewProj, d.pos, x, y, x.cross(y), d.size, d.size * (1f + sp * 0.35f).coerceAtMost(3.5f), d.size)
+        }
+        // On the floor: splats and pools, bright when fresh, darker as they dry, fading at the end.
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
-        pr.f3("uBase", 0.3f, 0.0f, 0.01f); pr.f3("uBase2", 0.3f, 0.0f, 0.01f); pr.f1("uSpec", 0.6f)
+        val up = Vec3(0f, 1f, 0f)
         for (s in stains) {
-            val a = (1f - ((s.age - STAIN_S + 4f) / 4f).coerceIn(0f, 1f)) * 0.92f
+            val a = (1f - ((s.age - STAIN_S + 6f) / 6f).coerceIn(0f, 1f)) * 0.95f
             if (a <= 0.01f) continue
+            val dry = (s.age / DRY_S).coerceIn(0f, 1f)
+            pr.f3("uBase", 0.46f - 0.24f * dry, 0.012f - 0.008f * dry, 0.02f - 0.008f * dry)
+            pr.f3("uBase2", 0.46f - 0.24f * dry, 0.012f - 0.008f * dry, 0.02f - 0.008f * dry)
+            pr.f1("uSpec", 0.9f - 0.6f * dry); pr.f1("uShine", 60f)
             pr.f1("uAlpha", a)
-            val c = cos(s.seed); val sn = sin(s.seed)
-            draw(sphere, viewProj, s.pos, Vec3(c, 0f, sn), y, Vec3(-sn, 0f, c), s.radius, 0.0012f, s.radius * 0.8f)
+            val c = cos(s.angle); val sn = sin(s.angle)
+            draw(blob, viewProj, s.pos, Vec3(c, 0f, sn), up, Vec3(-sn, 0f, c), s.radius * s.stretch, 0.0012f, s.radius)
         }
         pr.f1("uAlpha", 1f)
         GLES30.glDepthMask(true)
@@ -549,11 +662,12 @@ class RobotScene(
         sphere = Mesh(Shapes.sphere(), Shapes.STRIDE, listOf(0 to 3, 1 to 3))
         tube = Mesh(Shapes.tube(), Shapes.STRIDE, listOf(0 to 3, 1 to 3))
         box = Mesh(Shapes.roundBox(), Shapes.STRIDE, listOf(0 to 3, 1 to 3))
+        blob = Mesh(Shapes.sphere(6, 8), Shapes.STRIDE, listOf(0 to 3, 1 to 3))
     }
 
     override fun glRelease() {
-        sphere?.release(); tube?.release(); box?.release()
-        sphere = null; tube = null; box = null; prog = null
+        sphere?.release(); tube?.release(); box?.release(); blob?.release()
+        sphere = null; tube = null; box = null; blob = null; prog = null
     }
 
     /** How many blood marks are on the robot (tests). */
@@ -585,19 +699,41 @@ class RobotScene(
         /** Without its arms but standing, a whole robot comes back after this long. */
         const val ARMLESS_S = 12f
         /** A punch bleeds less than a blade. */
-        const val PUNCH_BLOOD = 0.5f
-        const val MAX_WOUNDS = 40
+        const val PUNCH_BLOOD = 0.6f
+        const val MAX_WOUNDS = 60
         /** A blade's blow is harder than a fist's. */
         const val BLADE_GAIN = 1.4f
         /** After the head came off, a whole robot stands again after this long (seconds). */
         const val RESPAWN_S = 6f
         /** Blood from the neck this long after the cut. */
-        const val FOUNTAIN_S = 1.8f
-        const val MAX_DROPS = 160
-        const val MAX_STAINS = 90
+        const val FOUNTAIN_S = 3.2f
+        /** The beat of a cut's spurts (per second). */
+        const val BEAT = 1.6f
+        const val MAX_DROPS = 260
+        const val MAX_STAINS = 160
+        /** A wound drips this long after the blow, this often. */
+        const val WOUND_DRIP_S = 6f
+        const val DRIPS_PER_S = 2.5f
+        /** How far the robot and the sword's stand are: in reach (no walking), or a step away (walking). */
+        const val ROBOT_REACH_M = 0.55f
+        const val ROBOT_STEP_M = 0.9f
+        const val SWORD_REACH_M = 0.42f
+        const val SWORD_STEP_M = 0.6f
+        /** The sword's grip floats this far below your eyes (hand height). */
+        const val SWORD_DROP_M = 0.38f
+        /** A cut drips this long after it stops spurting, this often; a bloody blade drips up to this often. */
+        const val STUMP_DRIP_S = 14f
+        const val STUMP_DRIPS_PER_S = 3f
+        const val BLADE_DRIPS_PER_S = 5f
+        /** A bloody blade is clean again after this long (seconds). */
+        const val BLADE_DRY_S = 45f
+        /** How fast a pool spreads (m/s). */
+        const val POOL_GROW = 0.03f
+        /** Blood darkens as it dries over this long. */
+        const val DRY_S = 25f
         /** How long a stain stays (seconds), and the largest a pool grows. */
-        const val STAIN_S = 40f
-        const val POOL_MAX = 0.24f
+        const val STAIN_S = 60f
+        const val POOL_MAX = 0.38f
         /** The limbs drawn as plates: (body end, far end) and how thick, with the bone each is (its index in STICKS). */
         private val LIMBS = intArrayOf(
             Ragdoll.L_SHOULDER, Ragdoll.L_ELBOW, 47, Ragdoll.R_SHOULDER, Ragdoll.R_ELBOW, 47,
