@@ -360,6 +360,75 @@ object HandMath {
         }
     }
 
+    /**
+     * A hand drawn a little ahead, where it is going. The camera's picture is some tens of milliseconds old by the time
+     * the hand is found and drawn, so a moving hand trailed behind the real one; this moves it on by its speed times
+     * that age (never more than [MAX_LEAD_S] ahead). It goes still as soon as the hand does, and a jump (a mistaken
+     * find) is not taken for a speed.
+     */
+    class Lead {
+        private val v = Vec3()
+        private val last = Vec3()
+        private var lastNs = 0L
+
+        /** A new picture: the hand's middle [centre] at [timeNs]. */
+        fun observe(centre: Vec3, timeNs: Long) {
+            if (lastNs != 0L) {
+                val dt = (timeNs - lastNs) / 1e9f
+                if (dt in 0.005f..0.25f) {
+                    val inst = (centre - last) * (1f / dt)
+                    if (inst.length() > MAX_SPEED) { v.x = 0f; v.y = 0f; v.z = 0f } else v.set(v.lerp(inst, 0.7f))
+                } else if (dt > 0.25f) { v.x = 0f; v.y = 0f; v.z = 0f }
+            }
+            last.set(centre); lastNs = timeNs
+        }
+
+        /** How far ahead to draw the hand at [nowNs], into [out]. */
+        fun offset(nowNs: Long, out: Vec3) {
+            val age = ((nowNs - lastNs) / 1e9f).coerceIn(0f, MAX_LEAD_S)
+            out.set(v * age)
+        }
+
+        fun reset() { v.x = 0f; v.y = 0f; v.z = 0f; lastNs = 0L }
+
+        companion object {
+            const val MAX_LEAD_S = 0.08f
+            /** Faster than this (m/s) between two pictures is a mistaken find. */
+            const val MAX_SPEED = 4f
+        }
+    }
+
+    /**
+     * Your skin's colour from the camera picture [px] (ARGB, [w] x [h]) at [points] (u, v pairs, 0..1, on the back of
+     * the hand): its tone kept, made bright enough to see in the headset (the camera's picture is often dim). Null when
+     * the picture is too dark to tell or the colour is no skin's (a blue- or green-lit room): keep the colour you had.
+     * Writes into [out] (r, g, b; 0..1).
+     */
+    fun skinTone(px: IntArray, w: Int, h: Int, points: FloatArray, out: FloatArray): FloatArray? {
+        var r = 0L; var g = 0L; var b = 0L; var n = 0
+        var k = 0
+        while (k + 1 < points.size) {
+            val cx = (points[k] * w).toInt(); val cy = (points[k + 1] * h).toInt()
+            for (dy in -2..2) for (dx in -2..2) {
+                val x = cx + dx; val y = cy + dy
+                if (x < 0 || y < 0 || x >= w || y >= h) continue
+                val c = px[y * w + x]
+                r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF; n++
+            }
+            k += 2
+        }
+        if (n == 0) return null
+        val ar = r.toFloat() / n; val ag = g.toFloat() / n; val ab = b.toFloat() / n
+        val top = maxOf(ar, ag, ab)
+        if (top < SKIN_MIN_LIGHT) return null
+        // Skin of every tone is red over blue, and red at least near green.
+        if (ar < ab || ar < ag * 0.9f) return null
+        out[0] = ar / top * SKIN_BRIGHT; out[1] = ag / top * SKIN_BRIGHT; out[2] = ab / top * SKIN_BRIGHT
+        return out
+    }
+    const val SKIN_MIN_LIGHT = 14f
+    const val SKIN_BRIGHT = 0.86f
+
     /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */
     fun aimPoint(p: Array<Vec3>) = (p[THUMB_MCP] + p[INDEX_MCP]) * 0.5f
 

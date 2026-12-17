@@ -561,7 +561,12 @@ class VrRenderer(
             // A pinching (holding) hand is a little more solid (or brighter), so you see that you have hold of something.
             val c = if (solid) (if (handHolding[i]) HAND_REAL_HOLD else HAND_REAL)
                 else if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
-            handProg.f4("uColor", c[0], c[1], c[2], c[3])
+            // The real-hand look in your own skin's colour, once the camera has seen it.
+            val skin = hands?.takeIf { solid && it.skinSeen }?.skin
+            if (skin != null) {
+                val lift = if (handHolding[i]) 1.08f else 1f
+                handProg.f4("uColor", minOf(1f, skin[0] * lift), minOf(1f, skin[1] * lift), minOf(1f, skin[2] * lift), 1f)
+            } else handProg.f4("uColor", c[0], c[1], c[2], c[3])
             handMeshes[i]!!.draw()
         }
         GLES30.glDepthFunc(GLES30.GL_LESS)

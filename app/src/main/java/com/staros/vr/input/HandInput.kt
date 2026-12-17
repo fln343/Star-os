@@ -26,6 +26,11 @@ class HandInput(private val router: InputRouter) {
         val dirNow = Vec3()
         val push = HandMath.PushPress()
         var lastPoseNs = 0L
+        /** Drawn a little ahead of the last picture, where the hand is by now. */
+        val lead = HandMath.Lead()
+        val ahead = Vec3()
+        /** The hand as drawn and used this frame (the last picture's, moved on by [lead]). */
+        val drawn = HandPose(right)
         val pinch = HandMath.Pinch()
         val grip = HandMath.Grip()
         val holdAt = OneEuro3(1.2f, 0.03f)
@@ -50,29 +55,56 @@ class HandInput(private val router: InputRouter) {
     /** Debug builds: hands placed from adb (the emulator has no hand tracking). Always seen while set. */
     @Volatile var devHands: List<HandPose>? = null
 
+    /** The last list of hands taken in (a new list comes with each camera result). */
+    private var lastHands: List<HandPose>? = null
+
     fun update(tracker: HandTracker?, head: Vec3, headQ: Quat, dt: Float) {
         val now = SystemClock.elapsedRealtimeNanos()
         val dev = devHands
         dev?.forEach { it.timeNs = now }
         val hands = dev ?: tracker?.latest ?: emptyList()
+        if (hands !== lastHands) {
+            lastHands = hands
+            take(hands, now)
+        }
         val shown = ArrayList<HandPose>(2)
         for (s in arrayOf(left, right)) {
-            val pose = hands.firstOrNull { it.right == s.right }
-            if (pose != null) { s.pose = pose; s.lastSeenNs = pose.timeNs }
             val fresh = s.pose != null && now - s.lastSeenNs < LOST_NS
             if (!fresh) { lose(s); continue }
             val p = s.pose!!
-            shown.add(p)
-            step(s, p, head, headQ, dt, now)
+            // Moved on to where the hand is by now (the picture is some tens of milliseconds old).
+            s.lead.offset(now, s.ahead)
+            val d = s.drawn
+            for (i in 0 until HandMath.COUNT) d.points[i].set(p.points[i] + s.ahead)
+            d.pinchGap = p.pinchGap; System.arraycopy(p.reach, 0, d.reach, 0, d.reach.size)
+            d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
+            shown.add(d)
+            step(s, d, head, headQ, dt, now)
         }
         visible = shown
+    }
+
+    /** A new camera result: each hand to the side it belongs to (see [HandSides]), the same hand never drawn twice. */
+    private fun take(hands: List<HandPose>, now: Long) {
+        if (hands.isEmpty()) return
+        val fresh = { s: Side -> s.pose != null && now - s.lastSeenNs < LOST_NS }
+        val centres = hands.map { HandMath.palmCentre(it.points) }
+        val sides = HandSides.assign(
+            left.pose?.takeIf { fresh(left) }?.let { HandMath.palmCentre(it.points) },
+            right.pose?.takeIf { fresh(right) }?.let { HandMath.palmCentre(it.points) },
+            centres, hands.map { it.right })
+        for ((i, pose) in hands.withIndex()) {
+            val s = when (sides[i]) { HandSides.LEFT -> left; HandSides.RIGHT -> right; else -> continue }
+            if (s.pose !== pose) s.lead.observe(centres[i], pose.timeNs)
+            s.pose = pose; s.lastSeenNs = pose.timeNs
+        }
     }
 
     private fun lose(s: Side) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.lastPoseNs = 0L
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.lastPoseNs = 0L; s.lead.reset()
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
         s.palmSince = 0L; s.palmFired = false
@@ -135,7 +167,7 @@ class HandInput(private val router: InputRouter) {
 
     companion object {
         /** A hand not seen for this long is gone. */
-        const val LOST_NS = 220_000_000L
+        const val LOST_NS = 350_000_000L
         const val PALM_MS = 1100L
         /** Palm facing this nearly straight up (its normal's height). */
         const val PALM_UP = 0.85f

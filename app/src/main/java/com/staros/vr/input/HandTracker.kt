@@ -128,8 +128,9 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
                 .setMinHandDetectionConfidence(0.5f)
-                .setMinHandPresenceConfidence(0.5f)
-                .setMinTrackingConfidence(0.5f)
+                // Keep a hand through a fast, blurred move instead of losing it for a moment.
+                .setMinHandPresenceConfidence(0.4f)
+                .setMinTrackingConfidence(0.4f)
                 .setResultListener { r, _ -> if (session === s) onResult(r) }
                 .setErrorListener { e ->
                     Log.w(TAG, "hands: ${e.message}")
@@ -243,7 +244,34 @@ class HandTracker(private val context: Context, private val headNow: (Quat, Vec3
     private val depthLeft = HandMath.DepthFilter()
     private val depthRight = HandMath.DepthFilter()
 
+    /** Your own skin's colour from the camera (r, g, b; 0..1), once [skinSeen]: the real-hand look takes it. */
+    val skin = floatArrayOf(0.9f, 0.87f, 0.84f)
+    @Volatile var skinSeen = false
+    private val skinAt = FloatArray(6)
+    private val skinNow = FloatArray(3)
+
+    /** Reads the hand's colour from the picture just looked at (before the next picture is copied over it). */
+    private fun readSkin(r: HandLandmarkerResult) {
+        val l = r.landmarks().firstOrNull() ?: return
+        if (l.size < HandMath.COUNT) return
+        val p = pending
+        if (pixels.size < p.w * p.h || p.w <= 0) return
+        fun mean(vararg ids: Int, out: Int) {
+            var u = 0f; var v = 0f
+            for (i in ids) { u += l[i].x(); v += l[i].y() }
+            skinAt[out] = u / ids.size; skinAt[out + 1] = v / ids.size
+        }
+        // The back of the hand (or the palm): between the wrist and the knuckles.
+        mean(0, 5, 17, out = 0); mean(5, 9, 13, 17, out = 2); mean(0, 9, out = 4)
+        val c = HandMath.skinTone(pixels, p.w, p.h, skinAt, skinNow) ?: return
+        // Calm: a passing shadow or highlight does not flicker it.
+        val k = if (skinSeen) 0.12f else 1f
+        for (i in 0..2) skin[i] += (c[i] - skin[i]) * k
+        skinSeen = true
+    }
+
     private fun onResult(r: HandLandmarkerResult) {
+        try { readSkin(r) } catch (_: Throwable) {}
         busySinceMs = 0L
         looked++
         if (r.landmarks().isNotEmpty()) { handsFound++; lastSeenMs = SystemClock.uptimeMillis() }

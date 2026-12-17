@@ -1,0 +1,49 @@
+package com.staros.vr.input
+
+import com.staros.vr.vr.Vec3
+
+/**
+ * Which side (left or right pointer, and drawn hand) each hand the camera finds goes to. A hand stays the hand it
+ * was: one found close to where a hand was a moment ago is that hand, whatever name the camera gives it (moving
+ * fast, it sometimes calls the right hand "left", which drew a second hand for a moment). The same hand found twice
+ * is drawn once. A hand found away from both is new and goes by its name.
+ */
+object HandSides {
+    const val LEFT = 0
+    const val RIGHT = 1
+    const val DROP = -1
+    /** Two hands closer than this (palm middles, metres) are one hand found twice. */
+    const val SAME_M = 0.06f
+    /** A hand this close to where a hand was is that hand. */
+    const val NEAR_M = 0.14f
+
+    /**
+     * [prevLeft]/[prevRight]: where each hand was (palm middle), null when not seen lately. [centres]: the new hands'
+     * palm middles; [labelsRight]: what the camera called them. Returns each new hand's side, or [DROP].
+     */
+    fun assign(prevLeft: Vec3?, prevRight: Vec3?, centres: List<Vec3>, labelsRight: List<Boolean>): IntArray {
+        val out = IntArray(centres.size) { DROP }
+        val keep = ArrayList<Int>()
+        for (i in centres.indices) if (keep.none { (centres[it] - centres[i]).length() < SAME_M }) keep += i
+        if (keep.isEmpty()) return out
+        val prev = arrayOf(prevLeft, prevRight)
+        fun near(i: Int, side: Int) = prev[side]?.let { (centres[i] - it).length() } ?: Float.MAX_VALUE
+        fun wanted(i: Int): Int {
+            val dl = near(i, LEFT); val dr = near(i, RIGHT)
+            return when {
+                minOf(dl, dr) < NEAR_M -> if (dl < dr) LEFT else RIGHT
+                else -> if (labelsRight[i]) RIGHT else LEFT
+            }
+        }
+        if (keep.size == 1) { out[keep[0]] = wanted(keep[0]); return out }
+        val a = keep[0]; val b = keep[1]
+        val wa = wanted(a); val wb = wanted(b)
+        if (wa != wb) { out[a] = wa; out[b] = wb; return out }
+        // Both want the same side: the one nearer where that hand was (or, new, the first) keeps it.
+        val aFirst = near(a, wa) <= near(b, wb)
+        out[a] = if (aFirst) wa else 1 - wa
+        out[b] = if (aFirst) 1 - wb else wb
+        for (i in keep.drop(2)) out[i] = DROP
+        return out
+    }
+}
