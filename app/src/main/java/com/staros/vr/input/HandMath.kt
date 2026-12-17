@@ -426,16 +426,22 @@ object HandMath {
     class Touch {
         var down = false
             private set
+        /** A tap just pressed here: no touch until the fingertip is drawn back (it must not press twice). */
+        private var blocked = false
 
         fun update(past: Float, pointing: Boolean): Boolean {
+            if (blocked) { if (past < -UP_M) blocked = false; down = false; return false }
             down = if (down) past > -UP_M else pointing && past >= DOWN_M
             return down
         }
 
+        /** A tap pressed already: the fingertip reaching the surface next does not press again. */
+        fun block() { blocked = true; down = false }
+
         /** How much the fingertip lights up: nothing far off, a little as it nears the screen, fully while touching. */
         fun glow(past: Float): Float = if (down) 1f else ((past + NEAR_M) / NEAR_M).coerceIn(0f, 1f) * 0.55f
 
-        fun reset() { down = false }
+        fun reset() { down = false; blocked = false }
 
         companion object {
             /** It touches on reaching the surface ... */

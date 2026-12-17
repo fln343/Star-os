@@ -24,7 +24,7 @@ object HandDemo {
         /** How many of [hands] show (the right first). */
         var count = 1
         var part = Part.TAP
-        /** A touch or a pinch is happening now (the fingertip lights up at [ringAt]). */
+        /** A touch or a pinch is happening now (a blue ring shows at [ringAt]). */
         var ring = false
         val ringAt = Vec3()
     }

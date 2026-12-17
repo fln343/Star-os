@@ -336,13 +336,13 @@
     <string name="set_hand_shadow">Grey shadow</string>
     <string name="set_hand_real">Real hand</string>
     <string name="set_phone_apps">Phone apps</string>
-    <string name="demo_tap">Reach out and touch the screen with your fingertip = press</string>
+    <string name="demo_tap">Point and push your index forward = press</string>
     <string name="demo_scroll">Touch and drag with your fingertip, or pinch and move = scroll</string>
     <string name="demo_size">Pinch with both hands and spread them = bigger</string>
     <string name="demo_bin">Pinch a screen and bring it far down = close it</string>
     <string name="trash_drop">Bring it here to close it</string>
     <string name="trash_let_go">Let go to close it</string>
-    <string name="hands_press_hint">Screens are within reach: touch them with your fingertip like a phone, and the button under your finger lights up. Scroll: touch and drag. A screen further away: point at it and pinch thumb and index.</string>
+    <string name="hands_press_hint">To press: put the white ring on it and push your index forward a little, or touch a near screen with your fingertip. To drag or scroll: pinch thumb and index and move your hand, or touch and drag.</string>
     <string name="set_phone_apps_sub">Show your phone\'s apps in Star OS. Off: only Star OS\'s apps, sites and games.</string>
     <string name="tut_btn_hands">Use your hands</string>
     <!-- SteamVR from the PC (ALVR) -->

@@ -719,14 +719,10 @@ class VrRenderer(
             // With hand tracking on there is no dot in the middle of the view: you point with your hands.
             // It comes back for a while only after a tap on the headset's button or a gamepad press.
             if (p.kind == Pointer.Kind.GAZE && !gazeDotShown()) continue
-            val hand = p.kind != Pointer.Kind.GAZE
-            // A fingertip at a screen needs no mark: it lights up itself, right where it touches.
-            if (hand && p.touching) continue
             val scene = p.sceneT
             val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
-            // A hand pointing at something further away: a small soft light where it points, no ring.
-            val size = (if (hand) HAND_DOT else 0.022f) * t
+            val size = 0.022f * t
             Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
             Mat4.mul(mvp, viewProj, model)
             reticle.mat4("uMvp", mvp)
@@ -734,8 +730,33 @@ class VrRenderer(
             reticle.f1("uProgress", if (gaze) maxOf(dwellProgress, sceneDwellProgress) else 0f)
             reticle.f1("uActive", if ((p.hoverPanel != null || scene > 0f) && (reticleActive || !gaze)) 1f else 0f)
             reticle.f1("uPressed", if (p.pressed) 1f else 0f)
-            reticle.f1("uSoft", if (hand) 1f else 0f)
+            reticle.f1("uSoft", 0f)
             reticle.f3("uColor", 1f, 1f, 1f)
+            quad.draw()
+        }
+        // A blue ring between the fingers while they pinch (or at the fingertip while it touches), and for a moment
+        // after a tap: you see that it was felt.
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        for (p in input.pointers) {
+            val tapped = nowMs - p.lastPressMs < TAP_RING_MS
+            if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
+            val at = p.pinchPoint ?: continue
+            val look = at - eye
+            Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
+            Mat4.mul(mvp, viewProj, model)
+            reticle.mat4("uMvp", mvp)
+            reticle.f1("uProgress", 0f)
+            reticle.f1("uActive", 1f)
+            reticle.f1("uPressed", 0f)
+            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
+            quad.draw()
+        }
+        demoRing?.let { at ->
+            Mat4.trs(model, at, Quat.lookRotation((at - eye).normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
+            Mat4.mul(mvp, viewProj, model)
+            reticle.mat4("uMvp", mvp)
+            reticle.f1("uProgress", 0f); reticle.f1("uActive", 1f); reticle.f1("uPressed", 0f)
+            reticle.f3("uColor", PINCH_RING[0], PINCH_RING[1], PINCH_RING[2])
             quad.draw()
         }
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -797,8 +818,10 @@ class VrRenderer(
         const val HAND_MESH = "handmesh/hand.bin"
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
-        /** A hand's soft light where it points at something out of reach (its size per metre away). */
-        const val HAND_DOT = 0.012f
+        /** The pinch ring: size (metres) and colour (Star OS blue). */
+        const val PINCH_RING_M = 0.022f
+        const val TAP_RING_MS = 220L
+        private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         private val DEMO_HAND = floatArrayOf(0.55f, 0.78f, 1f, 0.72f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
         const val MAX_AR_STEP_M = 0.3f

@@ -339,13 +339,13 @@
     <string name="set_hand_shadow">ظل رمادي</string>
     <string name="set_hand_real">يد حقيقية</string>
     <string name="set_phone_apps">تطبيقات الجوال</string>
-    <string name="demo_tap">مد يدك والمس الشاشة بإصبعك = تضغط</string>
+    <string name="demo_tap">أشّر ومد سبابتك لقدام = تضغط</string>
     <string name="demo_scroll">المس واسحب بإصبعك، أو اقرص وحرّك = تمرّر</string>
     <string name="demo_size">اقرص بيدينك الثنتين وبعّدهم = تكبّر</string>
     <string name="demo_bin">اقرص الشاشة ونزّلها لتحت = تنقفل</string>
     <string name="trash_drop">نزّلها هنا تنقفل</string>
     <string name="trash_let_go">فكّها وتنقفل</string>
-    <string name="hands_press_hint">الشاشة قريبة منك: المسها بإصبعك مثل الجوال، والزر اللي تحت إصبعك ينوّر. تمرّر: المس واسحب. الشاشة البعيدة: أشّر عليها واقرص الإبهام والسبابة.</string>
+    <string name="hands_press_hint">عشان تضغط: خلّ الدائرة البيضاء على الشي ومد سبابتك لقدام شوي، أو المس الشاشة القريبة بإصبعك. تسحب وتمرّر: اقرص الإبهام والسبابة وحرّك يدك، أو المس واسحب.</string>
     <string name="set_phone_apps_sub">تطلع تطبيقات جوالك في Star OS. إذا طافي، يطلع بس تطبيقات Star OS والمواقع والألعاب.</string>
     <string name="tut_btn_hands">استخدم يديك</string>
     <!-- SteamVR from the PC (ALVR) -->

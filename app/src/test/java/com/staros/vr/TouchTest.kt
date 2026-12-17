@@ -81,4 +81,16 @@ class TouchTest {
         assertEquals(80, r); assertEquals(80, g); assertEquals(80, b)
         assertEquals(255, (out[2] shr 16) and 0xFF)
     }
+
+    /** A push already pressed: the fingertip then reaching the surface does not press a second time. */
+    @Test fun aTapThenTheSurfaceDoesNotPressTwice() {
+        val t = HandMath.Touch()
+        t.update(-0.05f, pointing = true)
+        t.block()
+        assertFalse(t.update(0.01f, pointing = true))
+        assertFalse(t.update(-0.02f, pointing = true))
+        // Drawn back clearly, it touches again next time.
+        assertFalse(t.update(-0.05f, pointing = true))
+        assertTrue(t.update(0.0f, pointing = true))
+    }
 }

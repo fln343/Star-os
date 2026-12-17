@@ -26,6 +26,8 @@ class HandInput(private val router: InputRouter) {
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
         val push = HandMath.PushPress()
+        /** The index straightened quickly from bent (the other fingers curled): a tap. */
+        val flick = HandMath.IndexFlick()
         /** When the hand closed (a fist grabs only once held a moment; a quick bend of the finger is a tap). */
         var fistSince = 0L
         var lastPoseNs = 0L
@@ -160,7 +162,7 @@ class HandInput(private val router: InputRouter) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.fistSince = 0L
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.flick.reset(); s.fistSince = 0L
         s.lastPoseNs = 0L; s.lead.reset()
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
@@ -213,11 +215,28 @@ class HandInput(private val router: InputRouter) {
         val surface = if (pinched || fist) null else router.touchable(head, tipDir)
         val past = if (surface != null) tipDist - surface else -1f
         val pointing = p.reach[0] >= HandMath.Touch.POINTING
+        // Pushing the pointing finger forward presses, near a screen or far from it, whether or not the fingertip
+        // reaches the screen's surface (the camera's guess of how far the hand is can fall short): the hand pushed
+        // forward a little, or the index straightened quickly. Once per camera picture.
+        var tap = false
+        var tapBack = 0L
+        if (p.timeNs != s.lastPoseNs) {
+            s.lastPoseNs = p.timeNs
+            if (pointing) {
+                val was = s.push.pressed
+                s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
+                if (s.push.pressed && !was) { tap = true; tapBack = (nowNs - s.push.startNs).coerceIn(0L, MAX_TAP_BACK_NS) }
+            } else s.push.reset()
+            if (s.flick.update(p.reach[0], HandMath.othersCurled(p.reach), p.timeNs)) { tap = true; tapBack = MAX_TAP_BACK_NS }
+        }
+        if (pinched || fist) { s.push.reset(); s.flick.reset(); tap = false }
         s.near = surface != null && (s.touch.down || (pointing && past > -HandMath.Touch.NEAR_M))
         if (s.near) {
             val down = s.touch.update(past, pointing)
-            // Nothing else presses while the fingertip is at a screen: no push or straightened-finger taps.
-            s.push.reset(); s.steady.reset(); s.pressFist = false
+            s.steady.reset(); s.pressFist = false
+            // A push or a quick straightening short of the surface: a tap right where the fingertip is (and the
+            // fingertip then reaching the surface does not press it again).
+            if (tap && !down) { ptr.pressesBegun++; s.touch.block() }
             ptr.origin.set(head)
             ptr.dir.set(tipDir)
             ptr.pressed = down
@@ -232,19 +251,6 @@ class HandInput(private val router: InputRouter) {
         ptr.touching = false
         ptr.touchGlow = 0f
 
-        // Further away: a click by pushing the pointing hand forward a little (once per camera picture). Only a
-        // pointing hand (index out, the others curled): an open hand reaching for something is no click.
-        var tap = false
-        var tapBack = 0L
-        if (p.timeNs != s.lastPoseNs) {
-            s.lastPoseNs = p.timeNs
-            if (pointing && HandMath.othersCurled(p.reach)) {
-                val was = s.push.pressed
-                s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
-                if (s.push.pressed && !was) { tap = true; tapBack = (nowNs - s.push.startNs).coerceIn(0L, MAX_TAP_BACK_NS) }
-            } else s.push.reset()
-        }
-        if (pinched || fist) { s.push.reset(); tap = false }
         // Holding (to drag a page, a slider, a screen's bar) is a pinch, or a fist held on something.
         val holding = pinched || fist
         // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
