@@ -240,7 +240,7 @@
     <string name="set_tutorial">التجربة الأولى</string>
     <string name="set_tutorial_play">جرّبها من جديد</string>
     <string name="set_robot_blood">دم في لعبة الروبوت</string>
-    <string name="set_robot_blood_sub">الضربة القوية على الروبوت وقطع راسه بالسيف يطلّع دم ويبقى على الأرض شوي</string>
+    <string name="set_robot_blood_sub">ضربات البوكس تنزّف الروبوت وتعلّم عليه، والسيف يقطّعه ويطلّع دم يبقى على الأرض شوي</string>
     <string name="setup_title">جهّز نظارتك</string>
     <string name="setup_body">بعد شوي حط الجوال في النظارة بالعرض، وخلّ نص الشاشة على الخط اللي بين العدستين. الشاشة تشتغل لحالها.</string>
     <string name="setup_ipd_value">%1$.1f ملم</string>
@@ -249,7 +249,7 @@
     <string name="setup_start">ابدأ</string>
     <string name="tut_skip">تخطي</string>
     <string name="tut_welcome_title">هلا فيك في Star OS</string>
-    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. وعلى يسارك روبوت: اضربه، يطيح ويقوم، وتقدر تمسكه بالقرصة وترميه. وجنبه سيف: سكّر يدك على مقبضه وتشيله، واضرب فيه، وتقدر تقطع راسه. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
+    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. وعلى يسارك روبوت: بوكسه، كل ضربة تنزّفه شوي، والقوية تطيّحه ويقوم، وتقدر تمسكه بالقرصة وترميه. وجنبه سيف: سكّر يدك على مقبضه وتشيله، واضرب فيه: تقطع يدينه ورجوله وراسه ووسطه. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
     <string name="tut_btn_cube">طلّع المكعب</string>
     <string name="tut_btn_go">يلا نبدأ</string>
     <string name="tut_hands_title">يدينك هي كل شي</string>

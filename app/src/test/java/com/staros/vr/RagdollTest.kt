@@ -14,12 +14,14 @@ class RagdollTest {
     private fun run(r: Ragdoll, seconds: Float) { repeat((seconds / Ragdoll.DT).toInt()) { r.step() } }
 
     private fun assertWhole(r: Ragdoll) {
-        for (p in r.pos) {
+        for (i in 0 until r.count) {
+            val p = r.pos[i]
             assertTrue(!p.x.isNaN() && !p.y.isNaN() && !p.z.isNaN())
             assertTrue("under the floor: ${p.y}", p.y >= floor - 1e-3f)
         }
-        for (s in Ragdoll.STICKS.indices step 2) {
-            val d = (r.pos[Ragdoll.STICKS[s]] - r.pos[Ragdoll.STICKS[s + 1]]).length()
+        for (s in r.sticks.indices step 2) {
+            if (!r.boneHolds(s / 2)) continue
+            val d = (r.pos[r.sticks[s]] - r.pos[r.sticks[s + 1]]).length()
             val want = Ragdoll.REST_LEN[s / 2]
             assertTrue("bone ${s / 2} is $d, should be $want", d in want * 0.85f..want * 1.15f)
         }
@@ -91,5 +93,51 @@ class RagdollTest {
         val head = r.pos[Ragdoll.HEAD]
         assertEquals(Ragdoll.HEAD, r.nearest(head + Vec3(0f, 0f, 0.13f), 0.06f))
         assertEquals(-1, r.nearest(head + Vec3(0f, 0f, 0.5f), 0.06f))
+    }
+
+    private fun bone(a: Int, b: Int): Int {
+        for (i in Ragdoll.CUTTABLE.indices step 2) if (Ragdoll.CUTTABLE[i] == a && Ragdoll.CUTTABLE[i + 1] == b) return i / 2
+        error("no bone")
+    }
+
+    @Test fun withoutAForearmItKeepsStandingAndTheArmFalls() {
+        val r = robot()
+        run(r, 0.3f)
+        assertTrue(r.sever(bone(Ragdoll.L_ELBOW, Ragdoll.L_HAND), 0.6f, Vec3(2f, 0f, -1f)) >= 0)
+        assertTrue(r.piece[Ragdoll.L_HAND] != 0)
+        run(r, 2f)
+        assertEquals(Ragdoll.State.STANDING, r.state)
+        assertTrue(r.headHeight() > 1.3f)
+        assertTrue("the forearm lies on the floor", r.pos[Ragdoll.L_HAND].y - floor < 0.15f)
+        assertWhole(r)
+        // The same cut again does nothing more.
+        assertEquals(-1, r.sever(bone(Ragdoll.L_ELBOW, Ragdoll.L_HAND), 0.6f, Vec3(2f, 0f, -1f)))
+    }
+
+    @Test fun withoutALegOrItsWaistItDropsForGood() {
+        for (cut in listOf(bone(Ragdoll.L_HIP, Ragdoll.L_KNEE), bone(Ragdoll.CHEST, Ragdoll.PELVIS), bone(Ragdoll.NECK, Ragdoll.HEAD))) {
+            val r = robot()
+            run(r, 0.3f)
+            assertTrue(r.sever(cut, 0.2f, Vec3(0f, 0f, -2f)) >= 0)
+            run(r, Ragdoll.OUT_S + Ragdoll.RISE_S + 3f)
+            assertEquals(Ragdoll.State.OUT, r.state)
+            assertTrue(r.downForGood)
+            assertWhole(r)
+        }
+    }
+
+    @Test fun choppedToPiecesItStaysWholeInEachPiece() {
+        val r = robot()
+        run(r, 0.3f)
+        for (b in 0 until Ragdoll.CUTTABLE.size / 2) { r.sever(b, if (b % 2 == 0) 0.3f else 0.7f, Vec3(1f, 0.5f, -2f)); run(r, 0.2f) }
+        run(r, 3f)
+        assertWhole(r)
+        assertTrue(r.count > Ragdoll.COUNT)
+        // Made whole again.
+        r.stand(Vec3(0f, 0f, -0.6f), 0f)
+        assertEquals(Ragdoll.COUNT, r.count)
+        for (s in 0 until Ragdoll.STICKS.size / 2) assertTrue(r.boneHolds(s))
+        run(r, 1f)
+        assertTrue(r.headHeight() > 1.3f)
     }
 }

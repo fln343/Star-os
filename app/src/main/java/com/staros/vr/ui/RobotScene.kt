@@ -38,11 +38,10 @@ class RobotScene(
     // The head once off: its own axes (it tumbles as it flies and rolls), and how fast it turns.
     private val headX = Vec3(); private val headY = Vec3(); private val headZ = Vec3()
     private val headSpin = Vec3()
-    private var fountain = 0f
     // The blade a frame ago (for a fast swing between pictures), and its speed.
     private val lastBase = Vec3(); private val lastTip = Vec3(); private var bladeSeen = false
     private val tipVel = Vec3()
-    private val partHitS = FloatArray(Ragdoll.COUNT) { -9f }
+    private val partHitS = FloatArray(Ragdoll.MAX_POINTS) { -9f }
     @Volatile var blood = true
     @Volatile var visible = true
 
@@ -69,6 +68,12 @@ class RobotScene(
     private class Drop(val pos: Vec3, val vel: Vec3, val size: Float)
     private class Stain(val pos: Vec3, var radius: Float, val grow: Float, var age: Float, val seed: Float)
     private val drops = ArrayList<Drop>()
+    /** Blood from a cut: at [point], away from [from] (−1: any way up), for [left] more seconds. */
+    private class Fountain(val point: Int, val from: Int, var left: Float)
+    private val fountains = ArrayList<Fountain>()
+    /** A blood mark on a part, its direction from the part's middle in the trunk's axes. */
+    private class Wound(val part: Int, val dir: Vec3, val size: Float)
+    private val wounds = ArrayList<Wound>()
     private val stains = ArrayList<Stain>()
     private var poolDone = false
 
@@ -136,7 +141,7 @@ class RobotScene(
                 if (hard > 0f) {
                     s.lastHitS = time
                     onHit(hard, false)
-                    if (blood && hard >= BLEED_SPEED) bleed(body.pos[part], p, s.vel, hard)
+                    if (blood) { bleed(body.pos[part], p, s.vel, hard * PUNCH_BLOOD); wound(part, p) }
                 }
                 break
             }
@@ -155,10 +160,11 @@ class RobotScene(
         while (accum >= Ragdoll.DT && n < 10) { body.step(); accum -= Ragdoll.DT; n++ }
         if (n == 10) accum = 0f
         if (body.headOff) tumbleHead(step)
-        // Some time after its head came off, a whole one stands there again.
-        if (body.headOff && body.headOffFor > RESPAWN_S) {
+        stepFountains(step)
+        // Some time after the last cut that brought it down (or after its arms are gone), a whole one stands again.
+        if ((body.downForGood && body.sinceCut > RESPAWN_S) || (body.cutAny && body.sinceCut > ARMLESS_S)) {
             body.stand(spawnAt, spawnYaw + PI.toFloat())
-            fountain = 0f
+            fountains.clear(); wounds.clear()
         }
         stepBlood(step)
     }
@@ -191,23 +197,27 @@ class RobotScene(
             for (i in 0..STEPS) {
                 val f = i.toFloat() / STEPS
                 val b = lastBase.lerp(base, f); val t = lastTip.lerp(tip, f)
-                // Through the neck: the head comes off.
-                if (!body.headOff) {
-                    val neck = Sword.segmentsDistance(body.pos[Ragdoll.NECK], body.pos[Ragdoll.HEAD], b, t)
-                    if (neck < NECK_REACH) { cutHead(tipVel); break }
+                // Through a bone (the neck, an arm, a leg, the waist): it comes off there.
+                var severed = false
+                for (bone in 0 until Ragdoll.CUTTABLE.size / 2) {
+                    val a = Ragdoll.CUTTABLE[bone * 2]; val c = Ragdoll.CUTTABLE[bone * 2 + 1]
+                    if (body.piece[a] != body.piece[c]) continue
+                    val (d, along) = Sword.closest(body.pos[a], body.pos[c], b, t)
+                    if (d < Ragdoll.CUT_RADIUS[bone] + BLADE_THICK) { if (cut(bone, along, tipVel)) severed = true }
                 }
+                if (severed) break
                 // Against the body: a blow where it lands.
-                for (part in 0 until Ragdoll.COUNT) {
-                    if (part == Ragdoll.HEAD && body.headOff) continue
+                for (part in 0 until body.count) {
                     if (time - partHitS[part] < HIT_GAP_S) continue
-                    if (Sword.segmentDistance(body.pos[part], b, t) > Ragdoll.RADIUS[part] + 0.015f) continue
+                    if (Sword.segmentDistance(body.pos[part], b, t) > body.radius[part] + 0.015f) continue
                     partHitS[part] = time
                     // The blade there moves about as fast as the part of it that struck.
                     val along = ((body.pos[part] - b).dot(t - b) / (t - b).dot(t - b).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
-                    val hard = body.hit(part, tipVel * (0.35f + 0.65f * along) * BLADE_GAIN)
+                    // It reels from the blade's blows but stays up, to be cut (a cut through a leg brings it down).
+                    val hard = body.hit(part, tipVel * (0.35f + 0.65f * along) * BLADE_GAIN, knock = false)
                     if (hard > 0f) {
                         onHit(hard, false)
-                        if (blood && hard >= BLEED_SPEED) bleed(body.pos[part], b.lerp(t, along), tipVel, hard)
+                        if (blood) { bleed(body.pos[part], b.lerp(t, along), tipVel, hard); wound(part, b.lerp(t, along)) }
                     }
                 }
             }
@@ -215,19 +225,33 @@ class RobotScene(
         lastBase.set(base); lastTip.set(tip)
     }
 
-    private fun cutHead(v: Vec3) {
-        // The head's axes as they are now, so it flies off as it was.
+    /** The blade through bone [bone] at [along]: it comes off there, with a cut's sound and blood. */
+    private fun cut(bone: Int, along: Float, v: Vec3): Boolean {
         val p = body.pos
-        val right = (p[Ragdoll.R_SHOULDER] - p[Ragdoll.L_SHOULDER]).normalized()
-        val up0 = p[Ragdoll.HEAD] - p[Ragdoll.NECK]
-        headY.set((up0 - right * up0.dot(right)).normalized())
-        headX.set(right); headZ.set(right.cross(headY))
-        body.cutHead(v * 0.6f)
-        // It tumbles the way the blade swept it.
-        headSpin.set(headY.cross(v.normalized()) * (6f + v.length() * 2f))
-        fountain = if (blood) FOUNTAIN_S else 0f
+        if (bone == Ragdoll.HEAD_BONE && !body.headOff) {
+            // The head's axes as they are now, so it flies off as it was; it tumbles the way the blade swept it.
+            val right = (p[Ragdoll.R_SHOULDER] - p[Ragdoll.L_SHOULDER]).normalized()
+            val up0 = p[Ragdoll.HEAD] - p[Ragdoll.NECK]
+            headY.set((up0 - right * up0.dot(right)).normalized())
+            headX.set(right); headZ.set(right.cross(headY))
+            headSpin.set(headY.cross(v.normalized()) * (6f + v.length() * 2f))
+        }
+        val at = body.sever(bone, along, v * 0.6f)
+        if (at < 0) return false
         onHit(v.length(), true)
-        if (blood) bleed(p[Ragdoll.NECK], p[Ragdoll.NECK] - v.normalized() * 0.1f, v, maxOf(v.length(), 2.5f))
+        if (blood) {
+            bleed(p[at], p[at] - v.normalized() * 0.1f, v, maxOf(v.length(), 2.5f))
+            // Both sides of the cut bleed a while: the body's stump and the piece that came off.
+            fountains.add(Fountain(at, outward(at), FOUNTAIN_S))
+            body.splits.lastOrNull()?.takeIf { it.first == at }?.let { fountains.add(Fountain(it.second, -1, FOUNTAIN_S * 0.6f)) }
+        }
+        return true
+    }
+
+    /** Which way blood leaves a cut at body point [at]: away from the middle of the trunk. */
+    private fun outward(at: Int): Int = when (at) {
+        Ragdoll.L_HIP, Ragdoll.R_HIP, Ragdoll.L_KNEE, Ragdoll.R_KNEE -> Ragdoll.PELVIS
+        else -> Ragdoll.CHEST
     }
 
     /** The head off: it turns as it flies, and settles once it lies on the floor. */
@@ -241,23 +265,48 @@ class RobotScene(
         if (body.pos[Ragdoll.HEAD].y < body.floorY + Ragdoll.RADIUS[Ragdoll.HEAD] + 0.01f) {
             headSpin.x *= 0.9f; headSpin.y *= 0.9f; headSpin.z *= 0.9f
         }
-        // Blood from the neck, strong at first, then less.
-        if (fountain > 0f) {
-            fountain -= dt
-            val neck = body.pos[Ragdoll.NECK]
-            val out = (neck - body.pos[Ragdoll.CHEST]).normalized()
-            val n = (2 + (fountain / FOUNTAIN_S * 4f)).toInt()
+    }
+
+    /** Blood from each cut, strong at first, then less: from the body's stump away from the trunk, from a piece anyhow. */
+    private fun stepFountains(dt: Float) {
+        val it = fountains.iterator()
+        while (it.hasNext()) {
+            val f = it.next()
+            f.left -= dt
+            if (f.left <= 0f) { it.remove(); continue }
+            val at = body.pos[f.point]
+            val out = if (f.from >= 0) (at - body.pos[f.from]).normalized() else Vec3(rnd.nextFloat() - 0.5f, 1f, rnd.nextFloat() - 0.5f).normalized()
+            val strong = f.left / FOUNTAIN_S
+            val n = (1 + strong * 4f).toInt()
             for (i in 0 until n) {
                 if (drops.size >= MAX_DROPS) drops.removeAt(0)
                 val spread = Vec3(rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f, rnd.nextFloat() - 0.5f) * 0.9f
-                drops.add(Drop(neck + out * 0.03f, out * (1.2f + 1.6f * fountain / FOUNTAIN_S) + spread, 0.005f + rnd.nextFloat() * 0.009f))
+                drops.add(Drop(at + out * 0.03f, out * (0.8f + 1.8f * strong) + spread, 0.005f + rnd.nextFloat() * 0.009f))
             }
         }
     }
 
+    /** A blood mark on part [part] where [from] struck it: it stays on the robot, moving with it. */
+    private fun wound(part: Int, from: Vec3) {
+        if (wounds.size >= MAX_WOUNDS) wounds.removeAt(0)
+        // Kept in the trunk's own axes, so it turns with the robot as it falls.
+        val (rx, ry, rz) = trunkAxes()
+        val d = (from - body.pos[part]).normalized()
+        wounds.add(Wound(part, Vec3(d.dot(rx), d.dot(ry), d.dot(rz)), 0.022f + rnd.nextFloat() * 0.02f))
+    }
+
+    /** The trunk's axes: right across the shoulders, up the spine, back. */
+    private fun trunkAxes(): Triple<Vec3, Vec3, Vec3> {
+        val p = body.pos
+        val right = (p[Ragdoll.R_SHOULDER] - p[Ragdoll.L_SHOULDER]).normalized()
+        val up0 = p[Ragdoll.NECK] - (if (body.waistCut) p[Ragdoll.CHEST] else p[Ragdoll.PELVIS])
+        val up = (up0 - right * up0.dot(right)).normalized()
+        return Triple(right, up, right.cross(up))
+    }
+
     /** A spray from a hard hit at [at] (on the part), toward the side the hand came from and onward with it. */
     private fun bleed(at: Vec3, from: Vec3, vel: Vec3, hard: Float) {
-        val count = (hard * 7f).toInt().coerceIn(6, 26)
+        val count = (hard * 6f).toInt().coerceIn(3, 26)
         val out = (at - from).normalized()
         for (i in 0 until count) {
             if (drops.size >= MAX_DROPS) drops.removeAt(0)
@@ -318,15 +367,20 @@ class RobotScene(
         pr.f1("uSeed", 0f)
         val p = body.pos
         // The trunk's frame: right across the shoulders, up along the spine, facing forward.
-        val right = (p[Ragdoll.R_SHOULDER] - p[Ragdoll.L_SHOULDER]).normalized()
-        val up0 = p[Ragdoll.NECK] - p[Ragdoll.PELVIS]
-        val up = (up0 - right * up0.dot(right)).normalized()
-        val back = right.cross(up)
+        val (right, up, back) = trunkAxes()
         // Plates: white, glossy.
         plate(pr)
         val chestC = (p[Ragdoll.CHEST] * 0.6f + p[Ragdoll.NECK] * 0.4f) - up * 0.02f
         draw(box, viewProj, chestC, right, up, back, 0.17f, 0.15f, 0.105f)
-        draw(box, viewProj, p[Ragdoll.PELVIS] + up * 0.02f, right, up, back, 0.13f, 0.08f, 0.09f)
+        // The hips go with the trunk, or once cut from the chest, have their own frame (across the hips, up from the knees).
+        var hipR = right; var hipUp = up; var hipBack = back
+        if (body.waistCut) {
+            val r0 = (p[Ragdoll.R_HIP] - p[Ragdoll.L_HIP]).normalized()
+            val u0 = p[Ragdoll.PELVIS] - (p[Ragdoll.L_KNEE] + p[Ragdoll.R_KNEE]) * 0.5f
+            val u1 = u0 - r0 * u0.dot(r0)
+            if (u1.length() > 1e-3f) { hipR = r0; hipUp = u1.normalized(); hipBack = r0.cross(hipUp) }
+        }
+        draw(box, viewProj, p[Ragdoll.PELVIS] + hipUp * 0.02f, hipR, hipUp, hipBack, 0.13f, 0.08f, 0.09f)
         // The head: its own up toward the head point, a little rounded block; off, it keeps its own tumbling axes.
         val hX: Vec3; val hUp: Vec3; val hBack: Vec3
         if (body.headOff) { hX = headX; hUp = headY; hBack = headZ } else {
@@ -335,44 +389,60 @@ class RobotScene(
         }
         val headC = p[Ragdoll.HEAD]
         draw(box, viewProj, headC, hX, hUp, hBack, 0.095f, 0.11f, 0.1f)
-        // Limbs: upper and lower plates.
-        limb(viewProj, Ragdoll.L_SHOULDER, Ragdoll.L_ELBOW, 0.047f)
-        limb(viewProj, Ragdoll.R_SHOULDER, Ragdoll.R_ELBOW, 0.047f)
-        limb(viewProj, Ragdoll.L_ELBOW, Ragdoll.L_HAND, 0.042f)
-        limb(viewProj, Ragdoll.R_ELBOW, Ragdoll.R_HAND, 0.042f)
-        limb(viewProj, Ragdoll.L_HIP, Ragdoll.L_KNEE, 0.062f)
-        limb(viewProj, Ragdoll.R_HIP, Ragdoll.R_KNEE, 0.062f)
-        limb(viewProj, Ragdoll.L_KNEE, Ragdoll.L_FOOT, 0.052f)
-        limb(viewProj, Ragdoll.R_KNEE, Ragdoll.R_FOOT, 0.052f)
+        // Limbs: upper and lower plates, each between the points its bone joins now (a cut joint's new point).
+        for (l in LIMBS.indices step 3) {
+            val s0 = LIMB_STICK[l / 3]
+            if (!body.boneHolds(s0)) continue
+            limb(viewProj, body.sticks[s0 * 2], body.sticks[s0 * 2 + 1], LIMB_R[l / 3])
+        }
         // Fists and boots.
         ball(viewProj, p[Ragdoll.L_HAND], 0.058f); ball(viewProj, p[Ragdoll.R_HAND], 0.058f)
-        for (f in intArrayOf(Ragdoll.L_FOOT, Ragdoll.R_FOOT)) {
-            val shin = (p[f] - p[if (f == Ragdoll.L_FOOT) Ragdoll.L_KNEE else Ragdoll.R_KNEE]).normalized()
-            val fwd = -back
-            val toe = (fwd - shin * fwd.dot(shin)).normalized()
+        for ((f, shinStick) in arrayOf(Ragdoll.L_FOOT to SHIN_L, Ragdoll.R_FOOT to SHIN_R)) {
+            val knee = body.sticks[shinStick * 2]
+            val shin = (p[f] - p[knee]).normalized()
+            val fwd = -hipBack
+            val toe0 = fwd - shin * fwd.dot(shin)
+            val toe = if (toe0.length() < 1e-3f) back else toe0.normalized()
             val side = shin.cross(toe).normalized()
             draw(box, viewProj, p[f] + toe * 0.04f - shin * 0.01f, side, -shin, toe, 0.055f, 0.035f, 0.1f)
         }
-        // Joints: dark grey, satin.
+        // Joints: dark grey, satin (a cut joint on both sides of the cut).
         pr.f3("uBase", 0.16f, 0.17f, 0.2f); pr.f3("uBase2", 0.16f, 0.17f, 0.2f); pr.f1("uSpec", 0.35f); pr.f1("uShine", 24f)
         for (j in intArrayOf(Ragdoll.NECK, Ragdoll.L_SHOULDER, Ragdoll.R_SHOULDER, Ragdoll.L_ELBOW, Ragdoll.R_ELBOW,
                 Ragdoll.L_HIP, Ragdoll.R_HIP, Ragdoll.L_KNEE, Ragdoll.R_KNEE)) ball(viewProj, p[j], JOINT_R[j])
+        for ((j, n) in body.splits) ball(viewProj, p[n], JOINT_R[j] * 0.92f)
         // The waist between chest and pelvis.
-        limb(viewProj, Ragdoll.CHEST, Ragdoll.PELVIS, 0.08f)
-        // The visor and the chest light: glowing blue (dimmer when it is knocked out).
-        val awake = if (body.state == Ragdoll.State.OUT) 0.25f else 1f
+        if (!body.waistCut) limb(viewProj, Ragdoll.CHEST, Ragdoll.PELVIS, 0.08f)
+        // The visor and the chest light: glowing blue (dimmer when it is knocked out, dark once its head is off).
+        val awake = if (body.headOff) 0f else if (body.state == Ragdoll.State.OUT) 0.25f else 1f
         pr.f3("uBase", 0.02f, 0.05f, 0.08f); pr.f3("uBase2", 0.02f, 0.05f, 0.08f); pr.f1("uSpec", 0.9f); pr.f1("uShine", 60f)
         pr.f3("uGlow", 0.2f * awake, 0.75f * awake, 1f * awake)
         draw(box, viewProj, headC - hBack * 0.085f + hUp * 0.015f, hX, hUp, hBack, 0.075f, 0.03f, 0.03f)
         draw(sphere, viewProj, chestC - back * 0.1f + up * 0.04f, right, up, back, 0.03f, 0.03f, 0.012f)
         pr.f3("uGlow", 0f, 0f, 0f)
-        // Where the head was cut: raw red on the neck and under the head.
+        // Cuts: raw red on both sides; blood marks where it was struck.
+        pr.f3("uBase", 0.45f, 0.02f, 0.03f); pr.f3("uBase2", 0.45f, 0.02f, 0.03f); pr.f1("uSpec", 0.7f); pr.f1("uShine", 40f)
         if (body.headOff) {
-            pr.f3("uBase", 0.45f, 0.02f, 0.03f); pr.f3("uBase2", 0.45f, 0.02f, 0.03f); pr.f1("uSpec", 0.7f); pr.f1("uShine", 40f)
-            val neckUp = (p[Ragdoll.NECK] - p[Ragdoll.CHEST]).normalized()
-            val nx = (if (kotlin.math.abs(neckUp.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)).cross(neckUp).normalized()
-            draw(sphere, viewProj, p[Ragdoll.NECK] + neckUp * 0.02f, nx, neckUp, nx.cross(neckUp), 0.04f, 0.012f, 0.04f)
+            stump(viewProj, p[Ragdoll.NECK], p[Ragdoll.NECK] - p[Ragdoll.CHEST], 0.04f)
             draw(sphere, viewProj, headC - hUp * 0.105f, hX, hUp, hBack, 0.05f, 0.012f, 0.05f)
+        }
+        for ((j, n) in body.splits) {
+            val trunk = if (j == Ragdoll.L_HIP || j == Ragdoll.R_HIP || j == Ragdoll.L_KNEE || j == Ragdoll.R_KNEE) Ragdoll.PELVIS else Ragdoll.CHEST
+            stump(viewProj, p[j], p[j] - p[trunk], JOINT_R[j] * 0.85f)
+            val far = farOf(n)
+            if (far >= 0) stump(viewProj, p[n], p[n] - p[far], JOINT_R[j] * 0.8f)
+        }
+        if (body.waistCut) {
+            stump(viewProj, p[Ragdoll.CHEST] - up * 0.06f, -up, 0.08f)
+            stump(viewProj, p[Ragdoll.PELVIS] + hipUp * 0.07f, hipUp, 0.08f)
+        }
+        pr.f3("uBase", 0.36f, 0.0f, 0.02f); pr.f3("uBase2", 0.36f, 0.0f, 0.02f)
+        for (w in wounds) {
+            if (w.part >= body.count) continue
+            val d = right * w.dir.x + up * w.dir.y + back * w.dir.z
+            val r = body.radius[w.part]
+            val dx = (if (kotlin.math.abs(d.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)).cross(d).normalized()
+            draw(sphere, viewProj, p[w.part] + d * (r * 0.98f), dx, d, dx.cross(d), w.size, 0.004f, w.size * 0.8f)
         }
         drawSword(pr, viewProj)
         drawBlood(pr, viewProj)
@@ -400,6 +470,24 @@ class RobotScene(
             draw(sphere, viewProj, at + Vec3(0f, Sword.POMMEL - 0.05f, 0f), Vec3(1f, 0f, 0f), Vec3(0f, 1f, 0f), Vec3(0f, 0f, 1f), 0.07f, 0.006f, 0.07f)
             pr.f3("uGlow", 0f, 0f, 0f)
         }
+    }
+
+    /** A raw red disc at [at] facing [out] (the end of a cut limb). */
+    private fun stump(viewProj: FloatArray, at: Vec3, out: Vec3, r: Float) {
+        val o = out.normalized()
+        val x = (if (kotlin.math.abs(o.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)).cross(o).normalized()
+        draw(sphere, viewProj, at + o * 0.012f, x, o, x.cross(o), r, 0.01f, r)
+    }
+
+    /** The point a cut piece's new joint [n] is joined to (its bone's other end), or −1. */
+    private fun farOf(n: Int): Int {
+        val st = body.sticks
+        for (i in st.indices step 2) {
+            if (!body.boneHolds(i / 2)) continue
+            if (st[i] == n) return st[i + 1]
+            if (st[i + 1] == n) return st[i]
+        }
+        return -1
     }
 
     private fun plate(pr: Program) {
@@ -468,6 +556,9 @@ class RobotScene(
         sphere = null; tube = null; box = null; prog = null
     }
 
+    /** How many blood marks are on the robot (tests). */
+    val woundCount get() = wounds.size
+
     /** How many drops are in the air and stains on the floor (tests). */
     val dropCount get() = drops.size
     val stainCount get() = stains.size
@@ -489,21 +580,39 @@ class RobotScene(
         const val CUT_SPEED = 1.3f
         /** Steps a swing between two frames is checked in. */
         private const val STEPS = 6
-        /** The blade passing this near the neck takes the head off. */
-        const val NECK_REACH = 0.07f
+        /** The blade's own half thickness, added to a bone's when testing a cut. */
+        const val BLADE_THICK = 0.012f
+        /** Without its arms but standing, a whole robot comes back after this long. */
+        const val ARMLESS_S = 12f
+        /** A punch bleeds less than a blade. */
+        const val PUNCH_BLOOD = 0.5f
+        const val MAX_WOUNDS = 40
         /** A blade's blow is harder than a fist's. */
         const val BLADE_GAIN = 1.4f
         /** After the head came off, a whole robot stands again after this long (seconds). */
         const val RESPAWN_S = 6f
         /** Blood from the neck this long after the cut. */
         const val FOUNTAIN_S = 1.8f
-        /** Hits this hard draw blood. */
-        const val BLEED_SPEED = 1.1f
         const val MAX_DROPS = 160
         const val MAX_STAINS = 90
         /** How long a stain stays (seconds), and the largest a pool grows. */
         const val STAIN_S = 40f
         const val POOL_MAX = 0.24f
+        /** The limbs drawn as plates: (body end, far end) and how thick, with the bone each is (its index in STICKS). */
+        private val LIMBS = intArrayOf(
+            Ragdoll.L_SHOULDER, Ragdoll.L_ELBOW, 47, Ragdoll.R_SHOULDER, Ragdoll.R_ELBOW, 47,
+            Ragdoll.L_ELBOW, Ragdoll.L_HAND, 42, Ragdoll.R_ELBOW, Ragdoll.R_HAND, 42,
+            Ragdoll.L_HIP, Ragdoll.L_KNEE, 62, Ragdoll.R_HIP, Ragdoll.R_KNEE, 62,
+            Ragdoll.L_KNEE, Ragdoll.L_FOOT, 52, Ragdoll.R_KNEE, Ragdoll.R_FOOT, 52,
+        )
+        private val LIMB_R = FloatArray(LIMBS.size / 3) { LIMBS[it * 3 + 2] / 1000f }
+        private fun stickOf(a: Int, b: Int): Int {
+            for (i in Ragdoll.STICKS.indices step 2) if (Ragdoll.STICKS[i] == a && Ragdoll.STICKS[i + 1] == b) return i / 2
+            error("no bone $a-$b")
+        }
+        private val LIMB_STICK = IntArray(LIMBS.size / 3) { stickOf(LIMBS[it * 3], LIMBS[it * 3 + 1]) }
+        private val SHIN_L = stickOf(Ragdoll.L_KNEE, Ragdoll.L_FOOT)
+        private val SHIN_R = stickOf(Ragdoll.R_KNEE, Ragdoll.R_FOOT)
         private val JOINT_R = FloatArray(Ragdoll.COUNT) { 0.05f }.also {
             it[Ragdoll.NECK] = 0.045f; it[Ragdoll.L_SHOULDER] = 0.062f; it[Ragdoll.R_SHOULDER] = 0.062f
             it[Ragdoll.L_HIP] = 0.065f; it[Ragdoll.R_HIP] = 0.065f; it[Ragdoll.L_KNEE] = 0.058f; it[Ragdoll.R_KNEE] = 0.058f

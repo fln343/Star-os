@@ -154,6 +154,16 @@ class Sword(val floorY: Float) {
             return (p - (a + ab * t)).length()
         }
 
+        /** The nearest distance between segments [a0]–[a1] and [b0]–[b1], and where along [a0]–[a1] (0..1) it is. */
+        fun closest(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3): Pair<Float, Float> {
+            var best = Float.MAX_VALUE; var at = 0f
+            for (i in 0..16) {
+                val d = segmentDistance(a0.lerp(a1, i / 16f), b0, b1)
+                if (d < best) { best = d; at = i / 16f }
+            }
+            return best to at
+        }
+
         /** The nearest distance between segments [a0]–[a1] and [b0]–[b1] (sampled finely: short and simple). */
         fun segmentsDistance(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3): Float {
             var best = Float.MAX_VALUE

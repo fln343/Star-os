@@ -151,4 +151,34 @@ class RobotSceneTest {
         assertEquals(Sword.State.RESTING, s.sword.state)
         assertEquals(at.x, s.sword.pos.x, 0.01f)
     }
+
+    @Test fun everyPunchBleedsALittleAndLeavesAMark() {
+        val s = scene()
+        repeat(30) { s.update(1f / 60f, emptyList(), left, right, head) }
+        // A light punch to the chest (about 1 m/s): it reels, a few drops, a mark stays on it.
+        val chest = s.body.pos[Ragdoll.CHEST].copy3() + Vec3(0f, 0f, Ragdoll.RADIUS[Ragdoll.CHEST])
+        for (k in 0..6) s.update(1f / 60f, listOf(hand(chest + Vec3(0f, 0f, 0.1f - 0.017f * k))), left, right, head)
+        assertTrue(s.dropCount in 1..12)
+        assertEquals(1, s.woundCount)
+        assertEquals(Ragdoll.State.STANDING, s.body.state)
+    }
+
+    @Test fun aSwingThroughAnArmCutsItOffAndItKeepsStanding() {
+        val s = scene()
+        repeat(20) { s.update(1f / 60f, emptyList(), left, right, head) }
+        // The robot's right forearm (on your left as it faces you): a downward chop across it.
+        val e = s.body.pos[Ragdoll.R_ELBOW]; val h = s.body.pos[Ragdoll.R_HAND]
+        val mid = (e + h) * 0.5f
+        // The blade runs along +x from the hilt: the hilt far to the side so its tip just passes the forearm and stops
+        // short of the neck and the waist (in the middle), above the forearm; then a quick chop down through it.
+        val hilt = Vec3(-0.13f - Sword.TIP, mid.y + 0.15f, mid.z)
+        takeSword(s, hilt)
+        for (k in 1..6) { hilt.y -= 0.05f; s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue("the arm came off", s.body.piece[Ragdoll.R_HAND] != 0)
+        assertTrue("its head is on", !s.body.headOff)
+        assertTrue("its waist holds", !s.body.waistCut)
+        assertTrue("it is not down for good", !s.body.downForGood)
+        repeat(60) { s.update(1f / 60f, listOf(fist(hilt)), left, right, head) }
+        assertTrue("standing: head at ${s.body.headHeight()}, ${s.body.state}", s.body.headHeight() > 1.2f)
+    }
 }

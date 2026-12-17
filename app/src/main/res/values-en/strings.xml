@@ -237,7 +237,7 @@
     <string name="set_tutorial">First-time practice</string>
     <string name="set_tutorial_play">Play again</string>
     <string name="set_robot_blood">Blood in the robot game</string>
-    <string name="set_robot_blood_sub">A hard hit on the robot, or its head cut off with the sword, draws blood that stays on the floor a while</string>
+    <string name="set_robot_blood_sub">Punches make the robot bleed and leave marks; the sword cuts it apart, with blood that stays on the floor a while</string>
     <string name="setup_title">Set up your headset</string>
     <string name="setup_body">In a moment, put the phone sideways in the headset with the middle of the screen on the line between the lenses. Everything starts by itself.</string>
     <string name="setup_ipd_value">%1$.1f mm</string>
@@ -246,7 +246,7 @@
     <string name="setup_start">Start</string>
     <string name="tut_skip">Skip</string>
     <string name="tut_welcome_title">Welcome to Star OS</string>
-    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. And on your left, a robot: hit it, it falls and gets back up, and you can pinch it and throw it. Beside it, a sword: close your hand on its grip to take it, and swing; you can take its head off. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
+    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. And on your left, a robot: box it, every punch makes it bleed a little, a hard one knocks it down and it gets back up, and you can pinch it and throw it. Beside it, a sword: close your hand on its grip to take it, and swing: you can cut off its arms, legs, head and waist. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
