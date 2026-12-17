@@ -19,7 +19,9 @@ class Settings(context: Context) {
     var headsetSet: Boolean get() = b("headsetSet", false); set(v) = put { putBoolean("headsetSet", v) }
     var onboardingDone: Boolean get() = b("onboardingDone", false); set(v) = put { putBoolean("onboardingDone", v) }
     /** A new key: the practice changed (pinch the cubes, size them with two hands, knock a stack over), so it plays once more after this update. */
-    var tutorialDone: Boolean get() = b("tutorialDone4", false); set(v) = put { putBoolean("tutorialDone4", v) }
+    var tutorialDone: Boolean get() = b("tutorialDone5", false); set(v) = put { putBoolean("tutorialDone5", v) }
+    /** The practice robot bleeds when hit hard (off: no blood). */
+    var robotBlood: Boolean get() = b("robotBlood", true); set(v) = put { putBoolean("robotBlood", v) }
     /** The home's apps card: 0 play, 1 watch, 2 social, 3 programs. */
     var homeTab: Int get() = i("homeTab", 1); set(v) = put { putInt("homeTab", v) }
     /** Xbox Cloud games played (RecentGames.encode): name and xbox.com link only. */

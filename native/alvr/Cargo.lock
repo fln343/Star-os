@@ -175,7 +175,6 @@ dependencies = [
 [[package]]
 name = "alvr_sockets"
 version = "20.14.1"
-source = "git+https://github.com/alvr-org/ALVR?tag=v20.14.1#a9f6542fa507a841f40ab4f3fcb531427cd02550"
 dependencies = [
  "alvr_common",
  "alvr_session",

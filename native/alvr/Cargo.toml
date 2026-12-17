@@ -27,6 +27,8 @@ codegen-units = 1
 panic = "unwind"
 strip = true
 
-# ALVR's audio part without rodio's sound-file decoders (they pulled in an MPL-2.0 crate).
+# ALVR's audio part without rodio's sound-file decoders (they pulled in an MPL-2.0 crate), and its sockets with a
+# longer wait before a quiet connection is given up (see patches/alvr_sockets/Cargo.toml).
 [patch."https://github.com/alvr-org/ALVR"]
 alvr_audio = { path = "patches/alvr_audio" }
+alvr_sockets = { path = "patches/alvr_sockets" }

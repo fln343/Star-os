@@ -264,6 +264,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         } else null
         if (handsWantCamera && resumed) hands.start() else hands.stop()
         renderer.hands = if (handsWantCamera) hands else null
+        val gazeHovers = !handsWantCamera
+        gl { renderer.input.gazeHovers = gazeHovers }
         updateCamera()
     }
 
@@ -709,9 +711,11 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private val dwell = com.staros.vr.input.Dwell()
 
     private fun dwell(panel: Panel?, x: Float, y: Float) {
-        // While hands are in use nothing is pressed by looking at it: hands press. The lesson's board
-        // is the exception: it must never leave anyone stuck, whatever the camera sees.
-        val v = if (handsInUse() && panel?.kind != Panel.Kind.TUTORIAL) null else panel?.host?.clickableAt(x, y)
+        // With hand tracking on nothing is ever pressed by looking at it, even while no hand is seen (the headset
+        // taken off and the phone moving about would press things by itself): hands press. The lesson's board is
+        // the exception while hands are not seen: it must never leave anyone stuck, whatever the camera sees.
+        val tutorialBoard = panel?.kind == Panel.Kind.TUTORIAL && !handsInUse()
+        val v = if (handsWantCamera && !tutorialBoard) null else panel?.host?.clickableAt(x, y)
         renderer.reticleActive = v != null
         val click = dwell.update(v, SystemClock.uptimeMillis(), settings.dwell, settings.dwellSeconds)
         renderer.dwellProgress = dwell.progress

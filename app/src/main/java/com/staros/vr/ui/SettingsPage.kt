@@ -501,6 +501,7 @@ class SettingsPage(private val sys: StarSystem) {
             sys.toasts.show(ctx.getString(R.string.set_cleared))
         })
         row(R.string.set_tutorial, null, ctx.pill(ctx.getString(R.string.set_tutorial_play), Glyph.Kind.PLAY) { sys.startTutorial() })
+        row(R.string.set_robot_blood, R.string.set_robot_blood_sub, toggle(s.robotBlood) { s.robotBlood = it; sys.tutorial?.setBlood(it) })
     }
 }
 

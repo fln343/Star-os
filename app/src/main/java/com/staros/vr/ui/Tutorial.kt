@@ -31,6 +31,10 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         /** The "تبدأ؟" board stands this far to the right of where you first looked (yaw grows to the left). */
         fun startBoardYaw(lookYaw: Float) = lookYaw - 0.85f
         fun startBoardDistance(sixDof: Boolean) = if (sixDof) 3.2f else 2.3f
+        /** The robot stands this far to the left of where you first looked (yaw grows to the left) ... */
+        const val ROBOT_YAW = 0.6f
+        /** ... and this far away: in reach when you cannot walk, a step away when you can. */
+        fun robotDistance(sixDof: Boolean) = if (sixDof) 0.9f else 0.55f
         /** The practice board: within reach, touched with a fingertip. */
         const val BOARD_DISTANCE = 0.6f
         /** How far in front the cube waits: a few steps when you can walk to it, in reach when you cannot. */
@@ -117,7 +121,37 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
             PanelGeometry(yaw = boardYaw, pitch = 0.12f, distance = BOARD_DISTANCE, width = 1.25f * BOARD_DISTANCE / 1.7f, aspect = 640f / 900f))
         // Hands are the main way to use Star OS: ask for the camera now (with the reason shown first).
         if (sys.settings.hands && !sys.camera.hasPermission()) sys.applyHands(ask = true)
+        placeRobot()
         show(Step.WELCOME)
+    }
+
+    // ------------------------------------------------------------------ the robot (GL thread)
+    /** The practice robot, there from the start: in front of you and a little to the left, to hit, grab and throw. */
+    private var robot: RobotScene? = null
+
+    private fun placeRobot() {
+        val blood = sys.settings.robotBlood
+        sys.gl {
+            val r = RobotScene({ sys.renderer.lib }, sys.renderer.floorY) { hard -> sys.main.post { sys.sounds.punch(hard) } }
+            r.blood = blood
+            val six = sys.renderer.positionTracked
+            val yaw = boardYaw + ROBOT_YAW
+            val head = sys.renderer.headPosition
+            val d = robotDistance(six)
+            r.place(Vec3(head.x - kotlin.math.sin(yaw) * d, 0f, head.z - kotlin.math.cos(yaw) * d), yaw)
+            sys.renderer.layers.add(r)
+            robot = r
+        }
+    }
+
+    /** Blood on or off (settings), now. */
+    fun setBlood(on: Boolean) = sys.gl { robot?.blood = on }
+
+    private fun dropRobot() {
+        val r = robot ?: return
+        robot = null
+        sys.renderer.layers.remove(r)
+        r.glRelease()
     }
 
     // ------------------------------------------------------------------ board (UI thread)
@@ -254,6 +288,7 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
         if (finished) return
         finished = true
         sys.gl {
+            dropRobot()
             for (c in cubes) sys.renderer.solids.remove(c.solid)
             cubes.clear(); held = null; scaling = null
             sys.renderer.dwellProgress = 0f
@@ -359,6 +394,10 @@ class Tutorial(private val sys: StarSystem, private val onDone: () -> Unit) {
     fun glFrame(dt: Float) {
         clock += dt
         playDemo(dt)
+        robot?.let { r ->
+            val input = sys.renderer.input
+            r.update(dt, sys.renderer.handInput.visible, input.left, input.right, sys.renderer.headPosition)
+        }
         val input = sys.renderer.input
         if (cubes.isEmpty()) { for ((i, p) in input.pointers.withIndex()) wasPressed[i] = p.pressed; return }
         val st = step

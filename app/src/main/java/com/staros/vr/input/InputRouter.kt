@@ -74,6 +74,15 @@ class Pointer(val kind: Kind) {
  * Runs on the GL thread; view events are posted to the UI thread.
  */
 class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> Unit) {
+    companion object {
+        /**
+         * A pointer moving less than this (pixels, or this share of the window's width) is still: no hover move is
+         * sent, so a page (a video's buttons) is not woken by the hand's or head's small shake.
+         */
+        const val HOVER_STILL_PX = 6f
+        const val HOVER_STILL_SHARE = 0.012f
+    }
+
     val gaze = Pointer(Pointer.Kind.GAZE)
     val left = Pointer(Pointer.Kind.LEFT_HAND).apply { active = false }
     val right = Pointer(Pointer.Kind.RIGHT_HAND).apply { active = false }
@@ -97,6 +106,11 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     var onGaze: ((Panel?, Float, Float) -> Unit)? = null
 
     val handsActive get() = left.active || right.active
+    /**
+     * The look's pointer shows pages where it is (a mouse hover). Off with hand tracking on: your head's small
+     * movements would keep waking a video's buttons over the film.
+     */
+    @Volatile var gazeHovers = true
 
     fun update() {
         for (p in pointers) step(p)
@@ -202,6 +216,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         }
         p.hoverPanel = panel; p.hoverU = u; p.hoverV = v
         if (panel == null || p.capture != null) return
+        if (p.kind == Pointer.Kind.GAZE && !gazeHovers) return
         // Both hands over one window: it shows the hover of the hand nearer touching it (a window has one hover).
         val other = if (p === left) right else if (p === right) left else null
         if (other != null && other.active && other.hoverPanel === panel && other.touchGlow > p.touchGlow) return
@@ -210,10 +225,10 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             p.hovered = true
             val host = panel.host
             post(Runnable { Injector.hover(host, MotionEvent.ACTION_HOVER_ENTER, x, y) })
-        } else if (abs(x - p.lastHoverX) + abs(y - p.lastHoverY) > 0.7f) {
+        } else if (abs(x - p.lastHoverX) + abs(y - p.lastHoverY) > maxOf(HOVER_STILL_PX, panel.host.logicalW * HOVER_STILL_SHARE)) {
             val host = panel.host
             post(Runnable { Injector.hover(host, MotionEvent.ACTION_HOVER_MOVE, x, y) })
-        }
+        } else return
         p.lastHoverX = x; p.lastHoverY = y
     }
 
