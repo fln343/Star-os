@@ -19,7 +19,9 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
         PIN, HIDE, PLAY, HAND, BACKSPACE, ENTER, SHIFT, SPACE, LANG, CHEVRON, LOCK, VOLUME, BOOKMARK, TABS, PC, KNIGHT,
         MORE, FOCUS, SMILE, FILM, CLOUD, VR, NEW_SCREEN, SPARK, BATTERY,
         /** "Go on" chevron: points to where reading goes (left in Arabic, right in English). */
-        NEXT, CHAT, PLACE
+        NEXT, CHAT, PLACE,
+        /** A rubbish bin: throw a screen away. */
+        TRASH
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -112,6 +114,11 @@ class Glyph(private val kind: Kind, private var color: Int = 0xFFF2F5F8.toInt())
             Kind.NEXT -> { p.moveTo(9f, 6f); p.lineTo(15f, 12f); p.lineTo(9f, 18f) }
             Kind.CHAT -> { p.moveTo(4f, 5f); p.lineTo(20f, 5f); p.lineTo(20f, 16f); p.lineTo(9f, 16f); p.lineTo(4f, 20f); p.close() }
             Kind.PLACE -> { p.moveTo(3f, 20f); p.lineTo(9f, 8f); p.lineTo(13f, 15f); p.lineTo(16f, 11f); p.lineTo(21f, 20f); p.close() }
+            Kind.TRASH -> {
+                p.moveTo(4f, 6.5f); p.lineTo(20f, 6.5f); p.moveTo(9.5f, 6.5f); p.lineTo(10f, 4f); p.lineTo(14f, 4f); p.lineTo(14.5f, 6.5f)
+                p.moveTo(6f, 6.5f); p.lineTo(7.2f, 20f); p.lineTo(16.8f, 20f); p.lineTo(18f, 6.5f)
+                p.moveTo(10f, 10f); p.lineTo(10.3f, 17f); p.moveTo(14f, 10f); p.lineTo(13.7f, 17f)
+            }
             Kind.BATTERY -> { r.set(2.5f, 7f, 19f, 17f); p.addRoundRect(r, 2f, 2f, Path.Direction.CW); p.moveTo(21.5f, 10.5f); p.lineTo(21.5f, 13.5f); p.moveTo(6f, 10.5f); p.lineTo(6f, 13.5f); p.moveTo(9.5f, 10.5f); p.lineTo(9.5f, 13.5f) }
             Kind.PC -> { r.set(3f, 4f, 21f, 15f); p.addRoundRect(r, 1.5f, 1.5f, Path.Direction.CW); p.moveTo(8f, 20f); p.lineTo(16f, 20f); p.moveTo(12f, 15f); p.lineTo(12f, 20f); p.moveTo(8.5f, 9.5f); p.lineTo(10.5f, 11.5f); p.lineTo(15.5f, 7.5f) }
         }

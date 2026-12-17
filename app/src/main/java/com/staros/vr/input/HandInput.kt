@@ -25,6 +25,9 @@ class HandInput(private val router: InputRouter) {
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
         val push = HandMath.PushPress()
+        val flick = HandMath.IndexFlick()
+        /** When the hand closed (a fist grabs only once held a moment; a quick bend of the finger is a tap). */
+        var fistSince = 0L
         var lastPoseNs = 0L
         /** Drawn a little ahead of the last picture, where the hand is by now. */
         val lead = HandMath.Lead()
@@ -104,7 +107,8 @@ class HandInput(private val router: InputRouter) {
         s.pointer.active = false
         s.pointer.pressed = false
         s.pointer.pinchPoint = null
-        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.lastPoseNs = 0L; s.lead.reset()
+        s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset(); s.push.reset(); s.flick.reset(); s.fistSince = 0L
+        s.lastPoseNs = 0L; s.lead.reset()
         s.pinch.reset(); s.grip.reset(); s.pressFist = false
         s.pointer.fist = false
         s.palmSince = 0L; s.palmFired = false
@@ -139,26 +143,36 @@ class HandInput(private val router: InputRouter) {
         s.palmSince = 0L; s.palmFired = false
 
         val pinched = s.pinch.update(p.pinchGap, p.reach[0])
-        val fist = s.grip.update(p.reach)
-        // Pushing forward: once per camera picture, from its raw distance guess. A pinch or a closed hand takes over.
+        // A closed hand grabs once it has been closed a moment: bending the finger quickly to tap is not a grab.
+        val closed = s.grip.update(p.reach)
+        if (!closed) s.fistSince = 0L else if (s.fistSince == 0L) s.fistSince = nowNs
+        val fist = closed && (ptr.pressed && s.pressFist || nowNs - s.fistSince >= FIST_HOLD_NS)
+        // Taps, once per camera picture: the pointing hand pushed forward a little, or the index straightened quickly.
+        var tap = false
+        var tapBack = 150_000_000L
         if (p.timeNs != s.lastPoseNs) {
             s.lastPoseNs = p.timeNs
+            val was = s.push.pressed
             s.push.update(p.rawDepth, HandMath.pointerDir(head, pp), p.timeNs)
+            if (s.push.pressed && !was) { tap = true; tapBack = (nowNs - s.push.startNs).coerceIn(0L, 500_000_000L) }
+            if (s.flick.update(p.reach[0], HandMath.othersCurled(p.reach), p.timeNs)) tap = true
         }
-        if (pinched || fist) s.push.reset()
-        val pushed = s.push.pressed
-        val holding = pinched || fist || pushed
+        if (pinched || fist) { s.push.reset(); s.flick.reset(); tap = false }
+        // Holding (to drag a page, a slider, a screen's bar) is a pinch, or a fist held on something.
+        val holding = pinched || fist
         // A press is a grab when it starts as a closed hand (or a pinch made while the other fingers are curled in).
         if (holding && !ptr.pressed) s.pressFist = fist || (pinched && HandMath.othersCurled(p.reach))
         if (!holding) s.pressFist = false
         val hold = HandMath.palmCentre(pts); s.holdAt.filter(hold.x, hold.y, hold.z, dt, s.holdF)
         // From the eyes through the point between thumb and index: what is under your fingers is what you press.
-        // A push takes its aim from when the hand was still, before it went forward.
-        val lookBack = if (pushed && !ptr.pressed) (nowNs - s.push.startNs).coerceIn(0L, 500_000_000L) else 120_000_000L
-        s.steady.update(HandMath.pointerDir(head, s.pinchF), holding, nowNs, s.dirNow, lookBack)
+        // A tap takes its aim from before the finger or hand moved to make it.
+        val lookBack = if (tap) tapBack else 120_000_000L
+        s.steady.update(HandMath.pointerDir(head, s.pinchF), holding || tap, nowNs, s.dirNow, lookBack)
         ptr.origin.set(head)
         ptr.dir.set(s.dirNow)
         ptr.pressed = holding
+        // A tap: down and up at once where you aimed (PressEdge.TAP), a click and nothing more.
+        if (tap && !holding) ptr.pressesBegun++
         ptr.fist = s.pressFist
         // Where the hand holds: between the pinching fingertips, or the palm of a closed hand.
         ptr.pinchPoint = if (s.pressFist) s.holdF.copy3() else s.pinchF.copy3()
@@ -168,6 +182,8 @@ class HandInput(private val router: InputRouter) {
     companion object {
         /** A hand not seen for this long is gone. */
         const val LOST_NS = 350_000_000L
+        /** A closed hand grabs after this long (a quick bend of the finger to tap is not a grab). */
+        const val FIST_HOLD_NS = 350_000_000L
         const val PALM_MS = 1100L
         /** Palm facing this nearly straight up (its normal's height). */
         const val PALM_UP = 0.85f

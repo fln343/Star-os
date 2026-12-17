@@ -81,6 +81,10 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
 
     /** Called on the UI thread when two hands bend a window: true = curved, false = flat. */
     var onBend: ((Panel, Boolean) -> Unit)? = null
+    /** GL thread, every frame a window is held and moved (for the bin under it). */
+    var onGrabMove: ((Panel) -> Unit)? = null
+    /** GL thread, when a held window is let go (before it is let go of). */
+    var onGrabEnd: ((Panel) -> Unit)? = null
     /** Called on the UI thread with a panel after the person moved or resized it. */
     var onMoved: ((Panel) -> Unit)? = null
     /** Called on the UI thread when a window was clicked (to give it keyboard focus). */
@@ -244,6 +248,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                 // sent windows far away or right up close by surprise. Nearer and further are the window's buttons.
                 g.yaw = yaw + p.grabYaw
                 g.pitch = (pitch + p.grabPitch).coerceIn(-1.35f, 1.35f)
+                onGrabMove?.invoke(panel)
             }
             Pointer.Mode.TOUCH -> {
                 val (x, y) = px(panel, p.hoverU, p.hoverV)
@@ -271,6 +276,9 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                     post(Runnable { Injector.touch(host, MotionEvent.ACTION_UP, x, y, dt) })
                 }
                 Pointer.Mode.GRAB, Pointer.Mode.SCALE -> {
+                    // You put it here yourself: it stays here.
+                    panel.userPlaced = true
+                    if (p.mode == Pointer.Mode.GRAB) onGrabEnd?.invoke(panel)
                     if (pointers.none { it !== p && it.capture === panel }) {
                         panel.held = false
                         onMoved?.let { cb -> post(Runnable { cb(panel) }) }
@@ -303,6 +311,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     fun adjust(panel: Panel?, factor: Float, dDistance: Float) {
         val target = panel ?: focused ?: return
         if (!target.resizable) return
+        target.userPlaced = true
         val t = target.target
         t.width = (t.width * factor).coerceIn(PanelGeometry.MIN_WIDTH, minOf(PanelGeometry.MAX_WIDTH, TwoHands.widest(t.distance)))
         t.distance = (t.distance + dDistance).coerceIn(Motion.nearestFor(t.width), PanelGeometry.MAX_DISTANCE)

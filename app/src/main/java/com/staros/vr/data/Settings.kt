@@ -139,7 +139,7 @@ class Settings(context: Context) {
      */
     var phoneApps: Boolean get() = b("phoneApps", false); set(v) = put { putBoolean("phoneApps", v) }
     /** How many runs have shown how to press with hands (shown the first few). */
-    var pressHints: Int get() = i("pressHints", 0); set(v) = put { putInt("pressHints", v) }
+    var pressHints: Int get() = i("pressHints2", 0); set(v) = put { putInt("pressHints2", v) }
     var pinned: Set<String> get() = p.getStringSet("pinned", emptySet())!!.toSet(); set(v) = put { putStringSet("pinned", v) }
     var hidden: Set<String> get() = p.getStringSet("hidden", emptySet())!!.toSet(); set(v) = put { putStringSet("hidden", v) }
     /** Sites and Star OS's own tiles taken off the screens (see [HiddenTiles]). */

@@ -207,6 +207,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             }
             input.onFocus = { p -> onPanelFocused(p) }
             input.onGaze = { p, x, y -> dwell(p, x, y) }
+            input.onGrabMove = { p -> trashMove(p) }
+            input.onGrabEnd = { p -> trashEnd(p) }
         }
         // Rare: the GPU dropped the GL context. Start over cleanly rather than show an empty world.
         renderer.onContextLost = { main.post { if (!activity.isFinishing) activity.recreate() } }
@@ -298,6 +300,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     private fun onGlReady() {
+        if (bin == null) bin = com.staros.vr.ui.TrashBin(this)
         DevHooks.install(this)
         main.post { watchNetwork() }
         // "Auto" quality follows the phone; the GPU name is known only now.
@@ -868,6 +871,44 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         toasts.show(ui.getString(R.string.toast_recentered))
     }
 
+    // ---------------------------------------------------------------- the bin (throw a screen away)
+    /** The bin that comes up under a screen you hold and bring down. Made on first use. */
+    @Volatile private var bin: com.staros.vr.ui.TrashBin? = null
+    /** GL thread: the bin is up / the held screen is over it. */
+    private var binUp = false
+    private var binOver = false
+
+    /** GL thread: a screen held and moved. Brought well down, the bin comes up under it; over it, the bin turns red. */
+    private fun trashMove(p: Panel) {
+        if (p.kind != Panel.Kind.WINDOW) return
+        val b = bin?.window ?: run { main.post { if (bin == null) bin = com.staros.vr.ui.TrashBin(this) }; return }
+        val up = com.staros.vr.panel.TrashDrop.shows(p.target.pitch)
+        val over = com.staros.vr.panel.TrashDrop.over(p.target.pitch)
+        b.panel.target.yaw = p.target.yaw
+        if (up && !binUp) { b.panel.geometry.yaw = p.target.yaw; b.panel.target.pitch = com.staros.vr.panel.TrashDrop.BIN_PITCH }
+        if (up != binUp || over != binOver) {
+            binUp = up; binOver = over
+            b.panel.visible = up
+            main.post {
+                bin?.showOver(over)
+                if (over) sounds.click()
+            }
+        }
+    }
+
+    /** GL thread: a held screen let go. Over the bin: it is closed, as with its close button. */
+    private fun trashEnd(p: Panel) {
+        val wasOver = binOver && p.kind == Panel.Kind.WINDOW && com.staros.vr.panel.TrashDrop.over(p.target.pitch)
+        binUp = false; binOver = false
+        bin?.window?.panel?.visible = false
+        if (!wasOver) return
+        main.post {
+            val w = windows.firstOrNull { it.panel === p } ?: return@post
+            val f = w.frame
+            if (f != null) f.actions.close() else w.close()
+        }
+    }
+
     /** Brings the home window (and dock) back in front of you. */
     fun bringHome() {
         if (tutorial != null) return
@@ -880,6 +921,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         gl {
             // In front of you, at the comfortable distance again, and (walking) right where you are.
             val h = home.window.panel.target
+            // They come back to you, and come with you again.
+            home.window.panel.userPlaced = false; dock.window.panel.userPlaced = false
             h.yaw = yaw; h.pitch = up - 0.02f
             if (h.distance > HomeWindow.DISTANCE * 1.4f) { h.width *= HomeWindow.DISTANCE / h.distance; h.distance = HomeWindow.DISTANCE }
             val d = dock.window.panel.target

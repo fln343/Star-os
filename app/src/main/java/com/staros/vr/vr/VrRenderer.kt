@@ -667,9 +667,11 @@ class VrRenderer(
             reticle.f3("uColor", 1f, 1f, 1f)
             quad.draw()
         }
-        // A ring between the fingers while they pinch: you see that the pinch was felt.
+        // A ring between the fingers while they pinch, and for a moment after a tap: you see that it was felt.
+        val nowMs = android.os.SystemClock.uptimeMillis()
         for (p in input.pointers) {
-            if (p.kind == Pointer.Kind.GAZE || !p.active || !p.pressed || p.fist) continue
+            val tapped = nowMs - p.lastPressMs < TAP_RING_MS
+            if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
             val at = p.pinchPoint ?: continue
             val look = at - eye
             Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)
@@ -739,6 +741,7 @@ class VrRenderer(
         const val GAZE_DOT_MS = 8000L
         /** The pinch ring: size (metres) and colour (Star OS blue). */
         const val PINCH_RING_M = 0.022f
+        const val TAP_RING_MS = 220L
         private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */
         const val MAX_AR_STEP_M = 0.3f

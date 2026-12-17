@@ -45,6 +45,8 @@ class Panel(
     internal var pendingSince = 0f
     /** Set while a hand or the look holds it: it follows the hand quickly instead of gliding. */
     var held = false
+    /** You put it where it is (moved or sized it yourself): it stays there instead of coming round with you. */
+    var userPlaced = false
 
     val isShown get() = visible && opacity > 0.01f && texture?.hasContent == true
 }
@@ -93,14 +95,14 @@ class Desktop(lib: ShaderLib, private val post: (Runnable) -> Unit) {
             if (p.kind != Panel.Kind.WINDOW && p.kind != Panel.Kind.HOME && p.kind != Panel.Kind.DOCK && p.kind != Panel.Kind.KEYBOARD) continue
             val t = p.target
             val d = maxOf(t.distance, 0.1f)
-            out.add(ViewFollow.Screen(t.yaw, t.pitch, kotlin.math.atan(t.width / 2f / d), kotlin.math.atan(t.height / 2f / d)))
+            out.add(ViewFollow.Screen(t.yaw, t.pitch, kotlin.math.atan(t.width / 2f / d), kotlin.math.atan(t.height / 2f / d), moves = !p.userPlaced))
         }
     }
 
     /** Turns everything that comes with you by [dYaw] and [dPitch] (radians): it glides round to there. */
     fun turnAll(dYaw: Float, dPitch: Float) {
         for (p in panels) {
-            if (p.closing || !follows(p) || p.kind == Panel.Kind.TOAST || p.kind == Panel.Kind.BOOT) continue
+            if (p.closing || !follows(p) || p.userPlaced || p.kind == Panel.Kind.TOAST || p.kind == Panel.Kind.BOOT) continue
             p.target.yaw += dYaw
             p.target.pitch = (p.target.pitch + dPitch).coerceIn(-ViewFollow.MAX_PITCH - 0.4f, ViewFollow.MAX_PITCH + 0.1f)
         }

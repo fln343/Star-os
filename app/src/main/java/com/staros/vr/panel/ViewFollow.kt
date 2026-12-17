@@ -5,13 +5,14 @@ import kotlin.math.abs
 
 /**
  * Your screens come to where you look. While you look at one of them (or near its edge), nothing moves. Look for a
- * moment where none is (a screen on your right, one behind you, or lying down and looking up) and they all glide
- * round so that the nearest one is right in front of you, keeping how they sit around each other. A glance away
- * changes nothing, nor does anything while you hold a window.
+ * moment where none is (a screen on your right, one behind you, or lying down and looking up) and the screens that
+ * come with you glide round so that the nearest of them is right in front of you, keeping how they sit around each
+ * other. A screen you put somewhere yourself stays there ([Screen.moves] false). A glance away changes nothing, nor
+ * does anything while you hold a window.
  */
 class ViewFollow {
     /** A screen as seen from you: its middle's direction and half its size (radians). */
-    data class Screen(val yaw: Float, val pitch: Float, val halfWidth: Float, val halfHeight: Float)
+    data class Screen(val yaw: Float, val pitch: Float, val halfWidth: Float, val halfHeight: Float, val moves: Boolean = true)
 
     private var away = 0f
 
@@ -22,10 +23,10 @@ class ViewFollow {
         if (away < WAIT_S) return null
         away = 0f
         val want = headPitch.coerceIn(-MAX_PITCH, MAX_PITCH)
-        val near = screens.minByOrNull { s ->
+        val near = screens.filter { it.moves }.minByOrNull { s ->
             val dy = VrMath.angleDiff(headYaw, s.yaw); val dp = want - s.pitch
             dy * dy + dp * dp
-        }!!
+        } ?: return null
         return VrMath.angleDiff(headYaw, near.yaw) to (want - near.pitch)
     }
 

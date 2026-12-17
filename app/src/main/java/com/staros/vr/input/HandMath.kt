@@ -429,6 +429,36 @@ object HandMath {
     const val SKIN_MIN_LIGHT = 14f
     const val SKIN_BRIGHT = 0.86f
 
+    /**
+     * A tap by straightening the pointing finger: the index goes from bent to straight quickly ([WINDOW_NS]) while the
+     * other three fingers stay curled (a pointing hand). Opening the whole hand, or slowly relaxing it, is not a tap.
+     * Bend it again for the next tap. [indexReach]: HandMath.fingerReach's index value.
+     */
+    class IndexFlick {
+        private var armed = false
+        private var bentNs = 0L
+
+        /** One camera picture; true once, at the tap. */
+        fun update(indexReach: Float, othersCurled: Boolean, timeNs: Long): Boolean {
+            if (indexReach < BENT) { armed = true; bentNs = timeNs; return false }
+            if (armed && indexReach > STRAIGHT) {
+                armed = false
+                return othersCurled && timeNs - bentNs <= WINDOW_NS
+            }
+            return false
+        }
+
+        fun reset() { armed = false }
+
+        companion object {
+            /** Bent (a fist's index is about 0.9, a straight one 1.75..1.84 palm lengths from the wrist). */
+            const val BENT = 1.35f
+            const val STRAIGHT = 1.62f
+            /** From bent to straight within this: a flick (a slow relax of the hand takes longer). */
+            const val WINDOW_NS = 200_000_000L
+        }
+    }
+
     /** The aiming point: between the thumb and index knuckles, which barely move when pinching. */
     fun aimPoint(p: Array<Vec3>) = (p[THUMB_MCP] + p[INDEX_MCP]) * 0.5f
 
