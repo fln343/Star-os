@@ -13,6 +13,7 @@ internal class HandResolver {
         private set
 
     private class Candidate {
+        val points = Array(HandMath.COUNT) { Vec3() }
         val image = FloatArray(HandMath.COUNT * 2)
         val metric = FloatArray(HandMath.COUNT * 3)
         var right = false
@@ -21,8 +22,7 @@ internal class HandResolver {
 
     private val candidates = Array(2) { Candidate() }
     private val points = Array(HandMath.COUNT) { Vec3() }
-    private val previous = arrayOfNulls<Vec3>(2)
-    private val previousTime = LongArray(2)
+    private val tracks = HandSides.Tracks()
     private val filters = Array(2) { HandMath.DepthFilter() }
 
     fun resolve(result: HandLandmarkerResult, horizontal: Float, vertical: Float, timeNs: Long): List<HandPose> {
@@ -60,25 +60,24 @@ internal class HandResolver {
             candidates[1] = candidates[0]
             candidates[0] = nearer
         }
-        val centres = List(count) { i ->
+        val observations = List(count) { i ->
             val c = candidates[i]
             HandMath.handPoints(c.image, c.metric, horizontal, vertical, points, c.depth)
-            position + rotation.rotate(HandMath.palmCentre(points) + HandTracker.CAMERA_IN_HEAD)
-        }
-        for (side in previous.indices) {
-            if (timeNs - previousTime[side] > 250_000_000L) {
-                previous[side] = null
-                filters[side].reset()
+            for (j in points.indices) {
+                points[j].z += HandTracker.CAMERA_IN_HEAD.z
+                val p = rotation.rotate(points[j], c.points[j])
+                p.x += position.x
+                p.y += position.y
+                p.z += position.z
             }
+            c.points
         }
-        val sides = HandSides.assign(previous[0], previous[1], centres, List(count) { candidates[it].right })
+        val sides = tracks.match(observations, List(count) { candidates[it].right }, timeNs)
         val out = ArrayList<HandPose>(count)
         for (i in 0 until count) {
             val side = sides[i]
             if (side == HandSides.DROP) continue
             val c = candidates[i]
-            previous[side] = centres[i]
-            previousTime[side] = timeNs
             val pose = HandPose(side == HandSides.RIGHT)
             pose.rawDepth = c.depth
             pose.timeNs = timeNs

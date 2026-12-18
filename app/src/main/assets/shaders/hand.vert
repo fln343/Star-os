@@ -26,25 +26,58 @@ void main() {
     back = cross(across, axis);
     vec3 delta = aPos - uJ[tip - 1];
     float along = dot(delta, axis);
-    float width = finger == 0 ? 0.0104 : (finger == 4 ? 0.0076 : 0.0088);
-    // Gently taper the finger pads, keeping full width at the knuckles.
+    // Keep a rounded pad, with a little more volume on the palm side.
     vec3 rest = aPos;
-    float pad = bone >= 5 ? smoothstep(-0.3, 0.85, along / len) : 0.0;
-    rest -= across * dot(delta, across) * (0.11 * pad);
-    rest -= back * max(dot(delta, back) - width * 0.48, 0.0) * (0.46 * pad);
-    rest -= axis * max(along - len, 0.0) * 0.38 * pad;
-    // A narrower wrist and a shallow arch across the palm.
-    float wrist = 1.0 - smoothstep(0.0, 0.048, abs(rest.y));
-    rest.x *= 1.0 - 0.085 * wrist;
-    float palm = smoothstep(0.0, 0.04, rest.y) * (1.0 - smoothstep(0.065, 0.10, rest.y));
-    rest.z += palm * 0.003 * (1.0 - smoothstep(0.0, 0.035, abs(rest.x)));
+    float reach = along / len;
+    float pad = bone >= 5 ? smoothstep(-0.6, 0.95, reach) : 0.0;
+    float scale = finger == 0 ? 0.055 : 0.095;
+    rest -= across * dot(delta, across) * (scale * pad);
+    rest -= back * pad * (0.00065 + 0.11 * dot(delta, back));
+    rest -= axis * max(along - len, 0.0) * 0.18 * pad;
+    // Relax the straight sides of the fingers around each joint.
+    vec3 normal = aNormal;
+    if (bone >= 5) {
+        float d = min(distance(aPos, uJ[tip - 2]), distance(aPos, uJ[tip - 1]));
+        float joint = 1.0 - smoothstep(0.009, 0.019, d);
+        rest += normal * (0.00065 * joint);
+    }
+
+    // Recess the soft web at the knuckles so it doesn't stretch up the
+    // upright finger as the adjacent finger bends down.
+    vec3 webDist = abs(vec3(aPos.x * side) - vec3(0.019, -0.005, -0.025));
+    vec3 channel = 1.0 - smoothstep(vec3(0.0), vec3(0.012), webDist);
+    vec3 root = smoothstep(vec3(0.087, 0.085, 0.075), vec3(0.128, 0.124, 0.106), vec3(aPos.y));
+    vec3 end = 1.0 - smoothstep(vec3(0.128, 0.124, 0.106), vec3(0.157, 0.154, 0.134), vec3(aPos.y));
+    rest.y -= dot(channel * root * end, vec3(0.022, 0.018, 0.011));
+
+    // A cupped palm, with soft masses at the thumb base and outside heel.
+    // Evaluate the slope with the height so highlights follow the new contour.
+    float sideX = aPos.x * side;
+    float wrist = 1.0 - smoothstep(0.0, 0.052, abs(aPos.y));
+    rest.x *= 1.0 - 0.035 * wrist;
+    vec2 xy = vec2(sideX, aPos.y);
+    vec2 arch = (xy - vec2(0.0, 0.052)) / vec2(0.030, 0.036);
+    vec2 thumb = (xy - vec2(0.021, 0.037)) / vec2(0.016, 0.027);
+    vec2 heel = (xy - vec2(-0.019, 0.032)) / vec2(0.014, 0.026);
+    float inner = 1.0 - smoothstep(-0.014, 0.006, aPos.z);
+    float cup = 0.0048 * exp(-dot(arch, arch));
+    float ball = -0.005 * inner * exp(-dot(thumb, thumb));
+    float outer = -0.003 * inner * exp(-dot(heel, heel));
+    rest.z += cup + ball + outer;
+    vec2 slope = -2.0 * (cup * arch / vec2(0.030, 0.036) +
+        ball * thumb / vec2(0.016, 0.027) + outer * heel / vec2(0.014, 0.026));
+    normal.xy -= normal.z * slope * vec2(side, 1.0);
     mat4 m = uBones[int(aBone.x + 0.5)] * aWeight.x
            + uBones[int(aBone.y + 0.5)] * aWeight.y
            + uBones[int(aBone.z + 0.5)] * aWeight.z;
     vec4 w = m * vec4(rest, 1.0);
     vWorld = w.xyz;
-    vNormal = mat3(m) * aNormal;
-    vFade = aShade.y;
+    // Cofactors handle nonuniformly stretched bones without a matrix inverse.
+    mat3 basis = mat3(m);
+    mat3 normals = mat3(cross(basis[1], basis[2]), cross(basis[2], basis[0]), cross(basis[0], basis[1]));
+    vec3 n = normals * normal;
+    vNormal = dot(n, n) > 0.00001 ? normalize(n) : normal;
+    vFade = smoothstep(0.0, 1.0, aShade.y) * smoothstep(-0.093, -0.008, aPos.y);
     vCrease = aShade.x;
     gl_Position = uViewProj * w;
 }

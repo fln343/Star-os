@@ -43,6 +43,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
      */
     fun bones(points: Array<Vec3>, shift: Vec3?, out: FloatArray) {
         for (i in 0 until COUNT) { pts[i * 3] = points[i].x; pts[i * 3 + 1] = points[i].y; pts[i * 3 + 2] = points[i].z }
+        fitLengths()
         frames(pts, now)
         val sx = shift?.x ?: 0f; val sy = shift?.y ?: 0f; val sz = shift?.z ?: 0f
         for (b in 0 until BONES) {
@@ -64,6 +65,57 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
     }
 
+    // Fit the rendered chains from root to tip. Limiting matrix scale alone
+    // still leaves separated joint origins, stretching the skin between bones.
+    // Preserve each measured direction and carry length corrections downstream.
+    private fun fitLengths() {
+        val palm = distance(0, 9, pts) / restFrames[12]
+        val size = palm.coerceIn(0.88f, 1.10f)
+        // A sideways outlier can pull the web apart even at normal wrist distance.
+        // Anchor the knuckles to their neighbours, starting at the middle finger.
+        for (base in FIT_ORDER) {
+            var dx = 0f; var dy = 0f; var dz = 0f
+            for (i in base..base + 3) {
+                val from = if (i == base) 0 else i - 1
+                val a = from * 3
+                val b = i * 3
+                val x = pts[b] + dx - pts[a]
+                val y = pts[b+1] + dy - pts[a+1]
+                val z = pts[b+2] + dz - pts[a+2]
+                val len = sqrt(x*x + y*y + z*z)
+                val expected = distance(from, i, rest) * size
+                val tolerance = if (i == base && base == 1) 0.45f else 0.16f
+                val limit = expected * (1f + tolerance)
+                val factor = if (len > limit) limit / len else 1f
+                dx += x * (factor - 1f)
+                dy += y * (factor - 1f)
+                dz += z * (factor - 1f)
+                if (i == base && base != 9) {
+                    val anchor = if (base == 17) 13 else if (base == 1) 5 else 9
+                    val maxSpan = distance(anchor, base, rest) * size * 1.35f
+                    val ax = pts[b] + dx - pts[3 * anchor]
+                    val ay = pts[b+1] + dy - pts[3 * anchor+1]
+                    val az = pts[b+2] + dz - pts[3 * anchor+2]
+                    val span = sqrt(ax*ax + ay*ay + az*az)
+                    if (span > maxSpan) {
+                        val correction = maxSpan / span - 1f
+                        dx += ax * correction
+                        dy += ay * correction
+                        dz += az * correction
+                    }
+                }
+                pts[b] += dx; pts[b+1] += dy; pts[b+2] += dz
+            }
+        }
+    }
+
+    private fun distance(a: Int, b: Int, p: FloatArray): Float {
+        val x = p[3*a] - p[3*b]
+        val y = p[3*a+1] - p[3*b+1]
+        val z = p[3*a+2] - p[3*b+2]
+        return sqrt(x*x + y*y + z*z)
+    }
+
     /** Where vertex [i] goes with [bones] (as the GPU does it): for tests and for checks on the phone. */
     fun skinned(i: Int, bones: FloatArray, out: Vec3): Vec3 {
         val v = i * STRIDE
@@ -81,6 +133,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     }
 
     companion object {
+        private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)
         const val STRIDE = 14
         const val BONES = 20
         const val COUNT = 21
@@ -113,7 +166,63 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             val idx = ShortArray(ni) { b.short }
             for (k in idx) require((k.toInt() and 0xFFFF) < nv) { "hand shape index" }
             for (i in 0 until nv) for (k in 0 until 3) require(v[i * STRIDE + 8 + k].toInt() in 0 until BONES) { "hand shape bone" }
+            softenWeights(v, idx)
             return HandModel(v, idx, rest)
+        }
+
+        // Spread skinning weights over adjacent triangles at load time. Euclidean
+        // neighbours would join fingers that simply happen to be close together.
+        private fun softenWeights(vertices: FloatArray, indices: ShortArray) {
+            val count = vertices.size / STRIDE
+            val weights = FloatArray(count * BONES)
+            // Above each web, remove influences from the neighbouring digit.
+            for (i in 0 until count) {
+                val o = i * STRIDE
+                val bone = vertices[o + 8].toInt()
+                if (bone < 8 || vertices[o + 1] < 0.130f) continue
+                var total = 0f
+                for (slot in 0..2) {
+                    val other = vertices[o + 8 + slot].toInt()
+                    if ((other - 5) / 3 != (bone - 5) / 3) vertices[o + 11 + slot] = 0f
+                    total += vertices[o + 11 + slot]
+                }
+                if (total > 0f) for (slot in 0..2) vertices[o + 11 + slot] /= total
+            }
+            repeat(3) {
+                weights.fill(0f)
+                var t = 0
+                while (t < indices.size) {
+                    for (j in 0..2) {
+                        val to = indices[t + j].toInt() * BONES
+                        for (k in 0..2) {
+                            val from = indices[t + k].toInt() * STRIDE
+                            for (slot in 0..2) {
+                                val bone = vertices[from + 8 + slot].toInt()
+                                weights[to + bone] += vertices[from + 11 + slot]
+                            }
+                        }
+                    }
+                    t += 3
+                }
+                for (i in 0 until count) {
+                    val offset = i * STRIDE
+                    // Keep the separating webs attached to the palm.
+                    if (vertices[offset + 1] < 0.116f) continue
+                    val start = i * BONES
+                    // Retain the three strongest influences for the existing GPU format.
+                    var total = 0f
+                    for (slot in 0..2) {
+                        var best = start
+                        for (b in 1 until BONES) if (weights[start+b] > weights[best]) best = start+b
+                        vertices[offset+8+slot] = (best-start).toFloat()
+                        vertices[offset+11+slot] = weights[best]
+                        total += weights[best]
+                        weights[best] = 0f
+                    }
+                    if (total > 0f) for (slot in 0..2) vertices[offset + 11 + slot] /= total
+                    else vertices[offset + 11] = 1f
+                }
+            }
         }
 
         /** Each bone's frame from 21 points ([p]: x, y, z per point) into [out] ([FRAME] floats per bone). */

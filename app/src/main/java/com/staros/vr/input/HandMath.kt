@@ -399,7 +399,19 @@ object HandMath {
                 val dt = (timeNs - lastNs) / 1e9f
                 if (dt in 0.005f..0.25f) {
                     val inst = (centre - last) * (1f / dt)
-                    if (inst.length() > MAX_SPEED) { v.x = 0f; v.y = 0f; v.z = 0f } else v.set(v.lerp(inst, 0.7f))
+                    val speed = inst.length()
+                    if (speed > MAX_SPEED) {
+                        v.x = 0f; v.y = 0f; v.z = 0f
+                    } else {
+                        // Small reversals at rest are usually landmark noise. Do not amplify
+                        // them into a full frame of predicted movement.
+                        val gain = when {
+                            speed < 0.20f && v.length() < 0.20f -> 0.24f
+                            inst.dot(v) < 0f -> 0.88f
+                            else -> 0.70f
+                        }
+                        v.set(v.lerp(inst, gain))
+                    }
                 } else if (dt > 0.25f) { v.x = 0f; v.y = 0f; v.z = 0f }
             }
             last.set(centre); lastNs = timeNs

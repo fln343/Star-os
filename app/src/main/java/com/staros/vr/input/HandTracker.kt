@@ -29,6 +29,8 @@ class HandPose(val right: Boolean) {
     var rawDepth = 0.45f
     /** How solid it is drawn (0..1): it fades out when the camera loses it for a moment, and in when found. */
     var alpha = 1f
+    /** Rejoining after a tracking gap, not actual hand velocity. */
+    var recovering = false
     var captureMeasured = false
 }
 
