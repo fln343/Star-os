@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.MySitesTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:15:02.993Z" hostname="runnervmee2he" time="0.011">
+  <properties/>
+  <testcase name="theNameIsTheSitesOwnNameNotThePageTitle" classname="com.staros.vr.MySitesTest" time="0.007"/>
+  <testcase name="onlyRealWebsites" classname="com.staros.vr.MySitesTest" time="0.0"/>
+  <testcase name="aSiteBecomesAnAppThatOpensAtItsFrontPage" classname="com.staros.vr.MySitesTest" time="0.001"/>
+  <testcase name="savedAndReadBack" classname="com.staros.vr.MySitesTest" time="0.002"/>
+  <testcase name="newestFirstOneTilePerSite" classname="com.staros.vr.MySitesTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ChessHitTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:14:46.010Z" hostname="runnervmee2he" time="2.175">
+  <properties/>
+  <testcase name="aPawnSeenOverTheKingsShoulderIsThePawn" classname="com.staros.vr.ChessHitTest" time="0.018"/>
+  <testcase name="theShapeNarrowsUpTheKing" classname="com.staros.vr.ChessHitTest" time="0.001"/>
+  <testcase name="aRayPastThePieceMissesIt" classname="com.staros.vr.ChessHitTest" time="0.0"/>
+  <testcase name="everyPieceIsCaughtWhereverItIsDrawn" classname="com.staros.vr.ChessHitTest" time="2.154"/>
+  <testcase name="theKingItselfIsStillTheKing" classname="com.staros.vr.ChessHitTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

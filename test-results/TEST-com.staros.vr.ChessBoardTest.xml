@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ChessBoardTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:14:45.631Z" hostname="runnervmee2he" time="0.354">
+  <properties/>
+  <testcase name="squaresSitWhereThePlayerExpects" classname="com.staros.vr.ChessBoardTest" time="0.001"/>
+  <testcase name="dragAPieceToALegalSquare" classname="com.staros.vr.ChessBoardTest" time="0.012"/>
+  <testcase name="earClippingCoversTheOutline" classname="com.staros.vr.ChessBoardTest" time="0.0"/>
+  <testcase name="promotionAsksWhichPiece" classname="com.staros.vr.ChessBoardTest" time="0.035"/>
+  <testcase name="worldAndBoardAgree" classname="com.staros.vr.ChessBoardTest" time="0.0"/>
+  <testcase name="piecesHaveTheirSizes" classname="com.staros.vr.ChessBoardTest" time="0.065"/>
+  <testcase name="illegalDropsGoBack" classname="com.staros.vr.ChessBoardTest" time="0.001"/>
+  <testcase name="clickThenClick" classname="com.staros.vr.ChessBoardTest" time="0.0"/>
+  <testcase name="everyMeshIsWellFormed" classname="com.staros.vr.ChessBoardTest" time="0.236"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

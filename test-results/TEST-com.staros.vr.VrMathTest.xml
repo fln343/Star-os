@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.VrMathTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:15:03.341Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="lookRotationMatchesDirection" classname="com.staros.vr.VrMathTest" time="0.001"/>
+  <testcase name="frustumMapsEdgesToClipEdges" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="landscapeFacingNorthLooksDownMinusZ" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="viewMatrixInvertsPose" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="fromToTurnsOneDirectionOntoAnother" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="slerpEnds" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="facingEastLooksDownPlusX" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="recenterRemovesYaw" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="lookingUpPitchesUp" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <testcase name="lyingFaceUpLooksDown" classname="com.staros.vr.VrMathTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

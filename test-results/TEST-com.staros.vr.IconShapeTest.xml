@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.IconShapeTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:15:02.821Z" hostname="runnervmee2he" time="0.007">
+  <properties/>
+  <testcase name="aSquareIconWithItsOwnBackgroundFillsTheCircle" classname="com.staros.vr.IconShapeTest" time="0.006"/>
+  <testcase name="aWideIconIsCutAtTheSidesNotSquashed" classname="com.staros.vr.IconShapeTest" time="0.0"/>
+  <testcase name="aFillingIconCoversTheWholeCircleWithItsCornersOutside" classname="com.staros.vr.IconShapeTest" time="0.0"/>
+  <testcase name="anEmptyOrTinyBitmapIsNotTrusted" classname="com.staros.vr.IconShapeTest" time="0.001"/>
+  <testcase name="aLogoOnAClearBackgroundSitsOnWhite" classname="com.staros.vr.IconShapeTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

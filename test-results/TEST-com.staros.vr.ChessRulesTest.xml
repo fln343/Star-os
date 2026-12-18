@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ChessRulesTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:15:01.851Z" hostname="runnervmee2he" time="0.124">
+  <properties/>
+  <testcase name="foolsMateIsCheckmate" classname="com.staros.vr.ChessRulesTest" time="0.005"/>
+  <testcase name="badFenIsRefused" classname="com.staros.vr.ChessRulesTest" time="0.002"/>
+  <testcase name="drawsByRule" classname="com.staros.vr.ChessRulesTest" time="0.001"/>
+  <testcase name="uciForms" classname="com.staros.vr.ChessRulesTest" time="0.0"/>
+  <testcase name="movesFromASquare" classname="com.staros.vr.ChessRulesTest" time="0.011"/>
+  <testcase name="replayFromMoveList" classname="com.staros.vr.ChessRulesTest" time="0.001"/>
+  <testcase name="perftPosition4PromotionsAndCastling" classname="com.staros.vr.ChessRulesTest" time="0.004"/>
+  <testcase name="castlingBothSidesAndRightsLost" classname="com.staros.vr.ChessRulesTest" time="0.0"/>
+  <testcase name="sanDisambiguationAndChecks" classname="com.staros.vr.ChessRulesTest" time="0.004"/>
+  <testcase name="promotionAllFourAndDefaultsToNothing" classname="com.staros.vr.ChessRulesTest" time="0.001"/>
+  <testcase name="capturingARookTakesAwayItsCastling" classname="com.staros.vr.ChessRulesTest" time="0.0"/>
+  <testcase name="perftKiwipete" classname="com.staros.vr.ChessRulesTest" time="0.019"/>
+  <testcase name="perftPosition5" classname="com.staros.vr.ChessRulesTest" time="0.012"/>
+  <testcase name="perftPosition3EnPassantAndPins" classname="com.staros.vr.ChessRulesTest" time="0.012"/>
+  <testcase name="enPassant" classname="com.staros.vr.ChessRulesTest" time="0.003"/>
+  <testcase name="stalemate" classname="com.staros.vr.ChessRulesTest" time="0.003"/>
+  <testcase name="fenRoundTrips" classname="com.staros.vr.ChessRulesTest" time="0.001"/>
+  <testcase name="perftStart" classname="com.staros.vr.ChessRulesTest" time="0.03"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
