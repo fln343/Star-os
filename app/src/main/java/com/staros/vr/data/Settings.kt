@@ -62,10 +62,10 @@ class Settings(context: Context) {
     /** Head turns drawn a moment ahead (HeadPredictor). */
     var headPredict: Boolean get() = b("headPredict", true); set(v) = put { putBoolean("headPredict", v) }
     /**
-     * Walking with ARCore (6DoF), when the phone has it: on from the start (the owner's choice). ARCore's darker camera
-     * pictures are lifted before the hands are read. A new key, so the old "off from the start" does not stick.
+     * Walking with ARCore (6DoF), when the phone has it: off from the start (the owner's choice); it can be turned on
+     * in settings. A new key, so the "on from the start" of 1.0.97 does not stick.
      */
-    var sixDof: Boolean get() = b("sixDof4", true); set(v) = put { putBoolean("sixDof4", v) }
+    var sixDof: Boolean get() = b("sixDof5", false); set(v) = put { putBoolean("sixDof5", v) }
 
     // Performance ("تحسين الأداء")
     var perfPreset: String get() = s("perfPreset", "auto"); set(v) = put { putString("perfPreset", v) }
