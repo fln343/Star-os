@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.HandDemoTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.663Z" hostname="ip-10-0-138-248" time="0.018">
+  <properties/>
+  <testcase name="theBinPartGoesFarDown" classname="com.staros.vr.HandDemoTest" time="0.001"/>
+  <testcase name="theTapPartIsTwoTouchesTheAppTakes" classname="com.staros.vr.HandDemoTest" time="0.001"/>
+  <testcase name="theHandsNeverJump" classname="com.staros.vr.HandDemoTest" time="0.015"/>
+  <testcase name="thePinchPartsPinchAndThePointingDoesNot" classname="com.staros.vr.HandDemoTest" time="0.001"/>
+  <testcase name="twoHandsSpreadToMakeItBigger" classname="com.staros.vr.HandDemoTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

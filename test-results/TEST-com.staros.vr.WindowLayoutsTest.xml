@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.WindowLayoutsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:40.015Z" hostname="ip-10-0-138-248" time="0.002">
+  <properties/>
+  <testcase name="sideBySideIsCenteredAndDoesNotOverlap" classname="com.staros.vr.WindowLayoutsTest" time="0.001"/>
+  <testcase name="gridMakesTwoRows" classname="com.staros.vr.WindowLayoutsTest" time="0.0"/>
+  <testcase name="sideBySideShrinksWhenTooWide" classname="com.staros.vr.WindowLayoutsTest" time="0.0"/>
+  <testcase name="nextPresetCycles" classname="com.staros.vr.WindowLayoutsTest" time="0.0"/>
+  <testcase name="cinemaPutsTheFocusedWindowBigInTheMiddle" classname="com.staros.vr.WindowLayoutsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

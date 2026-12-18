@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.EnvLightTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.528Z" hostname="ip-10-0-138-248" time="0.003">
+  <properties/>
+  <testcase name="easesTowardTheTarget" classname="com.staros.vr.EnvLightTest" time="0.0"/>
+  <testcase name="handsTakeMoreAndDarkenInDarkRooms" classname="com.staros.vr.EnvLightTest" time="0.002"/>
+  <testcase name="panelsTakeALittleOfTheRoomColour" classname="com.staros.vr.EnvLightTest" time="0.0"/>
+  <testcase name="greyOrBlackRoomsChangeNothing" classname="com.staros.vr.EnvLightTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

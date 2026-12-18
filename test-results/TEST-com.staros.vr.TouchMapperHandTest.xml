@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.TouchMapperHandTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.983Z" hostname="ip-10-0-138-248" time="0.0">
+  <properties/>
+  <testcase name="pinchIsTheTriggerAndAFistIsTheGrip" classname="com.staros.vr.TouchMapperHandTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

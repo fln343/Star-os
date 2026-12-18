@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.RagdollTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.887Z" hostname="ip-10-0-138-248" time="0.034">
+  <properties/>
+  <testcase name="aHardHitKnocksItDownAndItGetsBackUp" classname="com.staros.vr.RagdollTest" time="0.008"/>
+  <testcase name="takenInTheHandItFollowsAndFliesWhenThrown" classname="com.staros.vr.RagdollTest" time="0.002"/>
+  <testcase name="withoutAForearmItKeepsStandingAndTheArmFalls" classname="com.staros.vr.RagdollTest" time="0.001"/>
+  <testcase name="itStandsStillWhenLeftAlone" classname="com.staros.vr.RagdollTest" time="0.003"/>
+  <testcase name="choppedToPiecesItStaysWholeInEachPiece" classname="com.staros.vr.RagdollTest" time="0.004"/>
+  <testcase name="aHandFindsTheNearestPart" classname="com.staros.vr.RagdollTest" time="0.0"/>
+  <testcase name="itNeverComesApart" classname="com.staros.vr.RagdollTest" time="0.006"/>
+  <testcase name="withoutALegOrItsWaistItDropsForGood" classname="com.staros.vr.RagdollTest" time="0.008"/>
+  <testcase name="aLightHitMakesItReelNotFall" classname="com.staros.vr.RagdollTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ChessPlayTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:28.578Z" hostname="ip-10-0-138-248" time="10.825">
+  <properties/>
+  <testcase name="clockRunsAddsIncrementAndFlags" classname="com.staros.vr.ChessPlayTest" time="0.002"/>
+  <testcase name="canBeStopped" classname="com.staros.vr.ChessPlayTest" time="0.002"/>
+  <testcase name="timeRunsOut" classname="com.staros.vr.ChessPlayTest" time="0.0"/>
+  <testcase name="findsMateInOne" classname="com.staros.vr.ChessPlayTest" time="0.004"/>
+  <testcase name="clockSetFromServerAndStops" classname="com.staros.vr.ChessPlayTest" time="0.001"/>
+  <testcase name="flagAgainstALoneKingIsADraw" classname="com.staros.vr.ChessPlayTest" time="0.001"/>
+  <testcase name="lowLevelsVary" classname="com.staros.vr.ChessPlayTest" time="0.008"/>
+  <testcase name="promotionThroughTheGame" classname="com.staros.vr.ChessPlayTest" time="0.0"/>
+  <testcase name="syncWithServerMoves" classname="com.staros.vr.ChessPlayTest" time="0.0"/>
+  <testcase name="resignDrawAndRepetition" classname="com.staros.vr.ChessPlayTest" time="0.001"/>
+  <testcase name="everyLevelPlaysLegalGames" classname="com.staros.vr.ChessPlayTest" time="7.495"/>
+  <testcase name="keepsToItsTime" classname="com.staros.vr.ChessPlayTest" time="0.303"/>
+  <testcase name="noMoveWhenTheGameIsOver" classname="com.staros.vr.ChessPlayTest" time="0.0"/>
+  <testcase name="takesAFreeQueen" classname="com.staros.vr.ChessPlayTest" time="3.005"/>
+  <testcase name="localGameToMate" classname="com.staros.vr.ChessPlayTest" time="0.0"/>
+  <testcase name="onlyTheHumanSideMoves" classname="com.staros.vr.ChessPlayTest" time="0.001"/>
+  <testcase name="findsAMateInTwo" classname="com.staros.vr.ChessPlayTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.GlInfoTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.564Z" hostname="ip-10-0-138-248" time="0.001">
+  <properties/>
+  <testcase name="readsTheEsVersion" classname="com.staros.vr.GlInfoTest" time="0.001"/>
+  <testcase name="shownAsText" classname="com.staros.vr.GlInfoTest" time="0.0"/>
+  <testcase name="unknownIsZero" classname="com.staros.vr.GlInfoTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

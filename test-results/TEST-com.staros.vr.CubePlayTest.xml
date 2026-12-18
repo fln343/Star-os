@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.CubePlayTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.516Z" hostname="ip-10-0-138-248" time="0.005">
+  <properties/>
+  <testcase name="aShakyDistanceGuessDoesNotShakeTheCube" classname="com.staros.vr.CubePlayTest" time="0.001"/>
+  <testcase name="aCubeDroppedOnAnotherStaysOnTop" classname="com.staros.vr.CubePlayTest" time="0.001"/>
+  <testcase name="aHeldCubeStaysUnderYourFingersAsYouMoveYourHand" classname="com.staros.vr.CubePlayTest" time="0.0"/>
+  <testcase name="aCubeUnderYourFingersCanBeTakenEvenIfTheyAreALittleOff" classname="com.staros.vr.CubePlayTest" time="0.0"/>
+  <testcase name="aThrownCubeKnocksAStackOver" classname="com.staros.vr.CubePlayTest" time="0.001"/>
+  <testcase name="twoHandsGrowAndShrinkItByHowFarApartYouSeeThem" classname="com.staros.vr.CubePlayTest" time="0.0"/>
+  <testcase name="takeTheBottomCubeAwayAndTheTopOneFalls" classname="com.staros.vr.CubePlayTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

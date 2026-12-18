@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.UiScaleTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:39.998Z" hostname="ip-10-0-138-248" time="0.003">
+  <properties/>
+  <testcase name="fullHdPhonesGetBigger" classname="com.staros.vr.UiScaleTest" time="0.003"/>
+  <testcase name="budget720pPhonesGetBiggest" classname="com.staros.vr.UiScaleTest" time="0.0"/>
+  <testcase name="sharpPhonesGetALittleBigger" classname="com.staros.vr.UiScaleTest" time="0.0"/>
+  <testcase name="bodyTextIsReadableOnEveryPhoneClass" classname="com.staros.vr.UiScaleTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.BoardHandsTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-18T20:58:27.511Z" hostname="ip-10-0-138-248" time="0.079">
+  <properties/>
+  <testcase name="lettingGoOfOneHandKeepsCarryingWithTheOther" classname="com.staros.vr.BoardHandsTest" time="0.015"/>
+  <testcase name="pointingAtTheFrameFromAfarAndPinchingCarriesItToo" classname="com.staros.vr.BoardHandsTest" time="0.049"/>
+  <testcase name="oneHandUpRightAboveTheOtherDoesNotSpinIt" classname="com.staros.vr.BoardHandsTest" time="0.001"/>
+  <testcase name="twoHandsSpreadingMakeItBiggerAndTurningTurnsIt" classname="com.staros.vr.BoardHandsTest" time="0.0"/>
+  <testcase name="twoHandsOnTheFrameResizeTheBoardAndPiecesStillPlay" classname="com.staros.vr.BoardHandsTest" time="0.01"/>
+  <testcase name="oneHandCarriesTheBoardAnywhere" classname="com.staros.vr.BoardHandsTest" time="0.001"/>
+  <testcase name="takenFromAfarItMovesAsFarAsItIs" classname="com.staros.vr.BoardHandsTest" time="0.001"/>
+  <testcase name="pinchingTheFrameCarriesTheBoard" classname="com.staros.vr.BoardHandsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
