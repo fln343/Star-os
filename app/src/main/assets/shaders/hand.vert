@@ -11,17 +11,40 @@ out vec3 vNormal;
 out vec3 vWorld;
 out float vFade;
 out float vCrease;
-// Where this point sits on the resting hand: the nails and creases are drawn from it, so they stay on the fingers.
-out vec3 vRest;
+// Build fingertip coordinates once per vertex, in the undeformed finger's local frame.
+uniform vec3 uJ[21];
 void main() {
+    int bone = int(aBone.x + 0.5);
+    int finger = clamp((bone - 5) / 3, 0, 4);
+    int tip = 4 + finger * 4;
+    vec3 axis = uJ[tip] - uJ[tip - 1];
+    float len = length(axis);
+    axis /= len;
+    float side = sign(uJ[4].x);
+    vec3 back = finger == 0 ? vec3(0.7071 * side, 0.0, 0.7071) : vec3(0.0, 0.0, 1.0);
+    vec3 across = normalize(cross(axis, back));
+    back = cross(across, axis);
+    vec3 delta = aPos - uJ[tip - 1];
+    float along = dot(delta, axis);
+    float width = finger == 0 ? 0.0104 : (finger == 4 ? 0.0076 : 0.0088);
+    // Gently taper the finger pads, keeping full width at the knuckles.
+    vec3 rest = aPos;
+    float pad = bone >= 5 ? smoothstep(-0.3, 0.85, along / len) : 0.0;
+    rest -= across * dot(delta, across) * (0.11 * pad);
+    rest -= back * max(dot(delta, back) - width * 0.48, 0.0) * (0.46 * pad);
+    rest -= axis * max(along - len, 0.0) * 0.38 * pad;
+    // A narrower wrist and a shallow arch across the palm.
+    float wrist = 1.0 - smoothstep(0.0, 0.048, abs(rest.y));
+    rest.x *= 1.0 - 0.085 * wrist;
+    float palm = smoothstep(0.0, 0.04, rest.y) * (1.0 - smoothstep(0.065, 0.10, rest.y));
+    rest.z += palm * 0.003 * (1.0 - smoothstep(0.0, 0.035, abs(rest.x)));
     mat4 m = uBones[int(aBone.x + 0.5)] * aWeight.x
            + uBones[int(aBone.y + 0.5)] * aWeight.y
            + uBones[int(aBone.z + 0.5)] * aWeight.z;
-    vec4 w = m * vec4(aPos, 1.0);
+    vec4 w = m * vec4(rest, 1.0);
     vWorld = w.xyz;
     vNormal = mat3(m) * aNormal;
     vFade = aShade.y;
     vCrease = aShade.x;
-    vRest = aPos;
     gl_Position = uViewProj * w;
 }

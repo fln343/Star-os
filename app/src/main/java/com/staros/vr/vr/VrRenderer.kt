@@ -105,8 +105,10 @@ class VrRenderer(
     var camera: CameraFeed? = null
     /** ARCore walking (6DoF), when the phone has it and it is on. */
     var ar: ArTracker? = null
-    private val fusion = PoseFusion(lockHeight = true, maxStepM = MAX_AR_STEP_M)
-    private val trackedPosition = Vec3()
+    private val trackedHead = TrackedHead(MAX_AR_STEP_M)
+    private var lastExposure = 0L
+    fun headAt(timeNs: Long, q: Quat, p: Vec3): Boolean =
+        (positionTracked && trackedHead.history.at(timeNs, q, p)) || headHistory.at(timeNs, q, p)
     @Volatile private var wantRecenterPosition = false
     /** Play-area edge: past it the real room shows through (6DoF only). */
     @Volatile var boundaryOn = false
@@ -300,9 +302,9 @@ class VrRenderer(
         envDimNow += (envDim - envDimNow) * (1f - kotlin.math.exp(-dt * 4f))
         desktop.sharpness = settings.sharpness
 
-        val q = tracker.orientation()
+        ar?.takeIf { it.running }?.glUpdate(displayDegrees)
+        val q = updateHead(tracker.orientation(), dt)
         headPose = q
-        updatePosition(q, dt)
         headHistory.record(tracker.poseTimeNanos, q, headPosition)
         if (!practising && walkabout.update(headPosition, positionTracked, windowsFollow, dt, desktop.nearestTo(headPosition)))
             desktop.setCenter(walkabout.center)
@@ -328,7 +330,7 @@ class VrRenderer(
             com.staros.vr.env.EnvLight.ease(panelLight, WHITE, dt)
             com.staros.vr.env.EnvLight.ease(handLight, WHITE, dt)
         }
-        if (env.current.kind == EnvKind.CAMERA || camera?.running == true) camera?.glUpdate()
+        if (env.current.kind == EnvKind.CAMERA || camera?.running == true) camera?.glUpdate(displayDegrees)
         desktop.update(dt)
         // The SteamVR picture covers the windows: hands and gaze go to the game, not to hidden windows.
         // An open palm held longer than usual still brings Star OS back.
@@ -362,34 +364,54 @@ class VrRenderer(
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, eyes[e]!!.texture)
             meshes[e]!!.draw()
         }
+        handInput.visible.maxByOrNull { it.timeNs }?.let { hands?.rendered(it.timeNs, it.captureMeasured) }
         frameMs = (System.nanoTime() - now) / 1e6f
     }
 
-    /** Where the eyes are: ARCore's walking position when it tracks, else a small neck model. */
-    private fun updatePosition(q: Quat, dt: Float) {
+    /** Keep the last position during visual loss. Only fresh AR samples advance the 6DoF filter. */
+    private fun updateHead(predicted: Quat, dt: Float): Quat {
         val a = ar
-        if (a != null && a.running) a.glUpdate(displayDegrees)
-        if (a != null && a.running && a.tracking) {
-            if (wantRecenterPosition) { wantRecenterPosition = false; fusion.recenter(); walkabout.reset(); desktop.setCenter(walkabout.center) }
-            val target = fusion.update(q, a.cameraRotation, a.cameraPosition, dt)
-            // ARCore moves about 30 times a second; a short glide hides the steps at 60-120 Hz.
-            if (!positionTracked) trackedPosition.set(target)
-            else trackedPosition.set(trackedPosition.lerp(target, 1f - kotlin.math.exp(-dt / 0.03f)))
-            headPosition.set(trackedPosition)
-            positionTracked = true
-            val f = a.floorY
-            if (!f.isNaN()) floorY += (PoseFusion.floorBelowEyes(f, a.cameraPosition.y) - floorY) * (1f - kotlin.math.exp(-dt * 3f))
-            // Measured from where your windows are (they follow you), not from where you started.
-            val r = kotlin.math.hypot(headPosition.x - walkabout.center.x, headPosition.z - walkabout.center.z)
-            boundaryFade = if (boundaryOn) PoseFusion.boundaryFade(r, boundaryRadius) else 0f
-        } else if (a == null || !a.running) {
-            if (positionTracked) { positionTracked = false; fusion.reset(); floorY = DEFAULT_FLOOR_Y }
+        if (a == null || !a.running) {
+            if (lastExposure != 0L) {
+                trackedHead.reset()
+                headHistory.clear()
+                lastExposure = 0L
+                floorY = DEFAULT_FLOOR_Y
+            }
+            positionTracked = false
             boundaryFade = 0f
-            // Small neck model: turning the head moves the eyes a little, which feels more natural.
             val neck = Vec3(0f, 0.075f, -0.08f)
-            headPosition.set(q.rotate(neck) - neck)
+            headPosition.set(predicted.rotate(neck) - neck)
+            return predicted
         }
-        // ARCore running but lost for a moment: stay where we were.
+        if (!a.tracking) {
+            if (positionTracked) trackedHead.interrupt()
+            positionTracked = false
+            return trackedHead.orientation(predicted)
+        }
+        val stamp = a.frameTimeNs
+        val recenter = wantRecenterPosition
+        if (stamp != lastExposure) {
+            if (recenter) {
+                wantRecenterPosition = false
+                walkabout.reset()
+                desktop.setCenter(walkabout.center)
+            }
+            trackedHead.sample(stamp, tracker.orientationAt(stamp), a.cameraRotation, a.cameraPosition, recenter)
+            lastExposure = stamp
+        }
+        val target = trackedHead.position(android.os.SystemClock.elapsedRealtimeNanos())
+        val blend = if (!positionTracked || trackedHead.fusion.discontinuity) 1f else 1f - kotlin.math.exp(-dt / 0.014f)
+        headPosition.set(headPosition.lerp(target, blend))
+        positionTracked = true
+        // Floor and eyes share a stable origin. Crouching must not pull the floor up.
+        if (a.floorY.isFinite()) {
+            val floor = (a.floorY - trackedHead.fusion.originY()).coerceIn(-2.4f, -0.35f)
+            floorY += (floor - floorY) * (1f - kotlin.math.exp(-dt * 3f))
+        }
+        val r = kotlin.math.hypot(headPosition.x - walkabout.center.x, headPosition.z - walkabout.center.z)
+        boundaryFade = if (boundaryOn) PoseFusion.boundaryFade(r, boundaryRadius) else 0f
+        return trackedHead.orientation(predicted)
     }
 
     /** "Recenter" also makes where you stand the middle (6DoF). Any thread. */
@@ -820,8 +842,8 @@ class VrRenderer(
         /** Our own hand shaped like a real one, solid: the default look. */
         const val HAND_STYLE_REAL = 4
         /** The hand's grey (solid), and a touch brighter while it holds something. */
-        private val HAND_REAL = floatArrayOf(0.6f, 0.62f, 0.66f, 1f)
-        private val HAND_REAL_HOLD = floatArrayOf(0.68f, 0.7f, 0.75f, 1f)
+        private val HAND_REAL = floatArrayOf(0.72f, 0.76f, 0.82f, 1f)
+        private val HAND_REAL_HOLD = floatArrayOf(0.77f, 0.84f, 0.91f, 1f)
         /** Our hand's shape (tools/gen_hand_mesh.py). */
         const val HAND_MESH = "handmesh/hand.bin"
         /** How long the look's dot stays after a screen tap when hand tracking is on. */

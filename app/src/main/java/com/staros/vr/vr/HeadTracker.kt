@@ -33,6 +33,8 @@ class HeadTracker(context: Context) : SensorEventListener {
     @Volatile var devLook: Quat? = null
     /** Draws the head a moment ahead, so turning feels instant (off: the sensor as it is). */
     val predictor = HeadPredictor()
+    private val history = HeadHistory(128)
+    private val zero = Vec3()
     private var thread: HandlerThread? = null
     private val rIn = FloatArray(9)
     private val rOut = FloatArray(9)
@@ -60,6 +62,7 @@ class HeadTracker(context: Context) : SensorEventListener {
 
     fun stop() {
         sm.unregisterListener(this)
+        history.clear()
         thread?.quitSafely()
         thread = null
     }
@@ -75,6 +78,20 @@ class HeadTracker(context: Context) : SensorEventListener {
         // Tilt from gravity alone is too noisy to run ahead of.
         val now = if (quality == Quality.TILT_ONLY) raw else predictor.predict(clock)
         poseTimeNanos = if (quality == Quality.TILT_ONLY) clock else predictor.targetNanos
+        return inWorld(now)
+    }
+
+    /** Measured rotation at exposure, unaffected by display prediction. GL thread. */
+    private val sample = Quat()
+    private val unusedPosition = Vec3()
+    fun orientationAt(timeNs: Long): Quat? {
+        devLook?.let { return it }
+        if (quality == Quality.NONE || quality == Quality.TILT_ONLY) return null
+        if (!history.at(timeNs, sample, unusedPosition)) return null
+        return inWorld(sample)
+    }
+
+    private fun inWorld(now: Quat): Quat {
         val q = VrMath.applyRecenter(now, yawOffset)
         val t = turnYaw
         val turned = if (t == 0f) q else (Quat.axisAngle(0f, 1f, 0f, t) * q).normalized()
@@ -107,7 +124,8 @@ class HeadTracker(context: Context) : SensorEventListener {
         SensorManager.remapCoordinateSystem(rIn, ax, ay, rOut)
         val q = VrMath.sensorToGl(rOut)
         raw = q
-        if (quality != Quality.TILT_ONLY) predictor.add(q, e.timestamp, SystemClock.elapsedRealtimeNanos())
+        history.record(e.timestamp, q, zero)
+        if (quality != Quality.TILT_ONLY) predictor.add(q, e.timestamp, e.timestamp)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

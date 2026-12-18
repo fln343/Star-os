@@ -21,7 +21,7 @@ class HandInput(private val router: InputRouter) {
     var palmMs = PALM_MS
 
     private class Side(val pointer: Pointer, val right: Boolean) {
-        val pinchAt = OneEuro3(1.2f, 0.03f)
+        val pinchAt = OneEuro3(1.2f, 7f)
         val pinchF = Vec3()
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
@@ -38,7 +38,7 @@ class HandInput(private val router: InputRouter) {
         val drawn = HandPose(right)
         val pinch = HandMath.Pinch()
         val grip = HandMath.Grip()
-        val holdAt = OneEuro3(1.2f, 0.03f)
+        val holdAt = OneEuro3(1.2f, 7f)
         val holdF = Vec3()
         /** What the current press began as: a closed hand grabs, a pinch clicks (or grabs a window's bar). */
         var pressFist = false
@@ -50,7 +50,7 @@ class HandInput(private val router: InputRouter) {
         /** The hand's turn, smoothed (camera points shake a little). */
         var turn: Quat? = null
         /** The index fingertip, smoothed, and its touch on a screen within reach. */
-        val tipAt = OneEuro3(1.2f, 0.03f)
+        val tipAt = OneEuro3(1.2f, 7f)
         val tipF = Vec3()
         val touch = HandMath.Touch()
         /** The fingertip is at a screen within reach (aiming and touching with it). */
@@ -67,6 +67,7 @@ class HandInput(private val router: InputRouter) {
 
     private val left = Side(router.left, right = false)
     private val right = Side(router.right, right = true)
+    private val sides = arrayOf(left, right)
     /** Hands to draw (null when not seen lately). */
     @Volatile var visible: List<HandPose> = emptyList()
         private set
@@ -84,10 +85,23 @@ class HandInput(private val router: InputRouter) {
         val hands = dev ?: tracker?.latest ?: emptyList()
         if (hands !== lastHands) {
             lastHands = hands
-            take(hands, now)
+            if (dev != null) take(hands, now)
+            else for (pose in hands) {
+                val side = if (pose.right) right else left
+                if (pose.timeNs - side.lastSeenNs > 200_000_000L) lose(side)
+                side.lead.observe(HandMath.palmCentre(pose.points), pose.timeNs)
+                side.pose = pose
+                side.lastSeenNs = pose.timeNs
+            }
+        }
+        if (dev == null && tracker == null) {
+            lose(left)
+            lose(right)
+            visible = emptyList()
+            return
         }
         val shown = ArrayList<HandPose>(2)
-        for (s in arrayOf(left, right)) {
+        for (s in sides) {
             val fresh = s.pose != null && now - s.lastSeenNs < LOST_NS
             if (!fresh) { lose(s); continue }
             if (s.foundNs == 0L) s.foundNs = now
@@ -95,10 +109,24 @@ class HandInput(private val router: InputRouter) {
             // Moved on to where the hand is by now (the picture is some tens of milliseconds old).
             s.lead.offset(now, s.ahead)
             val d = s.drawn
-            for (i in 0 until HandMath.COUNT) d.points[i].set(p.points[i] + s.ahead)
+            for (i in 0 until HandMath.COUNT) {
+                d.points[i].x = p.points[i].x + s.ahead.x
+                d.points[i].y = p.points[i].y + s.ahead.y
+                d.points[i].z = p.points[i].z + s.ahead.z
+            }
             d.pinchGap = p.pinchGap; System.arraycopy(p.reach, 0, d.reach, 0, d.reach.size)
+            d.captureMeasured = p.captureMeasured
             d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
-            step(s, d, head, headQ, dt, now)
+            if (now - s.lastSeenNs <= 220_000_000L) step(s, d, head, headQ, dt, now)
+            else {
+                s.pointer.active = false
+                s.pointer.pressed = false
+                s.pointer.pinchPoint = null
+                s.pointer.touchGlow = 0f
+                s.pointer.touching = false
+                s.pointer.fist = false
+                s.near = false
+            }
             // Found: it fades in quickly; not seen for a moment (a fast move, a blur): it stays where it was going and
             // fades out, instead of popping off and on.
             val unseen = (now - s.lastSeenNs) / 1e9f
@@ -153,6 +181,7 @@ class HandInput(private val router: InputRouter) {
         st.x += (sx - st.x) * kStop; st.y += (sy - st.y) * kStop; st.z += (sz - st.z) * kStop
         for (i in 0 until HandMath.COUNT) { out.points[i].x += st.x; out.points[i].y += st.y; out.points[i].z += st.z }
         out.pinchGap = d.pinchGap; System.arraycopy(d.reach, 0, out.reach, 0, out.reach.size)
+        out.captureMeasured = d.captureMeasured
         out.timeNs = d.timeNs; out.rawDepth = d.rawDepth
         return out
     }
@@ -315,8 +344,8 @@ class HandInput(private val router: InputRouter) {
         const val FAST_MOVE = 1.0f
         /** ... its fingers' shape (still .. changing fast), a finger this far off its drawn place counting as fast ... */
         const val SHAPE_S = 0.05f
-        const val SHAPE_FAST_S = 0.012f
-        const val FAST_SHAPE = 0.025f
+        const val SHAPE_FAST_S = 0.008f
+        const val FAST_SHAPE = 0.018f
         /** ... and stopping at a screen it touches. */
         const val STOP_S = 0.03f
     }

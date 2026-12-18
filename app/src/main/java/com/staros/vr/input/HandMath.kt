@@ -102,9 +102,13 @@ object HandMath {
         var cz = 0f
         for (i in 0 until COUNT) cz += world[i * 3 + 2]
         cz /= COUNT
+        val width = 2f * tan(hFov / 2f)
+        val height = 2f * tan(vFov / 2f)
         for (i in 0 until COUNT) {
-            val p = unproject(img[i * 2], img[i * 2 + 1], (d + world[i * 3 + 2] - cz).coerceAtLeast(0.08f), hFov, vFov)
-            out[i].set(p)
+            val z = (d + world[i * 3 + 2] - cz).coerceAtLeast(0.08f)
+            out[i].x = (img[i * 2] - 0.5f) * width * z
+            out[i].y = (0.5f - img[i * 2 + 1]) * height * z
+            out[i].z = -z
         }
     }
 
@@ -168,8 +172,7 @@ object HandMath {
     fun fingerReach(world: FloatArray, out: FloatArray) {
         val palm = dist(world, WRIST, MIDDLE_MCP)
         if (palm < 1e-4f) { out.fill(2f); return }
-        val tips = intArrayOf(INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP)
-        for (k in 0..3) out[k] = dist(world, tips[k], WRIST) / palm
+        for (k in 0..3) out[k] = dist(world, INDEX_TIP + 4 * k, WRIST) / palm
     }
 
     private fun dist(w: FloatArray, a: Int, b: Int): Float {
@@ -404,8 +407,13 @@ object HandMath {
 
         /** How far ahead to draw the hand at [nowNs], into [out]. */
         fun offset(nowNs: Long, out: Vec3) {
-            val age = ((nowNs - lastNs) / 1e9f).coerceIn(0f, MAX_LEAD_S)
-            out.set(v * age)
+            val speed = v.length()
+            val confidence = ((speed - 0.025f) / 0.08f).coerceIn(0f, 1f)
+            val limit = minOf(MAX_LEAD_S, 0.09f / speed.coerceAtLeast(0.01f))
+            val age = ((nowNs - lastNs) / 1e9f).coerceIn(0f, limit) * confidence
+            out.x = v.x * age
+            out.y = v.y * age
+            out.z = v.z * age
         }
 
         fun reset() { v.x = 0f; v.y = 0f; v.z = 0f; lastNs = 0L }
@@ -522,13 +530,20 @@ object HandMath {
      * [step] = 2 halves the size (each output pixel reads one input pixel).
      */
     fun yuvToArgb(y: ByteArray, u: ByteArray, v: ByteArray, w: Int, h: Int, yRow: Int, uvRow: Int, uvPixel: Int,
-                  out: IntArray, step: Int = 1, gain: Float = 1f) {
+                  out: IntArray, step: Int = 1, gain: Float = 1f, rotation: Int = 0) {
         // A dim picture (a dark room, or ARCore's faster shutter while walking is on) lifted so the hand shows:
         // brightness and colour both scaled (in 1/256 steps), clipped at white.
         val g = (gain.coerceIn(1f, MAX_GAIN) * 256f).toInt()
         val ow = w / step; val oh = h / step
-        var o = 0
+        // Rotate during the only colour pass so detection and tracking see upright fingers.
+        val stride = when (rotation) { 90 -> oh; 180 -> -1; 270 -> -oh; else -> 1 }
         for (r in 0 until oh) {
+            var o = when (rotation) {
+                90 -> oh - 1 - r
+                180 -> (oh - r) * ow - 1
+                270 -> (ow - 1) * oh + r
+                else -> r * ow
+            }
             val yr = r * step
             val yBase = yr * yRow
             val uvBase = (yr shr 1) * uvRow
@@ -544,7 +559,8 @@ object HandMath {
                 if (rr < 0) rr = 0 else if (rr > 255) rr = 255
                 if (gg < 0) gg = 0 else if (gg > 255) gg = 255
                 if (bb < 0) bb = 0 else if (bb > 255) bb = 255
-                out[o++] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                out[o] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                o += stride
             }
         }
     }

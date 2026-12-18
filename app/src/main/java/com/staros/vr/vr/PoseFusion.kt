@@ -29,9 +29,13 @@ class PoseFusion(
     /** ARCore-world eye position that is our (0, 0, 0). */
     private val origin = Vec3()
     private var wantRecenter = false
+    var discontinuity = false
+        private set
 
     /** Our head position for this frame. [ours] = gyro head turn, [ar] / [arCamera] = ARCore's camera pose. */
-    fun update(ours: Quat, ar: Quat, arCamera: Vec3, dt: Float): Vec3 {
+    fun update(ours: Quat, ar: Quat, arCamera: Vec3, dt: Float,
+               relocalizing: Boolean = false, stableHeading: Boolean = false): Vec3 {
+        discontinuity = !have || wantRecenter || relocalizing
         val eye = arCamera - ar.rotate(cameraInHead)
         // Both are level with gravity, so their difference is a turn about "up" only.
         val diff = (ours * ar.conjugate()).normalized().rotate(Vec3(0f, 0f, -1f))
@@ -42,15 +46,18 @@ class PoseFusion(
             yawOffset = d
         } else {
             // A jump (ARCore finding itself again, or a bad picture): stay where you were.
-            val jx = eye.x - lastEye.x; val jz = eye.z - lastEye.z
-            if (kotlin.math.sqrt(jx * jx + jz * jz) > maxStepM) origin.set(origin + (eye - lastEye))
+            val step = eye - lastEye
+            if (relocalizing || step.length() > maxStepM) {
+                origin.set(origin + step)
+                discontinuity = true
+            }
             val err = VrMath.angleDiff(d, yawOffset)
-            if (abs(err) > SNAP_RAD) {
+            if (abs(err) > SNAP_RAD || relocalizing) {
                 // Snap turn or recenter: turn the world about where the person stands, so they do not jump.
                 val rel = turn(yawOffset, eye - origin)
                 yawOffset = d
                 origin.set(eye - turn(-yawOffset, rel))
-            } else {
+            } else if (!stableHeading) {
                 yawOffset = VrMath.angleDiff(yawOffset + err * (1f - exp(-dt / DRIFT_SECONDS)), 0f)
             }
         }
@@ -58,6 +65,7 @@ class PoseFusion(
         if (wantRecenter) {
             wantRecenter = false
             origin.x = eye.x; origin.z = eye.z
+            yawOffset = d
         }
         val out = turn(yawOffset, eye - origin)
         if (lockHeight) out.y = 0f

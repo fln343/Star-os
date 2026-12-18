@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.util.Range
-import android.util.Size
 import android.view.Surface
 import kotlin.math.abs
 import kotlin.math.atan
@@ -27,7 +26,7 @@ import kotlin.math.atan
  * The phone's back camera, shown in VR ("بيتي") and, later, read for hand tracking.
  * Frames stay in memory on the phone: nothing is saved or sent anywhere.
  */
-class CameraFeed(private val context: Context) : CameraSource {
+class CameraFeed internal constructor(private val context: Context, private val gate: CameraGate) : CameraSource {
     // ---- GL thread
     override var texture = 0
         private set
@@ -39,6 +38,8 @@ class CameraFeed(private val context: Context) : CameraSource {
         private set
 
     // ---- camera facts (valid after start)
+    @Volatile private var rawHFov = 1.2f
+    @Volatile private var rawVFov = 0.75f
     @Volatile override var hFov = 1.2f
         private set
     @Volatile override var vFov = 0.75f
@@ -50,6 +51,8 @@ class CameraFeed(private val context: Context) : CameraSource {
     @Volatile var imageListener: ((Image) -> Unit)? = null
     /** Ask the camera for those frames too (read at [start]). */
     @Volatile var wantImages = false
+    @Volatile var requestedImages = false
+        private set
     /** Angle of view of those small frames (4:3, so it differs from the preview's). */
     @Volatile var imageHFov = 1.1f
         private set
@@ -58,11 +61,17 @@ class CameraFeed(private val context: Context) : CameraSource {
     /** True when the running camera also delivers small frames for hand tracking. */
     val deliversImages get() = running && reader != null
 
-    private var thread: HandlerThread? = null
-    private var handler: Handler? = null
+    @Volatile private var generation = 0
+    @Volatile var activeId: String? = null
+        private set
+    @Volatile var realtime = false
+        private set
+    var onFailure: (() -> Unit)? = null
+    private val main = Handler(android.os.Looper.getMainLooper())
+    private var attempt = 0
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
-    private var reader: ImageReader? = null
+    @Volatile private var reader: ImageReader? = null
     @Volatile var running = false
         private set
     @Volatile var error: String? = null
@@ -74,7 +83,7 @@ class CameraFeed(private val context: Context) : CameraSource {
     fun hasPermission() = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /** GL thread: makes the texture the camera draws into. */
-    fun glInit(fresh: Boolean = false) {
+    @Synchronized fun glInit(fresh: Boolean = false) {
         if (texture != 0 && !fresh) return
         if (texture != 0) {
             // The GL context was rebuilt: the old texture is gone, start over.
@@ -89,13 +98,16 @@ class CameraFeed(private val context: Context) : CameraSource {
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         val st = SurfaceTexture(texture)
-        st.setOnFrameAvailableListener { frameWaiting = true }
+        st.setOnFrameAvailableListener { if (it === surfaceTexture && running) frameWaiting = true }
         surfaceTexture = st
         surface = Surface(st)
     }
 
     /** GL thread, every frame: takes the newest camera picture. */
-    fun glUpdate() {
+    fun glUpdate(displayDegrees: Int) {
+        val swap = uprightDegrees(sensorOrientation, displayDegrees) % 180 != 0
+        hFov = if (swap) rawVFov else rawHFov
+        vFov = if (swap) rawHFov else rawVFov
         val st = surfaceTexture ?: return
         if (!frameWaiting) return
         frameWaiting = false
@@ -119,83 +131,131 @@ class CameraFeed(private val context: Context) : CameraSource {
         return uv
     }
 
-    /** Opens the camera (needs the permission and glInit first). Any thread. */
+    /** UI thread. GL initialization signals readiness through the renderer. */
     @SuppressLint("MissingPermission")
     @Synchronized fun start() {
-        if (running || !hasPermission()) return
+        if (running || !hasPermission() || gate.busy()) return
         val st = surfaceTexture ?: return
-        val outSurface = surface ?: return
+        val output = surface ?: return
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val id = try { backCamera(cm) } catch (t: Throwable) { null } ?: run { error = "no back camera"; return }
-        val ch = cm.getCameraCharacteristics(id)
-        val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: run { error = "no stream map"; return }
-        val (pw, ph) = choosePreview(map.getOutputSizes(SurfaceTexture::class.java)?.map { it.width to it.height } ?: emptyList())
-        val size = Size(pw, ph)
-        st.setDefaultBufferSize(size.width, size.height)
-        sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        openFacing = ch.get(CameraCharacteristics.LENS_FACING) ?: -1
-        computeFov(ch, size)
-        val fps = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-            ?.map { it.lower to it.upper }?.let { pickFps(it) }?.let { Range(it.first, it.second) }
-
+        val my = ++generation
+        val images = wantImages && imageListener != null
+        requestedImages = images
+        val options = runCatching {
+            val compatible = RearCamera.candidates(cm, images)
+            if (images && compatible.isEmpty()) RearCamera.candidates(cm, images = false) else compatible
+        }.getOrDefault(emptyList())
+        // Give a rejected stream combination a second chance with a smaller preview and default controls.
+        val info = options.getOrNull(attempt / 2) ?: run {
+            attempt = 0
+            error = "no compatible rear stream"
+            return
+        }
+        val conservative = attempt % 2 == 1
+        val preview = if (conservative && info.yuv != null) {
+            info.characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(SurfaceTexture::class.java)?.minByOrNull { abs(it.width - info.yuv.width) }
+                ?: info.preview
+        } else info.preview
         val th = HandlerThread("star-camera").also { it.start() }
-        thread = th
         val h = Handler(th.looper)
-        handler = h
-        val r = if (wantImages && imageListener != null) ImageReader.newInstance(IMAGE_W, IMAGE_H, ImageFormat.YUV_420_888, 2).also { ir ->
-            ir.setOnImageAvailableListener({ rd ->
-                val img = try { rd.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
-                val l = imageListener
-                if (l != null) l(img) else img.close()
-            }, h)
-        } else null
-        reader = r
+        val ticket = gate.acquire()
         running = true
         error = null
         try {
-            cm.openCamera(id, object : CameraDevice.StateCallback() {
-                override fun onOpened(d: CameraDevice) {
-                    if (!running) { d.close(); return }
-                    device = d
-                    val targets = listOfNotNull(outSurface, r?.surface)
-                    @Suppress("DEPRECATION")
-                    d.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
-                        override fun onConfigured(s: CameraCaptureSession) {
-                            if (!running) { s.close(); return }
-                            session = s
-                            try {
-                                val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                                    targets.forEach { addTarget(it) }
-                                    if (fps != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
-                                    set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                                }
-                                s.setRepeatingRequest(req.build(), null, h)
-                            } catch (t: Throwable) { fail("request: ${t.message}") }
+            st.setDefaultBufferSize(preview.width, preview.height)
+            sensorOrientation = info.orientation
+            realtime = info.realtime
+            val view = info.fov(preview)
+            rawHFov = view.first
+            rawVFov = view.second
+            val stream = info.yuv?.let { size ->
+                val f = info.fov(size)
+                imageHFov = f.first
+                imageVFov = f.second
+                ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2).also { ir ->
+                    reader = ir
+                    ir.setOnImageAvailableListener({ rd ->
+                        val img = runCatching { rd.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                        val listener = imageListener
+                        synchronized(this@CameraFeed) {
+                            if (my == generation && wantImages && listener != null) listener(img) else img.close()
                         }
-                        override fun onConfigureFailed(s: CameraCaptureSession) = fail("session")
                     }, h)
                 }
-                override fun onDisconnected(d: CameraDevice) { d.close(); if (device === d) device = null; running = false }
-                override fun onError(d: CameraDevice, e: Int) { d.close(); if (device === d) device = null; fail("camera error $e") }
+            }
+            cm.openCamera(info.id, object : CameraDevice.StateCallback() {
+                override fun onOpened(d: CameraDevice) = synchronized(this@CameraFeed) {
+                    if (my != generation) {
+                        d.close()
+                        return@synchronized
+                    }
+                    device = d
+                    try {
+                        check(d.id == info.id && cm.getCameraCharacteristics(d.id).get(CameraCharacteristics.LENS_FACING) ==
+                            CameraCharacteristics.LENS_FACING_BACK)
+                        activeId = d.id
+                        openFacing = CameraCharacteristics.LENS_FACING_BACK
+                        val targets = listOfNotNull(output, stream?.surface)
+                        @Suppress("DEPRECATION")
+                        d.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(s: CameraCaptureSession): Unit = synchronized(this@CameraFeed) configured@{
+                                if (my != generation) {
+                                    s.close()
+                                    return@configured
+                                }
+                                session = s
+                                try {
+                                    val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                        targets.forEach { addTarget(it) }
+                                        if (!conservative) {
+                                            info.fps?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.first, it.second)) }
+                                            if (info.autofocus) set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                                        }
+                                    }
+                                    s.setRepeatingRequest(req.build(), null, h)
+                                    Log.i(TAG, "rear id=${d.id} preview=$preview YUV=${info.yuv} fps=${req.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE)}")
+                                } catch (e: Exception) { fail(my, "request: ${e.message}") }
+                            }
+                            override fun onConfigureFailed(s: CameraCaptureSession) = fail(my, "session")
+                        }, h)
+                    } catch (e: Exception) { fail(my, "configure: ${e.message}") }
+                }
+                override fun onDisconnected(d: CameraDevice) { d.close(); fail(my, "disconnected") }
+                override fun onError(d: CameraDevice, e: Int) { d.close(); fail(my, "camera error $e") }
+                override fun onClosed(d: CameraDevice) {
+                    gate.release(ticket)
+                    th.quitSafely()
+                }
             }, h)
-        } catch (t: Throwable) { fail("open: ${t.message}") }
+        } catch (e: Exception) {
+            gate.release(ticket)
+            th.quitSafely()
+            fail(my, "open: ${e.message}")
+        }
     }
 
-    private fun fail(why: String) {
+    @Synchronized private fun fail(my: Int, why: String) {
+        if (my != generation) return
         Log.w(TAG, why)
         error = why
-        stop()
+        stop(retry = true)
+        main.postDelayed({ if (generation == my + 1) onFailure?.invoke() }, 350)
     }
 
-    /** Closes the camera (on pause, or when "بيتي" and hands are off). */
-    @Synchronized fun stop() {
+    @Synchronized fun stop(retry: Boolean = false) {
+        generation++
+        attempt = if (retry) attempt + 1 else 0
         running = false
-        try { session?.close() } catch (_: Throwable) {}
-        try { device?.close() } catch (_: Throwable) {}
-        try { reader?.close() } catch (_: Throwable) {}
-        session = null; device = null; reader = null
+        runCatching { session?.close() }
+        runCatching { device?.close() }
+        runCatching { reader?.close() }
+        session = null
+        device = null
+        reader = null
         openFacing = -1
-        thread?.quitSafely(); thread = null; handler = null
+        activeId = null
+        frameWaiting = false
         hasFrame = false
     }
 
@@ -208,32 +268,13 @@ class CameraFeed(private val context: Context) : CameraSource {
         texture = 0
     }
 
-    private fun backCamera(cm: CameraManager): String? = firstBackCamera(cm)
-
-    private fun computeFov(ch: CameraCharacteristics, size: Size) {
-        val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return
-        val phys = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return
-        val f = fovFor(phys.width, phys.height, focal, size.width.toFloat() / size.height)
-        hFov = f.first; vFov = f.second
-        val g = fovFor(phys.width, phys.height, focal, IMAGE_W.toFloat() / IMAGE_H)
-        imageHFov = g.first; imageVFov = g.second
-    }
-
     companion object {
         private const val TAG = "StarCamera"
-        const val IMAGE_W = 640
-        const val IMAGE_H = 480
 
-        /** The back camera's sensor turn (90 on most phones). */
-        fun backSensorOrientation(context: Context): Int = try {
-            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            firstBackCamera(cm)?.let { cm.getCameraCharacteristics(it).get(CameraCharacteristics.SENSOR_ORIENTATION) } ?: 90
-        } catch (_: Throwable) { 90 }
-
-        /** The phone's first back camera, as the first version (whose hands worked on the owner's phone) took it. */
-        fun firstBackCamera(cm: CameraManager): String? = firstBack(cm.cameraIdList.mapNotNull { id ->
-            try { id to (cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ?: -1) } catch (_: Throwable) { null }
-        })
+        fun backSensorOrientation(context: Context): Int = runCatching {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            RearCamera.candidates(manager, images = true).firstOrNull()?.orientation ?: 90
+        }.getOrDefault(90)
 
         /** The first camera in the phone's own list that faces back ([cams] = id to LENS_FACING). */
         fun firstBack(cams: List<Pair<String, Int>>): String? =
