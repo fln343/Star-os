@@ -13,8 +13,6 @@ out float vFade;
 out float vCrease;
 // Build fingertip coordinates once per vertex, in the undeformed finger's local frame.
 uniform vec3 uJ[21];
-out vec4 vFinger;
-out vec3 vRest;
 void main() {
     int bone = int(aBone.x + 0.5);
     int finger = clamp((bone - 5) / 3, 0, 4);
@@ -29,12 +27,9 @@ void main() {
     vec3 delta = aPos - uJ[tip - 1];
     float along = dot(delta, axis);
     float width = finger == 0 ? 0.0104 : (finger == 4 ? 0.0076 : 0.0088);
-    vFinger = vec4(dot(delta, across) / width, along / len, dot(delta, back) / width,
-        bone >= 5 ? 1.0 : 0.0);
-
-    // Taper the pads and flatten the nail bed. The knuckles retain their full width.
+    // Gently taper the finger pads, keeping full width at the knuckles.
     vec3 rest = aPos;
-    float pad = smoothstep(-0.3, 0.85, vFinger.y) * vFinger.w;
+    float pad = bone >= 5 ? smoothstep(-0.3, 0.85, along / len) : 0.0;
     rest -= across * dot(delta, across) * (0.11 * pad);
     rest -= back * max(dot(delta, back) - width * 0.48, 0.0) * (0.46 * pad);
     rest -= axis * max(along - len, 0.0) * 0.38 * pad;
@@ -51,6 +46,5 @@ void main() {
     vNormal = mat3(m) * aNormal;
     vFade = aShade.y;
     vCrease = aShade.x;
-    vRest = vec3(-side * aPos.x, aPos.yz);
     gl_Position = uViewProj * w;
 }
