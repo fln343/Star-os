@@ -12,7 +12,6 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import com.staros.vr.vr.HeadHistory
 import com.staros.vr.vr.Quat
 import com.staros.vr.vr.Vec3
@@ -30,10 +29,11 @@ class HandPose(val right: Boolean) {
     var rawDepth = 0.45f
     /** How solid it is drawn (0..1): it fades out when the camera loses it for a moment, and in when found. */
     var alpha = 1f
+    var captureMeasured = false
 }
 
 /**
- * Camera hand tracking with MediaPipe HandLandmarker (live stream, 2 hands, GPU when it works).
+ * Camera hand tracking with MediaPipe HandLandmarker (timestamped video, 2 hands, GPU when it works).
  * Camera pictures are copied into memory, read once, and dropped: nothing is saved or sent.
  * Pictures come from the plain camera or ARCore (whichever owns the camera).
  */
@@ -71,67 +71,124 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
     @Volatile var spread = -1
     private val stats = IntArray(2)
     private var lastBrightMs = 0L
-    /** Pictures per second to look at (15 or 30). */
-    @Volatile var rate = 30
+    val budget = TrackingBudget()
+    @Volatile var dropped = 0L
+        private set
+    @Volatile var skipped = 0L
+        private set
+    @Volatile var inferenceMs = 0f
+        private set
+    @Volatile var frameAgeMs = -1f
+        private set
+    @Volatile var firstRenderMs = -1f
+        private set
+    private var lastDrawnNs = 0L
 
-    /**
-     * One start..stop: its own thread and model. A stopped session closes only its own model, and its
-     * late results are dropped, even when a new session has already started (quick pause and resume).
-     */
-    private class Session(val thread: HandlerThread, val handler: Handler) {
-        @Volatile var landmarker: HandLandmarker? = null
-        // Worker thread only. Two pictures: the one MediaPipe is reading is never written; the next is converted
-        // into the other while it reads, and sent the moment it is done.
-        val bitmaps = arrayOfNulls<Bitmap>(2)
-        /** Picture MediaPipe is reading (-1: none). */
-        var readingSlot = -1
-        /** Picture converted and waiting for MediaPipe (-1: none); a newer one replaces it. */
-        var waitingSlot = -1
-        val waiting = InFlight()
-        /** Uptime (ms) the picture being read was sent; 0 = MediaPipe is free. */
-        var readingSinceMs = 0L
-        var lastTimestamp = 0L
+    /** Capture to first render submission. Scan-out and display latency are outside this measurement. */
+    fun rendered(captureNs: Long, measured: Boolean) {
+        if (captureNs <= lastDrawnNs) return
+        lastDrawnNs = captureNs
+        firstRenderMs = if (measured) (SystemClock.elapsedRealtimeNanos() - captureNs) / 1e6f else -1f
     }
+
+    @Volatile var queueMs = 0f
+        private set
+    @Volatile var interruptions = 0L
+        private set
+    @Volatile var inputSize = ""
+        private set
+
+    /** Camera buffers are returned immediately. The worker owns one frame and at most one newer
+     * frame waits, in YUV. Replacing it costs no colour conversion or extra worker messages. */
+    private class Frame {
+        var y = ByteArray(0)
+        var u = ByteArray(0)
+        var v = ByteArray(0)
+        var width = 0
+        var height = 0
+        var yRow = 0
+        var uvRow = 0
+        var uvPixel = 0
+        var upright = 0
+        var hFov = 1f
+        var vFov = 1f
+        var timeNs = 0L
+        var receivedNs = 0L
+        var measured = false
+        var gain = 1f
+        var source = 0L
+
+        fun copy(buffer: java.nio.ByteBuffer, previous: ByteArray): ByteArray {
+            val length = buffer.remaining()
+            val bytes = if (previous.size >= length) previous else ByteArray(length)
+            buffer.get(bytes, 0, length)
+            return bytes
+        }
+    }
+
+    private class Session(val thread: HandlerThread) {
+        val handler = Handler(thread.looper)
+        @Volatile var model: HandLandmarker? = null
+        var gpu = false
+        var bitmap: Bitmap? = null
+        var image: com.google.mediapipe.framework.image.MPImage? = null
+        var pixels = IntArray(0)
+        var pending = Frame()
+        var processing = Frame()
+        var queued = false
+        var lastTimestamp = 0L
+        var source = -1L
+        var orientation = -1
+        var poses = HandResolver()
+        var lastFound = 0L
+    }
+
     @Volatile private var session: Session? = null
-    /** The worker is converting a picture (its planes must not be overwritten). */
-    @Volatile private var converting = false
-    private var lastOfferMs = 0L
+    private var source = 0L
+    private var pacer = FramePacer()
 
-    // Picture buffers, reused (only touched while not busy).
-    private var yBuf = ByteArray(0); private var uBuf = ByteArray(0); private var vBuf = ByteArray(0)
-    private var pixels = IntArray(0)
-    private class Pending(var w: Int = 0, var h: Int = 0, var yRow: Int = 0, var uvRow: Int = 0, var uvPixel: Int = 0,
-                          var upright: Int = 0, var hFov: Float = 1f, var vFov: Float = 1f, var timeNs: Long = 0L,
-                          val headQ: Quat = Quat(), val headP: Vec3 = Vec3())
-    private val pending = Pending()
-
-    fun start() {
+    @Synchronized fun start() {
         if (running) return
-        val t = HandlerThread("star-hands").also { it.start() }
-        val s = Session(t, Handler(t.looper))
+        val s = Session(HandlerThread("star-hands").also { it.start() })
         session = s
         running = true
+        resetSource()
         s.handler.post { create(s, gpu = true) }
     }
 
-    fun stop() {
+    @Synchronized fun resetSource() {
+        source++
+        pacer = FramePacer()
+        latest = emptyList()
+        latestTimeNs = 0L
+        lastSeenMs = 0L
+        lastBrightMs = 0L
+        brightness = -1
+        spread = -1
+        inferenceMs = 0f
+        queueMs = 0f
+        inputSize = ""
+        frameAgeMs = -1f
+        firstRenderMs = -1f
+    }
+
+    @Synchronized fun stop() {
         running = false
         val s = session ?: return
         session = null
+        resetSource()
         s.handler.post {
-            try { s.landmarker?.close() } catch (_: Throwable) {}
-            s.landmarker = null
-            for (i in s.bitmaps.indices) { s.bitmaps[i]?.recycle(); s.bitmaps[i] = null }
+            runCatching { s.model?.close() }
+            s.image?.close()
         }
         s.thread.quitSafely()
-        latest = emptyList()
-        converting = false
     }
 
-    /** Worker thread of [s]. */
+    /** GPU initialization, inference and teardown all run on the same thread. */
     private fun create(s: Session, gpu: Boolean) {
-        try { s.landmarker?.close() } catch (_: Throwable) {}
-        s.landmarker = null
+        val previous = s.model
+        s.model = null
+        runCatching { previous?.close() }
         if (session !== s) return
         try {
             val base = BaseOptions.builder()
@@ -140,238 +197,193 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 .build()
             val opts = HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(base)
-                .setRunningMode(RunningMode.LIVE_STREAM)
-                // Two: with more, the hand finder would run on every picture (it runs while fewer hands than this
-                // are followed), which costs pictures a second and made the hands stutter. A hand too far to be yours
-                // is dropped in onResult.
+                .setRunningMode(RunningMode.VIDEO)
                 .setNumHands(2)
                 .setMinHandDetectionConfidence(0.5f)
-                // Keep a hand through a fast, blurred move instead of losing it for a moment.
                 .setMinHandPresenceConfidence(0.35f)
                 .setMinTrackingConfidence(0.35f)
-                .setResultListener { r, _ -> if (session === s) { onResult(r); readDone(s) } }
-                .setErrorListener { e ->
-                    Log.w(TAG, "hands: ${e.message}")
-                    if (session !== s) return@setErrorListener
-                    readDone(s)
-                    // A GPU that cannot run the model: try again on the CPU.
-                    if (usingGpu) s.handler.post { create(s, gpu = false) }
-                }
                 .build()
-            val lm = HandLandmarker.createFromOptions(context, opts)
-            if (session !== s) { try { lm.close() } catch (_: Throwable) {}; return }
-            s.landmarker = lm
-            usingGpu = gpu
-            error = null
-        } catch (t: Throwable) {
-            Log.w(TAG, "hand model (${if (gpu) "GPU" else "CPU"}): ${t.message}")
-            if (gpu) create(s, gpu = false) else if (session === s) { error = t.message ?: "hand model"; running = false }
+            val model = HandLandmarker.createFromOptions(context, opts)
+            synchronized(this) {
+                if (session === s) {
+                    s.gpu = gpu
+                    usingGpu = gpu
+                    s.model = model
+                    error = null
+                    return
+                }
+            }
+            model.close()
+        } catch (e: Throwable) {
+            Log.w(TAG, "hand model (gpu=$gpu): ${e.message}")
+            if (gpu) create(s, false) else synchronized(this) {
+                if (session === s) {
+                    error = e.message ?: "hand model"
+                    stop()
+                }
+            }
         }
     }
 
-    /**
-     * A camera picture (YUV_420_888). Copied now if the tracker is ready for one, then closed.
-     * [upright] = clockwise degrees that make it upright; [hFov]/[vFov] = its angle of view as taken.
-     * Any thread.
-     */
-    fun offer(img: Image, upright: Int, hFov: Float, vFov: Float) {
+    /** Avoid acquiring ARCore CPU images during model startup. */
+    fun canAccept() = running && session?.model != null && !testFeed
+
+    fun offer(img: Image, upright: Int, hFov: Float, vFov: Float, realtime: Boolean) {
         try {
             if (testFeed) return
+            val now = SystemClock.elapsedRealtimeNanos()
+            val stamp = img.timestamp
+            val measured = realtime && stamp in 1L..now
             val planes = img.planes
             if (planes.size < 3) return
-            val yP = planes[0]; val uP = planes[1]; val vP = planes[2]
-            offerPlanes(yP.buffer, uP.buffer, vP.buffer, img.width, img.height, yP.rowStride, uP.rowStride, uP.pixelStride,
-                upright, hFov, vFov, HeadHistory.pictureTime(img.timestamp, SystemClock.elapsedRealtimeNanos()))
-        } catch (t: Throwable) {
-            Log.w(TAG, "camera picture: ${t.message}")
+            val y = planes[0]
+            val u = planes[1]
+            val v = planes[2]
+            offerPlanes(y.buffer, u.buffer, v.buffer, img.width, img.height, y.rowStride, u.rowStride,
+                u.pixelStride, upright, hFov, vFov, HeadHistory.captureTime(stamp, now, realtime), measured, now)
+        } catch (e: Exception) {
+            Log.w(TAG, "camera picture: ${e.message}")
         } finally {
             img.close()
         }
     }
 
-    /** Debug builds: pictures come from a test feed (hand photos), not the camera. */
     @Volatile var testFeed = false
 
-    /**
-     * A YUV 4:2:0 picture as planes (what the camera gives). Copied now if the tracker is ready. [timeNs] = when the
-     * hand was where the picture shows it ([SystemClock.elapsedRealtimeNanos]; unknown: a usual picture age). Any thread.
-     */
-    fun offerPlanes(y: java.nio.ByteBuffer, u: java.nio.ByteBuffer, v: java.nio.ByteBuffer, w: Int, ht: Int,
-                    yRow: Int, uvRow: Int, uvPixel: Int, upright: Int, hFov: Float, vFov: Float,
-                    timeNs: Long = SystemClock.elapsedRealtimeNanos() - HeadHistory.TYPICAL_PICTURE_AGE_NS): Boolean {
-        // Counted and measured before anything else, so the settings page can tell "no pictures" from "no hands".
+    @Synchronized fun offerPlanes(y: java.nio.ByteBuffer, u: java.nio.ByteBuffer, v: java.nio.ByteBuffer,
+                    w: Int, ht: Int, yRow: Int, uvRow: Int, uvPixel: Int, upright: Int, hFov: Float, vFov: Float,
+                    timeNs: Long = SystemClock.elapsedRealtimeNanos() - HeadHistory.TYPICAL_PICTURE_AGE_NS,
+                    measured: Boolean = false, receivedNs: Long = SystemClock.elapsedRealtimeNanos()): Boolean {
+        val s = session ?: return false
         picturesIn++
         val t = SystemClock.uptimeMillis()
-        if (t - lastBrightMs > 400) { lastBrightMs = t; HandMath.lumaStats(y, w, ht, yRow, stats); brightness = stats[0]; spread = stats[1] }
-        val s = session ?: return false
-        if (!running || s.landmarker == null) return false
-        val now = SystemClock.uptimeMillis()
-        // Taken while MediaPipe reads the last one (converted meanwhile), but not while the last is being converted.
-        if (converting) return false
-        if (now - lastOfferMs < 1000L / rate.coerceIn(10, 30) - 3) return false
-        val yLen = y.remaining(); val uLen = u.remaining(); val vLen = v.remaining()
-        if (yBuf.size < yLen) yBuf = ByteArray(yLen)
-        if (uBuf.size < uLen) uBuf = ByteArray(uLen)
-        if (vBuf.size < vLen) vBuf = ByteArray(vLen)
-        y.get(yBuf, 0, yLen); u.get(uBuf, 0, uLen); v.get(vBuf, 0, vLen)
-        pending.w = w; pending.h = ht; pending.yRow = yRow; pending.uvRow = uvRow; pending.uvPixel = uvPixel
-        pending.upright = upright; pending.hFov = hFov; pending.vFov = vFov
-        pending.timeNs = timeNs
-        // The head as it was when the picture was taken: with the head of now, turning it swings the hand along.
-        headAt(timeNs, pending.headQ, pending.headP)
-        lastOfferMs = now
-        converting = true
-        s.handler.post { convert(s) }
-        return true
+        if (t - lastBrightMs > 400) {
+            lastBrightMs = t
+            HandMath.lumaStats(y, w, ht, yRow, stats)
+            brightness = stats[0]
+            spread = stats[1]
+        }
+        if (receivedNs - timeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
+            dropped++
+            return false
+        }
+        if (s.model == null || !pacer.accept(timeNs, budget.rate)) {
+            skipped++
+            return false
+        }
+        val frame = s.pending
+        frame.width = w
+        frame.height = ht
+        frame.yRow = yRow
+        frame.uvRow = uvRow
+        frame.uvPixel = uvPixel
+        frame.y = frame.copy(y, frame.y)
+        frame.u = frame.copy(u, frame.u)
+        frame.v = frame.copy(v, frame.v)
+        frame.upright = upright
+        frame.hFov = hFov
+        frame.vFov = vFov
+        frame.timeNs = timeNs
+        frame.receivedNs = receivedNs
+        frame.measured = measured
+        frame.gain = HandMath.liftFor(brightness)
+        frame.source = source
+        if (s.queued) dropped++ else s.queued = s.handler.post { consume(s) }
+        return s.queued
     }
 
-    // ---- worker thread
-    /** The copied planes into the picture MediaPipe is not reading; then sent, now or when MediaPipe is free. */
-    private fun convert(s: Session) {
+    private fun consume(s: Session) {
+        val frame = synchronized(this) {
+            if (session !== s) return
+            s.queued = false
+            val next = s.pending
+            s.pending = s.processing
+            s.processing = next
+            if (next.source != source || SystemClock.elapsedRealtimeNanos() - next.timeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
+                dropped++
+                return
+            }
+            next
+        }
+        val model = s.model ?: return
+        val start = SystemClock.elapsedRealtimeNanos()
         try {
-            if (s.landmarker == null) return
-            val p = pending
-            val n = p.w * p.h
-            if (pixels.size != n) pixels = IntArray(n)
-            HandMath.yuvToArgb(yBuf, uBuf, vBuf, p.w, p.h, p.yRow, p.uvRow, p.uvPixel, pixels, gain = HandMath.liftFor(brightness))
-            val slot = if (s.readingSlot == 0) 1 else 0
-            var bm = s.bitmaps[slot]
-            if (bm == null || bm.width != p.w || bm.height != p.h) {
-                bm?.recycle()
-                bm = Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888)
-                s.bitmaps[slot] = bm
+            val step = budget.step(frame.width, frame.height, s.gpu)
+            val turn = frame.upright % 180 != 0
+            val w = (if (turn) frame.height else frame.width) / step
+            val h = (if (turn) frame.width else frame.height) / step
+            if (s.bitmap?.width != w || s.bitmap?.height != h) {
+                s.image?.close()
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                s.bitmap = bitmap
+                s.image = BitmapImageBuilder(bitmap).build()
+                s.pixels = IntArray(w * h)
+                inputSize = "${w}x$h"
             }
-            bm!!.setPixels(pixels, 0, p.w, 0, 0, p.w, p.h)
-            s.waiting.copyFrom(p)
-            s.waitingSlot = slot
-        } catch (t: Throwable) {
-            Log.w(TAG, "convert: ${t.message}")
-        } finally {
-            converting = false
-        }
-        sendWaiting(s)
-    }
-
-    /** The waiting picture to MediaPipe, if it is free (or has not answered for [STUCK_MS]). */
-    private fun sendWaiting(s: Session) {
-        val lm = s.landmarker ?: return
-        val slot = s.waitingSlot
-        if (slot < 0) return
-        val now = SystemClock.uptimeMillis()
-        if (s.readingSinceMs != 0L && now - s.readingSinceMs < STUCK_MS) return
-        val bm = s.bitmaps[slot] ?: return
-        s.waitingSlot = -1
-        s.readingSlot = slot
-        s.readingSinceMs = now
-        frameInFlight.copyFrom(s.waiting)
-        try {
-            val ts = maxOf(now, s.lastTimestamp + 1)
-            s.lastTimestamp = ts
-            lm.detectAsync(BitmapImageBuilder(bm).build(), ts)
-        } catch (t: Throwable) {
-            Log.w(TAG, "detect: ${t.message}")
-            s.readingSlot = -1; s.readingSinceMs = 0L
-        }
-    }
-
-    /** MediaPipe has answered (or failed): free, and the waiting picture goes in at once. Any thread. */
-    private fun readDone(s: Session) {
-        s.handler.post {
-            s.readingSlot = -1; s.readingSinceMs = 0L
-            sendWaiting(s)
-        }
-    }
-
-    /** Facts of the picture being looked at (results arrive later, on MediaPipe's thread). */
-    private class InFlight {
-        var upright = 0; var hFov = 1f; var vFov = 1f; var timeNs = 0L
-        val headQ = Quat(); val headP = Vec3()
-        fun copyFrom(p: Pending) {
-            upright = p.upright; hFov = p.hFov; vFov = p.vFov; timeNs = p.timeNs
-            headQ.x = p.headQ.x; headQ.y = p.headQ.y; headQ.z = p.headQ.z; headQ.w = p.headQ.w; headP.set(p.headP)
-        }
-        fun copyFrom(p: InFlight) {
-            upright = p.upright; hFov = p.hFov; vFov = p.vFov; timeNs = p.timeNs
-            headQ.x = p.headQ.x; headQ.y = p.headQ.y; headQ.z = p.headQ.z; headQ.w = p.headQ.w; headP.set(p.headP)
-        }
-    }
-    private val frameInFlight = InFlight()
-    private val img = FloatArray(HandMath.COUNT * 2)
-    private val world = FloatArray(HandMath.COUNT * 3)
-    private val tmp = FloatArray(2)
-    private val cam = Array(HandMath.COUNT) { Vec3() }
-    private val depthLeft = HandMath.DepthFilter()
-    private val depthRight = HandMath.DepthFilter()
-
-    private fun onResult(r: HandLandmarkerResult) {
-        looked++
-        if (r.landmarks().isNotEmpty()) { handsFound++; lastSeenMs = SystemClock.uptimeMillis() }
-        val f = frameInFlight
-        // Stood upright as the first version did (its hands worked on the owner's phone): never turned by guesswork.
-        val up = f.upright
-        val turned = up == 90 || up == 270
-        val hFov = if (turned) f.vFov else f.hFov
-        val vFov = if (turned) f.hFov else f.vFov
-        val out = ArrayList<HandPose>(2)
-        val lms = r.landmarks(); val wls = r.worldLandmarks(); val hs = r.handedness()
-        // Nearest first: your own hands are the near ones; one further than an arm's reach is not yours.
-        val order = ArrayList<Pair<Int, Float>>(lms.size)
-        for (k in lms.indices) {
-            val l = lms[k]; val wl = wls.getOrNull(k) ?: continue
-            if (l.size < HandMath.COUNT || wl.size < HandMath.COUNT) continue
-            for (i in 0 until HandMath.COUNT) {
-                HandMath.upright(l[i].x(), l[i].y(), up, tmp)
-                img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
-                world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
+            if (inputSize.isEmpty()) inputSize = "${w}x$h"
+            HandMath.yuvToArgb(frame.y, frame.u, frame.v, frame.width, frame.height, frame.yRow,
+                frame.uvRow, frame.uvPixel, s.pixels, step, frame.gain, frame.upright)
+            s.bitmap!!.setPixels(s.pixels, 0, w, 0, 0, w, h)
+            val timestamp = maxOf(frame.timeNs / 1_000_000L, s.lastTimestamp + 1)
+            s.lastTimestamp = timestamp
+            val begin = SystemClock.elapsedRealtimeNanos()
+            val result = model.detectForVideo(s.image!!, timestamp)
+            val end = SystemClock.elapsedRealtimeNanos()
+            if (s.source != frame.source || s.orientation != frame.upright) {
+                s.orientation = frame.upright
+                s.poses = HandResolver()
+                s.source = frame.source
+                s.lastFound = 0L
             }
-            val far = HandMath.handDepthRaw(img, world, hFov, vFov)
-            if (far > HandMath.NOT_YOURS_M) { farHands++; continue }
-            order.add(k to far)
-        }
-        order.sortBy { it.second }
-        for ((k, _) in order) {
-            if (out.size == 2) break
-            val l = lms[k]; val wl = wls[k]
-            val label = hs.getOrNull(k)?.firstOrNull()?.categoryName() ?: continue
-            val right = HandMath.isRightHand(label)
-            // Two hands of the same side means one is wrong: keep the nearer.
-            if (out.any { it.right == right }) continue
-            val pose = HandPose(right)
-            for (i in 0 until HandMath.COUNT) {
-                HandMath.upright(l[i].x(), l[i].y(), up, tmp)
-                img[i * 2] = tmp[0]; img[i * 2 + 1] = tmp[1]
-                world[i * 3] = wl[i].x(); world[i * 3 + 1] = wl[i].y(); world[i * 3 + 2] = wl[i].z()
+            // Look up camera-time pose after inference so the AR sample has had time to arrive.
+            headAt(frame.timeNs, s.poses.rotation, s.poses.position)
+            val hf = if (turn) frame.vFov else frame.hFov
+            val vf = if (turn) frame.hFov else frame.vFov
+            val hands = s.poses.resolve(result, hf, vf, frame.timeNs)
+            val done = SystemClock.elapsedRealtimeNanos()
+            synchronized(this) {
+                if (session !== s || source != frame.source) return
+                looked++
+                farHands += s.poses.rejected
+                inferenceMs = (end - begin) / 1e6f
+                frameAgeMs = if (frame.measured) (done - frame.timeNs) / 1e6f else -1f
+                queueMs = (start - frame.receivedNs) / 1e6f
+                budget.observe((done - start) / 1e6f)
+                if (done - frame.timeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
+                    dropped++
+                    return
+                }
+                if (hands.isNotEmpty()) {
+                    handsFound++
+                    lastSeenMs = SystemClock.uptimeMillis()
+                    s.lastFound = frame.timeNs
+                } else if (s.lastFound != 0L && frame.timeNs - s.lastFound > 200_000_000L) {
+                    interruptions++
+                    s.lastFound = 0L
+                }
+                for (hand in hands) hand.captureMeasured = frame.measured
+                latest = hands
+                latestTimeNs = frame.timeNs
+                error = null
             }
-            val rawDepth = HandMath.handDepth(img, world, hFov, vFov)
-            pose.rawDepth = rawDepth
-            val depth = (if (right) depthRight else depthLeft).filter(rawDepth, f.timeNs)
-            HandMath.handPoints(img, world, hFov, vFov, cam, depth)
-            for (i in 0 until HandMath.COUNT) {
-                // Camera space -> head (the phone camera sits a little in front of the eyes) -> world.
-                pose.points[i].set(f.headP + f.headQ.rotate(cam[i] + CAMERA_IN_HEAD))
+            onResultDebug?.invoke(hands)
+        } catch (e: Throwable) {
+            synchronized(this) {
+                if (session !== s) return
+                error = e.message ?: "inference"
+                dropped++
+                interruptions++
             }
-            val dx = world[HandMath.THUMB_TIP * 3] - world[HandMath.INDEX_TIP * 3]
-            val dy = world[HandMath.THUMB_TIP * 3 + 1] - world[HandMath.INDEX_TIP * 3 + 1]
-            val dz = world[HandMath.THUMB_TIP * 3 + 2] - world[HandMath.INDEX_TIP * 3 + 2]
-            pose.pinchGap = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-            HandMath.fingerReach(world, pose.reach)
-            pose.timeNs = f.timeNs
-            out.add(pose)
+            Log.w(TAG, "hands: ${e.message}")
+            if (s.gpu) create(s, gpu = false)
         }
-        latest = out
-        latestTimeNs = f.timeNs
-        onResultDebug?.invoke(out)
     }
 
-    /** Debug builds: every result, as it comes (logged by the test feed). */
     @Volatile var onResultDebug: ((List<HandPose>) -> Unit)? = null
 
     companion object {
         private const val TAG = "StarHands"
         const val MODEL = "hands/hand_landmarker.task"
-        /** MediaPipe silent this long on a picture: it is taken as lost and the next one is sent. */
-        const val STUCK_MS = 600L
-        /** Where the phone camera sits relative to the middle of the eyes, metres. */
         val CAMERA_IN_HEAD = Vec3(0f, 0f, -0.09f)
     }
 }

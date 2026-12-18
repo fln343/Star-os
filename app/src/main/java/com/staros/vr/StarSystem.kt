@@ -136,11 +136,23 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private var starVrIntro: StarVrIntro? = null
     var onPassthroughChanged: ((Boolean) -> Unit)? = null
     val perf = PerfMonitor(this)
-    val camera = com.staros.vr.vr.CameraFeed(activity)
+    private val cameraGate = com.staros.vr.vr.CameraGate()
+    val camera = com.staros.vr.vr.CameraFeed(activity, cameraGate).also {
+        it.onFailure = { updateCamera() }
+    }
     /** ARCore walking (6DoF); it owns the camera while it runs (we run it for ARCore when the phone lets us). */
-    val ar = com.staros.vr.vr.ArTracker(activity).also { t ->
+    val ar = com.staros.vr.vr.ArTracker(activity, cameraGate).also { t ->
         // The shared camera stopped by itself: start walking again (the other way if it keeps failing).
-        t.onRestart = { main.post { updateCamera() } }
+        t.onRestart = { main.post {
+            hands.resetSource()
+            updateCamera()
+        } }
+        t.onUnavailable = { main.post {
+            if (resumed && settings.sixDof) {
+                arFailed = true
+                updateCamera()
+            }
+        } }
     }
     @Volatile var arStatus = com.staros.vr.vr.ArTracker.Status.NOT_INSTALLED
         private set
@@ -151,7 +163,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** Camera hand tracking: on when the setting is on and the camera is allowed. */
     val hands = com.staros.vr.input.HandTracker(activity) { timeNs, q, p ->
         // The head when the picture was taken; before the first drawn frame, the head of now.
-        if (!renderer.headHistory.at(timeNs, q, p)) {
+        if (!renderer.headAt(timeNs, q, p)) {
             val h = renderer.headPose; q.x = h.x; q.y = h.y; q.z = h.z; q.w = h.w
             p.set(renderer.headPosition)
         }
@@ -162,7 +174,6 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** 3D chess: made the first time it opens, kept while Star OS runs (read on the GL thread too). */
     @Volatile var chess: com.staros.vr.chess.ChessController? = null; private set
     private var chessWindow: com.staros.vr.ui.ChessWindow? = null
-    private val backSensor = com.staros.vr.vr.CameraFeed.backSensorOrientation(activity)
     /** Hand tracking wants camera pictures. */
     @Volatile var handsWantCamera = false
         private set
@@ -194,7 +205,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.onPalmUp = { main.post { onPalmUp() } }
         camera.imageListener = { img ->
             hands.offer(img, cameraUpright(camera.sensorOrientation),
-                camera.imageHFov, camera.imageVFov)
+                camera.imageHFov, camera.imageVFov, camera.realtime)
         }
         renderer.boundaryOn = settings.boundaryOn
         renderer.cameraTurn = settings.cameraTurn
@@ -260,10 +271,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             }
         } else handsWantCamera = want
         camera.wantImages = handsWantCamera
-        hands.rate = settings.handRate
-        ar.imageEveryMs = 1000L / settings.handRate.coerceIn(10, 30)
+        hands.budget.ceiling = settings.handRate
+        ar.acceptsImage = { hands.canAccept() }
         ar.imageListener = if (handsWantCamera) { img ->
-            hands.offer(img, cameraUpright(ar.sensorOrientation.takeIf { it >= 0 } ?: backSensor), ar.imageHFov, ar.imageVFov)
+            hands.offer(img, cameraUpright(ar.sensorOrientation), ar.imageHFov, ar.imageVFov, ar.realtime)
         } else null
         if (handsWantCamera && resumed) hands.start() else hands.stop()
         renderer.hands = if (handsWantCamera) hands else null
@@ -307,6 +318,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     }
 
     private fun onGlReady() {
+        updateCamera()
         if (bin == null) bin = com.staros.vr.ui.TrashBin(this)
         DevHooks.install(this)
         main.post { watchNetwork() }
@@ -421,18 +433,37 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
      * The camera runs only while something needs it and the app is in front.
      * ARCore (walking) and the plain camera never run together: ARCore owns the camera and shares its picture.
      */
+    private val retryCamera = Runnable { updateCamera() }
+
     fun updateCamera() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(retryCamera)
+            return
+        }
+        main.removeCallbacks(retryCamera)
         val perm = camera.hasPermission()
         val wantAr = resumed && perm && settings.sixDof && !arFailed && arStatus == com.staros.vr.vr.ArTracker.Status.READY
         val wantPicture = currentEnvironment == Environments.HOME.id || handsWantCamera
         val wantCam = resumed && perm && !wantAr && wantPicture
-        if (!wantCam && camera.running) camera.stop()
+        if (!wantCam && camera.running) {
+            camera.stop()
+            hands.resetSource()
+        }
         // Hands need the small pictures: a camera opened without them starts again with them.
-        if (wantCam && camera.running && handsWantCamera && !camera.deliversImages) camera.stop()
-        if (!wantAr && ar.running) ar.pause()
+        if (wantCam && camera.running && camera.wantImages != camera.requestedImages) camera.stop()
+        if (!wantAr && ar.running) {
+            ar.pause()
+            hands.resetSource()
+        }
+        // A previous open can still be in flight after stop(). Re-evaluate the current settings
+        // when the device closes, including any toggles received during the handoff.
+        if ((wantAr && !ar.running || wantCam && !camera.running) && cameraGate.busy()) {
+            main.postDelayed(retryCamera, 60)
+            return
+        }
         if (wantAr && !ar.running) {
             if (ar.resume()) arTries = 0
-            else if (++arTries < 3) { main.postDelayed({ updateCamera() }, 700); return }  // camera may still be closing
+            else if (++arTries < 3) { main.postDelayed(retryCamera, 700); return }  // camera may still be closing
             else {
                 arFailed = true
                 toasts.show(ui.getString(R.string.ar_failed), 5f)
@@ -440,7 +471,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
                 return
             }
         }
-        if (wantCam && !camera.running) gl { camera.glInit(); camera.start() }
+        if (wantCam && !camera.running) camera.start()
     }
 
     private var cameraAskAt = 0L
@@ -469,7 +500,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         }
         settings.sixDof = on
         arFailed = false; arTries = 0
-        if (!on) ar.close()
+        if (!on) {
+            ar.close()
+            hands.resetSource()
+        }
         updateCamera()
         if (on) toasts.show(ui.getString(R.string.ar_look_around), 5f)
     }
@@ -568,9 +602,36 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     /** Said once a run, the first few runs: how to press with hands, as soon as a hand is seen. */
     private var pressHintShown = false
 
+    private var lastSampleMs = 0L
+    private var lastResults = 0L
+
+    private fun logTracking() {
+        val now = SystemClock.uptimeMillis()
+        val count = hands.looked
+        val hz = if (lastSampleMs > 0 && now > lastSampleMs) 1000f * (count - lastResults) / (now - lastSampleMs) else 0f
+        lastSampleMs = now
+        lastResults = count
+        if (!settings.sixDof && !handsWantCamera && !camera.running) return
+        val id = ar.activeId ?: camera.activeId
+        val age = if (hands.latestTimeNs > 0L) (SystemClock.elapsedRealtimeNanos() - hands.latestTimeNs) / 1e6f else -1f
+        val facing = when (openCameraFacing()) { 1 -> "BACK"; 0 -> "FRONT"; else -> "unknown" }
+        val owner = when { ar.running -> ar.mode.name; camera.running -> "CAMERA2"; else -> "OFF" }
+        val p = renderer.headPosition
+        val q = renderer.headPose
+        android.util.Log.i("StarTracking", "owner=$owner id=$id facing=$facing sensor=${tracker.quality} " +
+            "ar=$arStatus/${ar.state} reason=${ar.failure ?: ar.error ?: camera.error} " +
+            "position=${renderer.positionTracked} xyz=${p.x},${p.y},${p.z} quaternion=${q.x},${q.y},${q.z},${q.w} " +
+            "arLoss=${ar.interruptions} hands=${if (age in 0f..220f) hands.latest.size else 0} resultAgeMs=$age hz=$hz target=${hands.budget.rate} " +
+            "gpu=${hands.usingGpu} input=${hands.inputSize} inferenceMs=${hands.inferenceMs} " +
+            "workMs=${hands.budget.processingMs} queueMs=${hands.queueMs} ageMs=${hands.frameAgeMs} firstRenderMs=${hands.firstRenderMs} " +
+            "dropped=${hands.dropped} skipped=${hands.skipped} handLoss=${hands.interruptions} " +
+            "pressure=${hands.budget.pressure} renderMs=${renderer.frameMs} fps=${renderer.fps}")
+    }
+
     private val cameraWatch = object : Runnable {
         override fun run() {
             if (!resumed) return
+            logTracking()
             if (!pressHintShown && tutorial == null && handsWantCamera && hands.seenWithin(1500) && settings.pressHints < 5) {
                 pressHintShown = true
                 settings.pressHints = settings.pressHints + 1
@@ -1310,6 +1371,8 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         steamVr.onResume()
         chess?.resume()
         main.removeCallbacks(panTick); main.post(panTick)
+        lastSampleMs = SystemClock.uptimeMillis()
+        lastResults = hands.looked
         main.removeCallbacks(cameraWatch); main.postDelayed(cameraWatch, 4000)
         perf.start()
         apps.start()
@@ -1317,6 +1380,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
 
     fun onPause() {
         resumed = false
+        main.removeCallbacks(retryCamera)
         main.removeCallbacks(arRecheck)
         main.removeCallbacks(cameraWatch)
         camera.stop()
@@ -1441,7 +1505,10 @@ class PerfMonitor(private val sys: StarSystem) {
     }
 
     fun start() { if (!running) { running = true; sys.main.post(tick) } }
-    fun stop() { running = false }
+    fun stop() {
+        running = false
+        sys.main.removeCallbacks(tick)
+    }
 
     private fun read() {
         val i = sys.activity.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
@@ -1453,6 +1520,12 @@ class PerfMonitor(private val sys: StarSystem) {
         }
         val nowHot = thermal >= 3 /* SEVERE */ || temperatureC >= 43f
         val cool = thermal <= 1 && temperatureC < 40f
+        val manager = sys.activity.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val memory = android.app.ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        sys.hands.budget.lowRam = manager.isLowRamDevice
+        val budget = sys.hands.budget
+        budget.pressure = nowHot || memory.lowMemory || (budget.pressure && !cool)
         if (sys.settings.autoThrottle && nowHot && !hot) {
             hot = true
             sys.renderSettings.throttle = 0.8f

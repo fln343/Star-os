@@ -46,12 +46,25 @@ import kotlin.math.atan
  * Threads: [check], [requestInstall], [resume] and [pause] on the UI thread; [glUpdate] on the GL thread.
  * The shared camera's own callbacks run on its thread and only hand work to the UI thread.
  */
-class ArTracker(private val activity: Activity) : CameraSource {
+class ArTracker internal constructor(private val activity: Activity, private val gate: CameraGate) : CameraSource {
     /** CHECKING: the phone has not answered yet (its first answer after a launch); ask again shortly. */
     enum class Status { NOT_INSTALLED, UNSUPPORTED, READY, CHECKING }
     enum class Mode { SHARED, ARCORE }
 
     private var session: Session? = null
+    private var selected: RearCamera? = null
+    @Volatile var activeId: String? = null
+        private set
+    @Volatile var realtime = false
+        private set
+    @Volatile var frameTimeNs = 0L
+        private set
+    @Volatile var interruptions = 0L
+        private set
+    @Volatile var state = "OFF"
+        private set
+    private var exclusiveFailures = 0
+    var onUnavailable: (() -> Unit)? = null
     /** [session] was made for the shared camera (it cannot run the camera alone, and the other way round). */
     private var sessionShared = false
     @Volatile var mode = Mode.SHARED
@@ -83,6 +96,8 @@ class ArTracker(private val activity: Activity) : CameraSource {
     private var startedAtMs = 0L
     @Volatile private var lastFrameMs = 0L
     private var lastFrameTs = 0L
+    private var openTicket: Any? = null
+    private var pendingClose: Session? = null
     @Volatile private var lastImageMs = 0L
     /** The GL thread uses the session while the UI thread may pause or close it. */
     private val lock = Any()
@@ -129,10 +144,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
         private set
     private var lastPlaneScan = 0L
 
-    /** CPU pictures (YUV, about 640x480) for hand tracking, at most [imageEveryMs] apart. GL thread. */
+    /** CPU pictures (YUV, about 640x480) for hand tracking, when the worker has capacity. */
     @Volatile var imageListener: ((Image) -> Unit)? = null
-    @Volatile var imageEveryMs = 33L
-    private var lastImage = 0L
+        set(value) {
+            if (field == null && value != null) lastImageMs = SystemClock.uptimeMillis()
+            field = value
+        }
+    @Volatile var acceptsImage: (() -> Boolean)? = null
     /** Angle of view of those CPU pictures, as taken (sensor orientation). */
     @Volatile var imageHFov = 1.1f
         private set
@@ -140,11 +158,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
         private set
 
     /** True when ARCore's open camera is the back one, false when front, null when not running. */
-    val usesBackCamera: Boolean? get() = synchronized(lock) {
-        if (!running) null else try {
-            session?.cameraConfig?.facingDirection?.let { it == CameraConfig.FacingDirection.BACK }
-        } catch (_: Throwable) { null }
-    }
+    val usesBackCamera: Boolean? get() = activeId?.let { true }
 
     /** Is ARCore here, without asking the network: only a look at the installed apps. */
     fun check(): Status {
@@ -173,6 +187,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
 
     private fun resumeLocked(): Boolean {
         if (running) return true
+        if (gate.busy()) return false
         if (activity.checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return false
         if (sharedFailures < SHARED_TRIES) {
             try {
@@ -180,19 +195,24 @@ class ArTracker(private val activity: Activity) : CameraSource {
                 return true
             } catch (t: Throwable) {
                 leaveSharedLocked("start: ${t.javaClass.simpleName} ${t.message}")
+                if (gate.busy()) return false
             }
         }
         mode = Mode.ARCORE
         try {
             val s = session?.takeIf { !sessionShared } ?: newSession(shared = false)
             if (texture != 0) s.setCameraTextureName(texture)
+            verifyCamera(s)
             s.resume()
+            activeId = s.cameraConfig.cameraId
             startedLocked()
+            main.postDelayed(watchdog, 1000)
             arActive = true
             return true
         } catch (t: Throwable) {
             Log.w(TAG, "ARCore start: ${t.javaClass.simpleName} ${t.message}")
             error = t.javaClass.simpleName
+            closeSessionLater()
             running = false
             return false
         }
@@ -202,12 +222,23 @@ class ArTracker(private val activity: Activity) : CameraSource {
     private fun newSession(shared: Boolean): Session {
         closeSessionLater()
         val s = if (shared) Session(activity, EnumSet.of(Session.Feature.SHARED_CAMERA)) else Session(activity)
-        fun filter() = CameraConfigFilter(s)
-            .setDepthSensorUsage(EnumSet.of(CameraConfig.DepthSensorUsage.DO_NOT_USE))
-            .setFacingDirection(CameraConfig.FacingDirection.BACK)
-        val pick = s.getSupportedCameraConfigs(filter().setTargetFps(EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30))).firstOrNull()
-            ?: s.getSupportedCameraConfigs(filter()).firstOrNull()
-        if (pick != null) s.cameraConfig = pick
+        session = s
+        sessionShared = shared
+        val back = CameraConfigFilter(s).setFacingDirection(CameraConfig.FacingDirection.BACK)
+        val manager = cameraManager()
+        val configs = s.getSupportedCameraConfigs(back)
+            .filter { it.facingDirection == CameraConfig.FacingDirection.BACK }
+            .sortedWith(compareBy<CameraConfig> { it.depthSensorUsage != CameraConfig.DepthSensorUsage.DO_NOT_USE }
+                .thenBy { it.fpsRange.upper != 30 }
+                .thenBy { kotlin.math.abs(it.imageSize.width - 640) })
+        val pick = configs.firstNotNullOfOrNull { config ->
+            val info = runCatching { RearCamera.inspect(manager, config.cameraId, images = true) }.getOrNull()
+            info?.let { config to it }
+        } ?: error("no verified rear AR camera")
+        s.cameraConfig = pick.first
+        selected = pick.second
+        sensorOrientation = pick.second.orientation
+        realtime = pick.second.realtime
         val c = Config(s).apply {
             updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
             planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
@@ -219,12 +250,16 @@ class ArTracker(private val activity: Activity) : CameraSource {
             geospatialMode = Config.GeospatialMode.DISABLED
         }
         s.configure(c)
-        session = s
-        sessionShared = shared
-        sensorOrientation = try {
-            cameraManager().getCameraCharacteristics(s.cameraConfig.cameraId).get(CameraCharacteristics.SENSOR_ORIENTATION) ?: -1
-        } catch (_: Throwable) { -1 }
+        verifyCamera(s)
         return s
+    }
+
+    private fun verifyCamera(s: Session) {
+        val config = s.cameraConfig
+        check(config.facingDirection == CameraConfig.FacingDirection.BACK && config.cameraId == selected?.id)
+        check(cameraManager().getCameraCharacteristics(config.cameraId).get(CameraCharacteristics.LENS_FACING) ==
+            CameraCharacteristics.LENS_FACING_BACK)
+        Log.i(TAG, "$mode rear id=${config.cameraId} fps=${config.fpsRange} CPU=${config.imageSize} sensor=$sensorOrientation")
     }
 
     private fun cameraManager() = activity.getSystemService(android.content.Context.CAMERA_SERVICE) as CameraManager
@@ -235,6 +270,8 @@ class ArTracker(private val activity: Activity) : CameraSource {
         lostSinceMs = now; failure = null; gotFrame = false
         startedAtMs = now; lastFrameMs = now; lastFrameTs = 0L; lastImageMs = 0L
         running = true
+        state = "STARTING"
+        frameTimeNs = 0L
         error = null
         geometryRotation = -1
     }
@@ -245,6 +282,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
     private fun startSharedLocked() {
         mode = Mode.SHARED
         val s = session?.takeIf { sessionShared } ?: newSession(shared = true)
+        verifyCamera(s)
         val shared = s.sharedCamera
         val id = s.cameraConfig.cameraId
         val cm = cameraManager()
@@ -259,30 +297,46 @@ class ArTracker(private val activity: Activity) : CameraSource {
         camThread = th
         val h = Handler(th.looper)
         handReader = null
-        if (imageListener != null && !handStreamFailed) {
-            val r = ImageReader.newInstance(CameraFeed.IMAGE_W, CameraFeed.IMAGE_H, ImageFormat.YUV_420_888, 2)
-            r.setOnImageAvailableListener({ rd ->
-                val img = try { rd.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
-                val l = imageListener
-                if (l != null && epoch == my) { lastImageMs = SystemClock.uptimeMillis(); l(img) } else img.close()
-            }, h)
-            val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
-            val phys = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-            if (focal != null && phys != null) {
-                val f = CameraFeed.fovFor(phys.width, phys.height, focal, CameraFeed.IMAGE_W.toFloat() / CameraFeed.IMAGE_H)
-                imageHFov = f.first; imageVFov = f.second
-            }
-            shared.setAppSurfaces(id, listOf(r.surface))
+        val info = checkNotNull(selected)
+        val size = info.yuv
+        if (imageListener != null && !handStreamFailed && size != null) {
+            val r = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
             handReader = r
-        } else try { shared.setAppSurfaces(id, emptyList()) } catch (_: Throwable) {}
+            r.setOnImageAvailableListener({ rd ->
+                val img = runCatching { rd.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                val listener = imageListener
+                if (listener != null && epoch == my && running) {
+                    lastImageMs = SystemClock.uptimeMillis()
+                    listener(img)
+                } else img.close()
+            }, h)
+            val f = info.fov(size)
+            imageHFov = f.first
+            imageVFov = f.second
+            shared.setAppSurfaces(id, listOf(r.surface))
+        } else shared.setAppSurfaces(id, emptyList())
         startedLocked()
         arActive = false
+        val ticket = gate.acquire()
+        openTicket = ticket
         val deviceCb = object : CameraDevice.StateCallback() {
             override fun onOpened(d: CameraDevice) {
-                // Kept first, checked after: a stop in between then closes it either way.
-                camDevice = d
-                if (epoch != my) { if (camDevice === d) camDevice = null; try { d.close() } catch (_: Throwable) {}; return }
-                main.post { makeCapture(my, d, h, fps, af, 0) }
+                main.post {
+                    if (epoch != my || !running || d.id != id) {
+                        d.close()
+                        if (epoch == my) failShared(my, "unexpected camera id", final = true)
+                    } else {
+                        camDevice = d
+                        activeId = d.id
+                        makeCapture(my, d, h, fps, af, 0)
+                    }
+                }
+            }
+            override fun onClosed(d: CameraDevice) {
+                main.post {
+                    if (epoch == my && running) failShared(my, "camera closed")
+                    finishClose(ticket)
+                }
             }
             override fun onDisconnected(d: CameraDevice) {
                 try { d.close() } catch (_: Throwable) {}
@@ -293,7 +347,13 @@ class ArTracker(private val activity: Activity) : CameraSource {
                 main.post { failShared(my, "camera error $e") }
             }
         }
-        cm.openCamera(id, shared.createARDeviceStateCallback(deviceCb, h), h)
+        try {
+            cm.openCamera(id, shared.createARDeviceStateCallback(deviceCb, h), h)
+        } catch (e: Throwable) {
+            gate.release(ticket)
+            openTicket = null
+            throw e
+        }
         main.postDelayed(watchdog, 1000)
     }
 
@@ -321,15 +381,21 @@ class ArTracker(private val activity: Activity) : CameraSource {
             }.build()
             val sessionCb = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(cs: CameraCaptureSession) {
-                    capture = cs
-                    if (epoch != my) { if (capture === cs) capture = null; try { cs.close() } catch (_: Throwable) {}; return }
-                    try { cs.setRepeatingRequest(req, null, h) }
-                    catch (t: Throwable) { main.post { failShared(my, "request: ${t.javaClass.simpleName}", final = true) } }
+                    main.post {
+                        if (epoch != my) {
+                            cs.close()
+                            return@post
+                        }
+                        capture = cs
+                        try { cs.setRepeatingRequest(req, null, h) }
+                        catch (t: Throwable) { failShared(my, "request: ${t.javaClass.simpleName}", final = true) }
+                    }
                 }
                 override fun onConfigureFailed(cs: CameraCaptureSession) {
                     // One stream too many for this camera: try again without the hands' own (they take ARCore's).
                     val withHands = handReader != null
                     main.post {
+                        if (epoch != my) return@post
                         if (withHands) { handStreamFailed = true; failShared(my, "configure with the hands' stream") }
                         else failShared(my, "configure", final = true)
                     }
@@ -356,15 +422,24 @@ class ArTracker(private val activity: Activity) : CameraSource {
     }
 
     /** Once a second while shared: leave it if ARCore did not come up, pictures stopped, or the hands get none. */
-    private val watchdog = object : Runnable {
+    private val watchdog: Runnable = object : Runnable {
         override fun run() {
             synchronized(lock) {
-                if (!running || mode != Mode.SHARED) return
+                if (!running) return
                 val now = SystemClock.uptimeMillis()
                 val since = if (lastImageMs == 0L) now - startedAtMs else now - lastImageMs
-                val why = CameraShare.verdict(now - startedAtMs, arActive, now - lastFrameMs, imageListener != null, since)
+                val needsImages = imageListener != null && acceptsImage?.invoke() != false
+                val why = CameraShare.verdict(now - startedAtMs, arActive, now - lastFrameMs, needsImages, since)
                 // Not a passing hitch: trying the same way again would only cost the same wait.
-                if (why != null) { failShared(epoch, why, final = true); return }
+                if (why != null) {
+                    if (mode == Mode.SHARED) failShared(epoch, why, final = true)
+                    else {
+                        error = why
+                        close()
+                        if (++exclusiveFailures >= 2) onUnavailable?.invoke() else onRestart?.invoke()
+                    }
+                    return
+                }
             }
             main.postDelayed(this, 1000)
         }
@@ -382,7 +457,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
             running = false; tracking = false; hasFrame = false; lostSinceMs = 0L
         }
         // Let the camera and its old session close before the camera is opened again.
-        main.postDelayed({ onRestart?.invoke() }, RESTART_DELAY_MS)
+        onRestart?.invoke()
     }
 
     private fun leaveSharedLocked(why: String) {
@@ -392,42 +467,51 @@ class ArTracker(private val activity: Activity) : CameraSource {
         epoch++
         arActive = false
         try { session?.pause() } catch (_: Throwable) {}
-        val opened = camThread != null
+        activeId = null
+        state = "RETRY"
+        running = false
         closeSharedCamera()
         // A shared-camera session cannot run the camera alone: start afresh next time.
-        closeSessionLater(wait = opened)
+        closeSessionLater()
     }
 
-    /**
-     * Closes [session] once the camera it shared has had time to close: the camera's closing
-     * callback still reports to the session, so it must not be gone by then.
-     */
-    private fun closeSessionLater(wait: Boolean = sessionShared) {
+    /** SharedCamera's callback wrapper must outlive the device, even during a rapid toggle. */
+    private fun closeSessionLater() {
         val old = session ?: return
         session = null
         sessionShared = false
-        if (wait) main.postDelayed({ try { old.close() } catch (_: Throwable) {} }, SESSION_CLOSE_DELAY_MS)
-        else try { old.close() } catch (_: Throwable) {}
+        selected = null
+        floorY = Float.NaN
+        if (openTicket != null) pendingClose = old else runCatching { old.close() }
     }
 
     private fun closeSharedCamera() {
         main.removeCallbacks(watchdog)
-        try { capture?.close() } catch (_: Throwable) {}
+        runCatching { capture?.close() }
         capture = null
-        try { camDevice?.close() } catch (_: Throwable) {}
+        runCatching { camDevice?.close() }
         camDevice = null
-        // Let the camera's closing callbacks (and its last pictures) go before its thread and the hands' stream do.
-        val t = camThread; val r = handReader
-        camThread = null; handReader = null
-        if (t != null || r != null) main.postDelayed({
-            try { r?.close() } catch (_: Throwable) {}
-            t?.quitSafely()
-        }, 1000)
+        if (openTicket == null) finishClose(null)
+    }
+
+    private fun finishClose(ticket: Any?) {
+        if (ticket != openTicket) return
+        if (ticket != null) gate.release(ticket)
+        openTicket = null
+        runCatching { handReader?.close() }
+        handReader = null
+        camThread?.quitSafely()
+        camThread = null
+        runCatching { pendingClose?.close() }
+        pendingClose = null
     }
 
     /** UI thread: frees the camera (app in the background, or walking turned off). */
     fun pause() = synchronized(lock) {
         epoch++
+        main.removeCallbacks(watchdog)
+        activeId = null
+        state = "OFF"
         running = false
         arActive = false
         tracking = false
@@ -445,7 +529,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
     }
 
     /** GL thread: makes the camera texture (again after the GL context is rebuilt). */
-    fun glInit() {
+    fun glInit() = synchronized(lock) {
         val t = IntArray(1)
         GLES30.glGenTextures(1, t, 0)
         texture = t[0]
@@ -461,6 +545,14 @@ class ArTracker(private val activity: Activity) : CameraSource {
     /** GL thread, every frame: newest camera picture and pose. [displayDegrees] = 90 or 270 in landscape. */
     fun glUpdate(displayDegrees: Int) = synchronized(lock) { glUpdateLocked(displayDegrees) }
 
+    private fun lost(reason: String) {
+        if (tracking) interruptions++
+        tracking = false
+        state = "PAUSED"
+        failure = reason
+        if (lostSinceMs == 0L) lostSinceMs = SystemClock.uptimeMillis()
+    }
+
     private fun glUpdateLocked(displayDegrees: Int) {
         val s = session ?: return
         if (!running || !arActive || texture == 0) return
@@ -470,21 +562,30 @@ class ArTracker(private val activity: Activity) : CameraSource {
             s.setDisplayGeometry(rotation, geometryW, geometryH)
         }
         val frame = try { s.update() } catch (t: Throwable) {
-            // Camera taken by another app, or the session was paused: try again next frame.
-            tracking = false
-            failure = t.javaClass.simpleName
-            if (lostSinceMs == 0L) lostSinceMs = android.os.SystemClock.uptimeMillis()
+            lost(t.javaClass.simpleName)
+            return
+        }
+        val stamp = frame.timestamp
+        val now = SystemClock.uptimeMillis()
+        if (stamp == 0L || stamp == lastFrameTs) {
+            if (now - lastFrameMs > 250L) lost("STALE_FRAME")
+            return
+        }
+        lastFrameTs = stamp
+        lastFrameMs = now
+        val capture = runCatching { frame.androidCameraTimestamp }.getOrDefault(0L)
+        frameTimeNs = HeadHistory.captureTime(capture, SystemClock.elapsedRealtimeNanos(), realtime)
+        if (SystemClock.elapsedRealtimeNanos() - frameTimeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
+            lost("STALE_FRAME")
             return
         }
         val cam = frame.camera
-        if (frame.timestamp == 0L) return
-        if (frame.timestamp != lastFrameTs) { lastFrameTs = frame.timestamp; lastFrameMs = SystemClock.uptimeMillis() }
         // Picture size and angle of view (the view has the picture's own shape, so nothing is cut off).
         val intr = cam.textureIntrinsics
         val dims = intr.imageDimensions
         val focal = intr.focalLength
         if (dims[0] > 0 && dims[1] > 0 && focal[0] > 0f) {
-            val landscape = displayDegrees == 90 || displayDegrees == 270
+            val landscape = CameraFeed.uprightDegrees(sensorOrientation, displayDegrees) % 180 == 0
             val w = if (landscape) dims[0] else dims[1]
             val h = if (landscape) dims[1] else dims[0]
             if (w != geometryW || h != geometryH) {
@@ -504,20 +605,21 @@ class ArTracker(private val activity: Activity) : CameraSource {
         hasFrame = true
 
         gotFrame = true
-        tracking = cam.trackingState == TrackingState.TRACKING
-        if (tracking) { lostSinceMs = 0L; failure = null }
-        else {
-            if (lostSinceMs == 0L) lostSinceMs = android.os.SystemClock.uptimeMillis()
-            failure = try { cam.trackingFailureReason.name } catch (_: Throwable) { null }
-        }
-        if (tracking) {
+        val status = cam.trackingState
+        if (status != TrackingState.TRACKING) {
+            lost(cam.trackingFailureReason.name)
+            state = status.name
+        } else {
+            state = status.name
+            tracking = true
+            lostSinceMs = 0L
+            failure = null
             val p = cam.displayOrientedPose
             cameraPosition.x = p.tx(); cameraPosition.y = p.ty(); cameraPosition.z = p.tz()
             cameraRotation.x = p.qx(); cameraRotation.y = p.qy(); cameraRotation.z = p.qz(); cameraRotation.w = p.qw()
         }
 
-        val now = System.currentTimeMillis()
-        if (now - lastPlaneScan > 500) {
+        if (tracking && now - lastPlaneScan > 500) {
             lastPlaneScan = now
             val heights = s.getAllTrackables(Plane::class.java)
                 .filter { it.trackingState == TrackingState.TRACKING && it.subsumedBy == null && it.type == Plane.Type.HORIZONTAL_UPWARD_FACING }
@@ -527,7 +629,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
         }
 
         val l = imageListener
-        if (l != null && handReader == null && now - lastImage >= imageEveryMs) {
+        if (l != null && handReader == null && acceptsImage?.invoke() != false) {
             val ii = cam.imageIntrinsics
             val idim = ii.imageDimensions; val ifo = ii.focalLength
             if (idim[0] > 0 && ifo[0] > 0f) {
@@ -535,7 +637,7 @@ class ArTracker(private val activity: Activity) : CameraSource {
                 imageVFov = 2f * atan(idim[1] / 2f / ifo[1])
             }
             val img = try { frame.acquireCameraImage() } catch (_: Throwable) { null }
-            if (img != null) { lastImage = now; lastImageMs = SystemClock.uptimeMillis(); l(img) }
+            if (img != null) { lastImageMs = now; l(img) }
         }
     }
 
@@ -552,9 +654,6 @@ class ArTracker(private val activity: Activity) : CameraSource {
         private const val TAG = "StarAR"
         /** Shared-camera failures in one run before ARCore runs the camera alone. */
         const val SHARED_TRIES = 2
-        // Camera closed (well under a second), then its old session, then the new start.
-        private const val SESSION_CLOSE_DELAY_MS = 1_200L
-        private const val RESTART_DELAY_MS = 1_600L
         const val ARCORE_PACKAGE = "com.google.ar.core"
     }
 }

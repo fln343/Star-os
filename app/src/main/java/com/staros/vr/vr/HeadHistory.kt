@@ -70,6 +70,10 @@ class HeadHistory(private val size: Int = 64) {
     }
 
     companion object {
+        /** Keep real exposure timestamps intact. UNKNOWN has no guaranteed offset to the sensor clock. */
+        fun captureTime(stampNs: Long, nowNs: Long, realtime: Boolean): Long =
+            if (realtime && stampNs > 0L && stampNs <= nowNs) stampNs else nowNs - TYPICAL_PICTURE_AGE_NS
+
         /** A camera stamp further back than this is on another clock (some phones): use [TYPICAL_PICTURE_AGE_NS]. */
         const val MAX_PICTURE_AGE_NS = 300_000_000L
         /** How old a camera picture usually is when it reaches the app (exposure, read-out, processing). */

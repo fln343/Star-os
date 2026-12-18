@@ -48,17 +48,18 @@ data class Quat(var x: Float = 0f, var y: Float = 0f, var z: Float = 0f, var w: 
         return if (l < 1e-9f) Quat() else Quat(x / l, y / l, z / l, w / l)
     }
 
-    fun rotate(v: Vec3): Vec3 {
+    fun rotate(v: Vec3): Vec3 = rotate(v, Vec3())
+
+    fun rotate(v: Vec3, out: Vec3): Vec3 {
         // v' = v + 2w(q x v) + 2 q x (q x v)
         val qx = x; val qy = y; val qz = z
         val tx = 2f * (qy * v.z - qz * v.y)
         val ty = 2f * (qz * v.x - qx * v.z)
         val tz = 2f * (qx * v.y - qy * v.x)
-        return Vec3(
-            v.x + w * tx + (qy * tz - qz * ty),
-            v.y + w * ty + (qz * tx - qx * tz),
-            v.z + w * tz + (qx * ty - qy * tx),
-        )
+        out.x = v.x + w * tx + (qy * tz - qz * ty)
+        out.y = v.y + w * ty + (qz * tx - qx * tz)
+        out.z = v.z + w * tz + (qx * ty - qy * tx)
+        return out
     }
 
     /** Heading of the forward (-Z) axis around world Y, radians; 0 = looking at -Z, positive = turned left. */
