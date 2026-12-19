@@ -32,8 +32,6 @@ class Pointer(val kind: Kind) {
     internal var pressesSeen = 0
     /** When this pointer last pressed (uptime ms): the look's dot shows only for a while after a screen tap. */
     var lastPressMs = 0L
-    internal var confirmedMs = 0L
-    internal var hoverAmount = 0f
     /** Hand pinch point in the world, for push/pull distance. */
     var pinchPoint: Vec3? = null
     /** The press began as a closed hand: it grabs whatever it is on (a window anywhere, the dock, a cube). */
@@ -204,8 +202,7 @@ class InputRouter internal constructor(
 
     private fun step(p: Pointer) {
         if (!p.active || p.cancelled) {
-            p.confirmedMs = 0L
-            p.hoverAmount = 0f
+            if (p.kind != Pointer.Kind.GAZE) p.lastPressMs = 0L
             if (p.wasPressed || p.capture != null) release(p, cancel = p.cancelled || p.kind != Pointer.Kind.GAZE)
             p.cancelled = false
             p.pressesSeen = p.pressesBegun
@@ -349,8 +346,6 @@ class InputRouter internal constructor(
                     val x = if (p.moving) p.lastX else p.pressX
                     val y = if (p.moving) p.lastY else p.pressY
                     val host = panel.host; val dt = p.downTime
-                    if (!cancel && !p.moving && p.observed && p.kind != Pointer.Kind.GAZE)
-                        p.confirmedMs = SystemClock.uptimeMillis()
                     val action = if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
                     post(Runnable { Injector.touch(host, action, x, y, dt) })
                 }

@@ -353,10 +353,6 @@ class VrRenderer(
         if (!covering) input.update() else input.suspendHands()
         // Sample feedback once so both eyes see the same transition.
         feedbackTimeMs = android.os.SystemClock.uptimeMillis()
-        for (p in input.pointers) if (p.kind != Pointer.Kind.GAZE) {
-            val hover = if (p.active && (p.hoverPanel != null || p.sceneT > 0f)) 1f else 0f
-            p.hoverAmount += (hover-p.hoverAmount)*(1f-kotlin.math.exp(-dt/.038f))
-        }
         handInputMs = (skinBegin-inputBegin)/1e6f
         skinMs = (routeBegin-skinBegin)/1e6f
         routingMs = (System.nanoTime()-routeBegin)/1e6f
@@ -790,34 +786,22 @@ class VrRenderer(
             val scene = p.sceneT
             val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
-            val hand = p.kind != Pointer.Kind.GAZE
-            val drag = p.pressed && (p.mode == Pointer.Mode.SCALE || p.mode == Pointer.Mode.GRAB ||
-                (p.mode == Pointer.Mode.TOUCH && p.moving))
-            val pulse = if (hand && p.confirmedMs > 0L && !p.pressed)
-                (1f-(feedbackTimeMs-p.confirmedMs)/145f).coerceIn(0f,1f) else 0f
-            val size = if (!hand) .022f*t else t*(.020f+.004f*p.hoverAmount+
-                .006f*pulse+(if (drag) .005f else if (p.pressed) -.003f else 0f))
+            val size = 0.022f * t
             Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
             Mat4.mul(mvp, viewProj, model)
             reticle.mat4("uMvp", mvp)
             val gaze = p.kind == Pointer.Kind.GAZE
             reticle.f1("uProgress", if (gaze) maxOf(dwellProgress, sceneDwellProgress) else 0f)
-            reticle.f1("uActive", if (hand) p.hoverAmount else if ((p.hoverPanel != null || scene > 0f) && reticleActive) 1f else 0f)
-            reticle.f1("uPressed", if (p.pressed) 1f else pulse)
+            reticle.f1("uActive", if ((p.hoverPanel != null || scene > 0f) && (reticleActive || !gaze)) 1f else 0f)
+            reticle.f1("uPressed", if (p.pressed) 1f else 0f)
             reticle.f1("uSoft", 0f)
-            val tint = when {
-                gaze -> 0f
-                drag -> 1f
-                p.pressed -> .86f
-                else -> maxOf(.32f*p.hoverAmount,pulse)
-            }
-            reticle.f3("uColor", 1f-.60f*tint, 1f-.18f*tint, 1f)
+            reticle.f3("uColor", 1f, 1f, 1f)
             quad.draw()
         }
         // A blue ring between the fingers while they pinch (or at the fingertip while it touches), and for a moment
         // after a tap: you see that it was felt.
         for (p in input.pointers) {
-            val tapped = p.confirmedMs > 0L && feedbackTimeMs - p.confirmedMs < TAP_RING_MS
+            val tapped = p.lastPressMs > 0L && feedbackTimeMs - p.lastPressMs in 0L until TAP_RING_MS
             if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
             val at = p.pinchPoint ?: continue
             val look = at - eye
@@ -899,7 +883,7 @@ class VrRenderer(
         const val GAZE_DOT_MS = 8000L
         /** The pinch ring: size (metres) and colour (Star OS blue). */
         const val PINCH_RING_M = 0.022f
-        const val TAP_RING_MS = 135L
+        const val TAP_RING_MS = 220L
         private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         private val DEMO_HAND = floatArrayOf(0.55f, 0.78f, 1f, 0.72f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */

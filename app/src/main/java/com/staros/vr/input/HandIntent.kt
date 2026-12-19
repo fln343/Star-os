@@ -46,7 +46,8 @@ internal class HandIntent {
     private var quietUntil = 0L
     private var pushLock = false
     private var highDepth = 0f
-    private var leftNeutral = false
+    private var pushPendingNs = 0L
+    private var frontMost = 0f
     private var initialFist = true
     private var requireOpen = false
     private val still = Vec3()
@@ -79,6 +80,7 @@ internal class HandIntent {
         closeFrames = 0
         firstClosed = 0L
         touchArmed = false
+        frontMost = 0f
         contactSince = 0L
         priorPast = -1f
     }
@@ -90,7 +92,7 @@ internal class HandIntent {
         bentFrames = 0
         pointArmed = false
         dwell = 0L
-        leftNeutral = false
+        pushPendingNs = 0L
     }
 
     private fun begin(kind: Action): Action {
@@ -124,7 +126,12 @@ internal class HandIntent {
         lastTime = now
         val finger = p.reach[0]
         val curled = HandMath.othersCurled(p.reach)
-        val point = finger >= 1.54f && curled
+        // A pointing index need not be accompanied by three tightly curled fingers.
+        // At least two other fingers must be shorter so reaching with an open palm
+        // still cannot trigger a remote button.
+        var shorter = 0
+        for (i in 1..3) if (p.reach[i] < finger-.18f) shorter++
+        val point = finger >= HandMath.Touch.POINTING && (curled || shorter >= 2)
         val fist = finger < 1.15f && curled && p.reach.all { it < 1.15f }
         val gap = p.pinchGap
         val pinch = gap < .015f || (gap < .025f && finger < 1.65f)
@@ -154,10 +161,12 @@ internal class HandIntent {
             // A straight, quick reach may cross the surface between captures.
             // Keep only the prior evidence of being in front. Never count the
             // fast sample itself towards pressing or bypass the neutral check.
+            val priorFront = frontMost
             val wasInFront = touchArmed && !recovering && approaching &&
                 past != null && finger >= HandMath.Touch.POINTING && gap > .032f
             clearCandidates()
             touchArmed = wasInFront
+            if (wasInFront) frontMost = priorFront
             initialFist = false
             if (recovering) {
                 requireOpen = true
@@ -165,7 +174,8 @@ internal class HandIntent {
             }
             return action
         }
-        val neutral = !fist && gap >= .04f && finger >= 1.29f
+        val neutral = !fist && ((gap >= .04f && finger >= 1.29f) ||
+            (gap > .032f && finger >= HandMath.Touch.POINTING))
         if (neutral) {
             initialFist = false
             if (++openFrames >= 2) { ready = true; requireOpen = false }
@@ -204,17 +214,23 @@ internal class HandIntent {
         // Touch requires a real approach from in front. Sweeping across a screen from
         // behind it, or a single noisy depth estimate, cannot type a key.
         if (past != null && finger >= HandMath.Touch.POINTING && gap > .032f) {
-            if (past <= -profile.approachM) touchArmed = true
-            if (touchArmed && ready && past >= .002f) {
+            if (past <= -profile.approachM) {
+                touchArmed = true
+                frontMost = minOf(frontMost,past)
+            }
+            // A fingertip has a pad. Allow a small depth error only after a
+            // measured approach. Hovering just in front cannot arm contact.
+            val touching = past >= 0f || (past >= -.008f && past-frontMost >= .016f)
+            if (touchArmed && ready && touching) {
                 if (contactSince == 0L && priorPast <= past) contactSince = now
                 if (contactSince != 0L && now-contactSince >= profile.touchMs*1_000_000L) return begin(Action.CONTACT)
-            } else if (past < -.004f) contactSince = 0L
+            } else contactSince = 0L
             priorPast = past
-        } else { touchArmed = false; contactSince = 0L; priorPast = -1f }
+        } else { touchArmed = false; frontMost = 0f; contactSince = 0L; priorPast = -1f }
 
         // An actual pointing pose must precede both a push and a bend/straighten.
         // Opening a resting fist, a palm reaching out, and a pointing finger swept sideways do not tap.
-        if (!curled || !ready || gap < .03f) {
+        if ((!point && !curled) || !ready || gap < .03f) {
             clearPoint()
             return action
         }
@@ -222,19 +238,25 @@ internal class HandIntent {
             if (firstPoint == 0L) { firstPoint = now; still.set(dir); dwell = now }
             if (still.dot(dir) < .995f) { clearPoint(); return action }
             if (now - dwell >= profile.dwellMs*1_000_000L) pointArmed = true
-            if (pointArmed && bentFrames >= 2 && finger >= 1.66f && now-bentAt in 32_000_000L..220_000_000L) {
+            if (pointArmed && curled && bentFrames >= 2 && finger >= 1.66f && now-bentAt in 32_000_000L..220_000_000L) {
                 tapStart = bentAt
                 return tap(now)
             }
             if (bentFrames > 0) { clearPoint(); return action }
-            if (past != null && past >= -.075f) { push.reset(); return action }
+            // Exclude the instant the pose changes, then collect the baseline
+            // for a push. A noisy minimum in that first frame used to veto an
+            // entire subsequent push, even after a long steady aim.
+            if (now-firstPoint < profile.pushMs*1_000_000L) return action
             val pressed = push.update(p.rawDepth,dir,now)
-            // Do not promote a depth jump made while entering the pointing pose
-            // into a tap later, merely because the user remained still.
-            if (pressed && !pointArmed) leftNeutral = false
-            if (!pressed) leftNeutral = true
-            if (pointArmed && pressed && leftNeutral && push.startNs - firstPoint >= profile.pushMs*1_000_000L &&
-                now-push.startNs >= profile.pushMs*1_000_000L) {
+            if (!pressed) pushPendingNs = 0L
+            if (pointArmed && pressed && now-push.startNs >= profile.pushMs*1_000_000L) {
+                // Let actual contact own a hold or drag. If depth stops short,
+                // deliver the forward tap instead of swallowing the last 75 mm.
+                if (past != null && past >= -.075f && touchArmed) {
+                    if (contactSince != 0L) return action
+                    if (pushPendingNs == 0L) pushPendingNs = now
+                    if (now-pushPendingNs < 65_000_000L) return action
+                }
                 tapStart = push.startNs
                 highDepth = p.rawDepth
                 pushLock = true
@@ -242,6 +264,7 @@ internal class HandIntent {
             }
         } else {
             push.reset()
+            pushPendingNs = 0L
             if (pointArmed && finger < 1.29f) {
                 if (bentFrames++ == 0) bentAt = now
                 if (now-bentAt > 220_000_000L) clearPoint()

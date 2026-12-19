@@ -41,9 +41,16 @@ if ($Photos) {
         Invoke-TestGesture --es handFeed "$dir/$photo.jpg" --es feedCase $case --ef feedScale $scale --ef feedY 0.5 --ei feedMs 5400
         Start-Sleep -Milliseconds 6100
     }
+    # Identical pointing photo through the detector, router, and a real button listener.
+    foreach ($case in @("nearButtons","buttons")) {
+        $scale=if ($case -eq "nearButtons") { "0.99" } else { "1.05" }
+        Invoke-TestGesture --es handFeed "$dir/pointing_up.jpg" --es feedCase $case --ef feedScale $scale --ef feedX 0.5 --ef feedY 0.55 --ei feedMs 6000
+        Start-Sleep -Milliseconds 6800
+    }
 }
-$rows=Invoke-Device logcat -d --pid=$processId -T "$since.000" -s StarQa | Select-String 'ui done|optical case='
+$rows=Invoke-Device logcat -d --pid=$processId -T "$since.000" -s StarQa | Select-String 'ui done|optical case=|buttons results='
 $rows | ForEach-Object { $_.Line }
 if (!($rows -match 'ui done failures=0')) { throw "Check the keyboard locale and UI results." }
 if ($Photos -and @($rows -match 'optical case=').Count -ne 7) { throw "An optical trial did not finish." }
+if ($Photos -and @($rows -match 'buttons results=.*clicks=1,1,1,1 extra=0').Count -ne 2) { throw "A forward push did not activate exactly once." }
 if ($rows -match '(pressed|taps|missing|opacitySteps|swaps|extra)=[1-9]') { throw "Inspect the unexpected detection or interaction." }

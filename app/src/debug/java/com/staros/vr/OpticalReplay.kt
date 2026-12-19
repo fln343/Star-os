@@ -9,6 +9,13 @@ import kotlin.math.*
 /** Development-only synthetic camera bench. Static public test photos on a known
  * trajectory are a repeatable stressor, not measurements of a phone's real shutter. */
 internal class OpticalReplay(private val sys:StarSystem, private val trial:String, private val fov:Float) {
+    val buttons = if (trial=="buttons" || trial=="nearButtons") OpticalButtons(sys,trial=="nearButtons") else null
+    fun zoom(t:Float):Float {
+        if (buttons==null) return 1f
+        // Moving away from the headset increases hand depth. Four pushes and releases.
+        val phase=t%1.5f
+        return 1f-.13f*minOf((phase-.45f)/.18f,(1.20f-phase)/.23f).coerceIn(0f,1f)
+    }
     private val expected = if (trial == "pair") 2 else 1
     private val mark = Paint().apply { color = 0xFF8A8F96.toInt() }
     private val samples = HashMap<Long,Float>()
@@ -90,6 +97,7 @@ internal class OpticalReplay(private val sys:StarSystem, private val trial:Strin
         val stamp=h.latestTimeNs
         val t=samples[stamp] ?: return
         if (stamp<startTime) return
+        buttons?.sample(out,t)
         inference += h.inferenceMs
         conversion += h.convertMs
         resolve += h.resolveMs
@@ -121,7 +129,7 @@ internal class OpticalReplay(private val sys:StarSystem, private val trial:Strin
                 if (t>.35f) error += 640f*abs(delta-anchor)
             }
         }
-        sys.gl { observeDisplay(t) }
+        if (buttons == null) sys.gl { observeDisplay(t) }
     }
 
     /** Samples the latest GL state once per result. Missed inference != missing render. */
@@ -155,6 +163,7 @@ internal class OpticalReplay(private val sys:StarSystem, private val trial:Strin
     }
 
     @Synchronized fun report(sent:Int) {
+        if (buttons != null) return
         fun mid(list:List<Float>):Float = if (list.isEmpty()) -1f else list.sorted()[list.size/2]
         val h=sys.hands
         Log.i("StarQa","optical case=$trial gpu=${h.usingGpu} rate=${h.budget.rate} offered=${samples.size} " +

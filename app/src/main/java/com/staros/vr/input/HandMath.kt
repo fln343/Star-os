@@ -368,7 +368,10 @@ object HandMath {
         /** One camera picture: the hand's distance guess [depth] (metres), where it points [dir] (unit), at [timeNs]. */
         fun update(depth: Float, dir: Vec3, timeNs: Long): Boolean {
             raw[rawCount % 3] = depth; rawCount++
-            val d = if (rawCount >= 3) median3(raw[0], raw[1], raw[2]) else depth
+            // Do not seed the minimum or press with an unfiltered camera sample.
+            // A spike in either of the first two estimates can look like a full push.
+            if (rawCount < 3) return false
+            val d = median3(raw[0], raw[1], raw[2])
             times[next] = timeNs; depths[next] = d; dirs[next].set(dir)
             next = (next + 1) % SIZE
             if (count < SIZE) count++

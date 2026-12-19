@@ -164,7 +164,7 @@ object DevHooks {
                 val t = (frameMs - start) / 1000f
                 val stamp = android.os.SystemClock.elapsedRealtimeNanos()
                 cu.drawColor(0xFF8A8F96.toInt())
-                val hgt = uh * (scale + grow * t)
+                val hgt = uh * (scale + grow * t) * (bench?.zoom(t) ?: 1f)
                 val wid = hgt * photo.width / photo.height
                 val cx = uw * (x + moveX * t + (bench?.offset(t) ?: 0f)); val cy = uh * y
                 val angle = turnDeg+(bench?.angle(t) ?: 0f)
@@ -205,6 +205,7 @@ object DevHooks {
             } finally {
                 hands.onResultDebug = null
                 hands.testFeed = false
+                bench?.buttons?.finish()
                 photo.recycle()
             }
         }.start()
