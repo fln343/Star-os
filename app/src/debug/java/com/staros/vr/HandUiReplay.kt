@@ -37,6 +37,10 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
     private var moves = 0
     private var target = 0
     private var clicks = 0
+    private val rows = mutableListOf<Int>()
+    private var longPresses = 0
+    private var checkingHold = false
+    private var grabFrames = 0
     private var extra = 0
     private var keyboard = false
     private val failures = mutableListOf<String>()
@@ -59,7 +63,7 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
             root.removeView(host)
             if (keyboard) sys.keyboard.hide()
             Log.i("StarQa","ui done failures=${failures.size} cases=$failures clicks=$clicks " +
-                "profile=${input.response} unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
+                "rows=$rows long=$longPresses grab=$grabFrames profile=${input.response} unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
             return
         }
         try { queue.removeFirst().invoke() }
@@ -83,7 +87,7 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
             h.points[i].set(at+Vec3((f-1)*.019f*sign,-.023f*(3-j),0f))
         }
         h.points[0].set(at+Vec3(.027f*sign,-.143f,0f))
-        if (keyboard) {
+        if (keyboard || panel !== desktop) {
             h.points[8].set(at)
             h.points[4].set(at+Vec3(-gap*sign,0f,0f))
         } else {
@@ -114,7 +118,11 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
         repeat(16) { row ->
             column.addView(Button(sys.ui).apply {
                 text = row.toString()
-                setOnClickListener { clicks++; if (scrolling || resizing) extra++ }
+                setOnClickListener { rows += row; clicks++; if (scrolling || resizing) extra++ }
+                setOnLongClickListener {
+                    if (checkingHold) longPresses++
+                    checkingHold
+                }
             },LinearLayout.LayoutParams(800,100))
         }
         root.addView(host,FrameLayout.LayoutParams(800,500))
@@ -123,7 +131,59 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
         router.gaze.active = false
         hold(10)
         repeat(5) { hold(7,true); hold(7) }
-        add { verify(clicks==5,"button=$clicks"); target=clicks }
+        add { verify(rows==List(5){2},"buttons=$rows"); target=clicks }
+        // Move focus between neighbours, including a left-hand pinch.
+        for ((row,right) in listOf(1 to true, 3 to false, 2 to true)) {
+            for (i in 0..30) add { frame(pose(.5f,(row+.5f)/5f,i in 11..18,right)) }
+        }
+        add {
+            verify(rows.drop(target)==listOf(1,3,2),"neighbours=$rows")
+            target=clicks
+            checkingHold=true
+        }
+        hold(8)
+        hold(10,true)
+        hold(62,true)
+        hold(9)
+        add {
+            checkingHold=false
+            verify(longPresses==1 && clicks==target,"long-press")
+        }
+        repeat(22) { i -> add {
+            val h=pose(.5f,.5f,true)
+            h.reach.fill(.82f)
+            frame(h)
+            if (router.right.mode == Pointer.Mode.GRAB) grabFrames++
+        } }
+        hold(12)
+        add {
+            verify(grabFrames>0 && !desktop.held && clicks==target,"fist")
+            panel=Panel(103,Panel.Kind.WINDOW,host,
+                PanelGeometry(width=.32f,distance=.42f,aspect=500f/800f))
+        }
+        // Contact with a real Android button. Jitter about the surface, retract,
+        // then touch with the other hand. Only one click per approach.
+        repeat(9) { add { frame() } }
+        for ((row,right) in listOf(1 to false, 2 to true)) {
+            for (i in 0..35) add {
+                val depth=when (i) {
+                    in 0..10 -> .35f
+                    11 -> .39f
+                    12 -> .411f
+                    in 13..17 -> .445f
+                    in 18..24 -> if(i%2==0) .414f else .427f
+                    else -> .35f
+                }
+                frame(pose(.5f,(row+.5f)/5f,false,right,depth))
+            }
+        }
+        add {
+            verify(rows.drop(target)==listOf(1,2),"surface=$rows")
+            target=clicks
+            panel=desktop
+        }
+        repeat(12) { add { frame() } }
+        hold(14)
         repeat(5) { hold(1,true); hold(5) }
         add { verify(clicks==target,"one-sample-tap") }
         hold(6,true,v=.5f)

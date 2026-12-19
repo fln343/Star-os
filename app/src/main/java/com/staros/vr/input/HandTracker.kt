@@ -188,13 +188,18 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
     private var pacer = FramePacer()
     private var clock = CaptureClock()
 
-    @Synchronized fun start(preferGpu: Boolean = true) {
+    // On the Android 10 emulator, starting a native graph during GL
+    // initialization can abort in the allocator, even on the CPU delegate.
+    // Stagger the two on that emulator only. Real devices start immediately.
+    private val legacyEmulator = android.os.Build.VERSION.SDK_INT == 29 &&
+        android.os.Build.HARDWARE in listOf("ranchu","goldfish")
+    @Synchronized fun start(preferGpu: Boolean = !legacyEmulator) {
         if (running) return
         val s = Session(HandlerThread("star-hands").also { it.start() })
         session = s
         running = true
         resetSource()
-        s.handler.post {
+        s.handler.postDelayed({
             // An exception is recoverable here. A native driver abort is not. If the process
             // died in GPU initialization, use CPU on the next launch. Disk work runs only
             // at startup on the worker, never on the UI thread or on a camera frame.
@@ -213,7 +218,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 try { create(s, gpu) }
                 finally { if (gpu) preferences.edit().remove("gpu_pending").apply() }
             }
-        }
+        }, if (legacyEmulator) 750L else 0L)
     }
 
     @Synchronized fun resetSource() {
@@ -277,7 +282,9 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 .setNumHands(2)
                 .setMinHandDetectionConfidence(0.5f)
                 .setMinHandPresenceConfidence(0.35f)
-                .setMinTrackingConfidence(0.35f)
+                // Allow a current detection to compete with a drifting crop.
+                // Association of two estimates of one hand is resolved in HandSides.
+                .setMinTrackingConfidence(0.50f)
                 .build()
             val model = HandLandmarker.createFromOptions(context, opts)
             synchronized(this) {

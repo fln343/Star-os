@@ -14,6 +14,7 @@ internal class MotionExposure(stepEv: Float, minSteps: Int) {
     private var lastFast = 0L
     private var baseline = 0L
     private var ineffective = false
+    private var unhelpfulFrames = 0
 
     fun update(nowNs: Long, exposureNs: Long, iso: Int, luma: Int, moving: Boolean, economy: Boolean): Int? {
         if (bias == 0 || ineffective) return null
@@ -23,7 +24,11 @@ internal class MotionExposure(stepEv: Float, minSteps: Int) {
             val settled = nowNs-lastAdjusted >= 800_000_000L
             // If the camera reacted by changing ISO with no measurable reduction in
             // exposure, stop darkening the preview and disable the hint for this session.
-            if (settled && moving && !dark && exposureNs >= baseline*.97f) ineffective = true
+            // A single metering fluctuation should not disable the hint for
+            // the entire session. Require sustained failure to shorten exposure.
+            unhelpfulFrames = if (settled && moving && !dark && exposureNs >= baseline*.97f)
+                unhelpfulFrames + 1 else 0
+            if (unhelpfulFrames >= 4) ineffective = true
             if (!economy && !dark && !ineffective && nowNs-lastFast < 1_300_000_000L) return null
             requested = 0
             lastAdjusted = nowNs
@@ -33,6 +38,7 @@ internal class MotionExposure(stepEv: Float, minSteps: Int) {
         val good = !economy && moving && luma >= 100 && iso in 1..640 && exposureNs >= 10_000_000L
         consecutive = if (good) consecutive+1 else 0
         if (consecutive < 3 || (lastAdjusted > 0L && nowNs-lastAdjusted < 2_000_000_000L)) return null
+        unhelpfulFrames = 0
         baseline = exposureNs
         lastAdjusted = nowNs
         requested = bias

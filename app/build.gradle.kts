@@ -15,10 +15,10 @@ android {
         applicationId = "com.staros.vr"
         minSdk = 26
         targetSdk = 35
-        // CI run number becomes the version so every build installs over the last one.
-        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(105) ?: 105
-        versionCode = run
-        versionName = "1.0.$run"
+        // Revised 1.0.105 must install over builds with codes 105 and 106.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(106) ?: 106
+        versionCode = run + 1
+        versionName = if (run == 106) "1.0.105" else "1.0.${run + 1}"
     }
 
     // Used to build the SteamVR bridge (native/alvr); CI installs this exact version.

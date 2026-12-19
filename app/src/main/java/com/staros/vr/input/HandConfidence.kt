@@ -14,19 +14,24 @@ internal class HandConfidence {
     private val strongAt = Vec3()
     private var lastNs = 0L
     private val last = Vec3()
+    private var movingUntil = 0L
 
     fun accept(quality: Float, centre: Vec3, now: Long, speed: Float): Use {
         if (now <= lastNs || !quality.isFinite() || !centre.x.isFinite() ||
             !centre.y.isFinite() || !centre.z.isFinite()) return Use.REJECT
         val dt = (now-lastNs) / 1e9f
         val continuing = strongNs > 0 && now-strongNs in 1L..180_000_000L
-        val stay = if (speed > .80f) .40f else .48f
+        // Maintain the lower continuation threshold through a reversal. Never
+        // lower the threshold for starting a hand or for interaction.
+        val travelling = speed > .80f || now < movingUntil
+        val stay = if (travelling) .40f else .48f
         if (quality < (if (continuing) stay else ENTER)) return Use.REJECT
         // Do not teach the velocity estimator a single implausible teleport.
         if (lastNs > 0L && dt < .12f && (centre-last).length() > .045f + dt * 4.8f)
             return Use.REJECT
         if (quality < ENTER && (!continuing ||
             (centre-strongAt).length() > .07f + (now-strongNs)/1e9f * 3.8f)) return Use.REJECT
+        if (speed > .80f) movingUntil = now + 115_000_000L
         lastNs = now
         last.set(centre)
         if (quality < ENTER) return Use.POSITION
@@ -86,7 +91,7 @@ internal class HandConfidence {
                     if (i == 0 || i == 5 || i == 9 || i == 13 || i == 17) palm++
                 }
             }
-            if (palm > 2 || off > 12) return 0f
+            if (palm > 3 || off > 13) return 0f
             val width = length(world,5,17)
             val height = length(world,0,9)
             if (height !in .028f.. .155f || width > .134f) return 0f
@@ -97,7 +102,12 @@ internal class HandConfidence {
             val iy = img[11]-img[35]
             val separated = ix*ix+iy*iy > .025f*.025f
             if (width < .010f && !separated) return 0f
-            var score = 1f - .037f*off - .09f*palm
+            // A partial palm can locate an existing hand for a short time.
+            // This floor applies only to the field-of-view term. Never lift
+            // invalid anatomy, missing model evidence, or a new acquisition.
+            val coverage = 1f - .037f*off - .09f*palm
+            var score = if (off > 0) maxOf(.49f, coverage) else coverage
+            if (palm >= 2) score = minOf(score, .65f)
             if (width < .024f) score -= if (separated) .07f else .27f
             if (incompleteFinger) score = minOf(score,.80f)
             if (uncertainTip) score = minOf(score, .68f)

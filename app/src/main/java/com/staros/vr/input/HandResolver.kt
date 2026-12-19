@@ -94,7 +94,10 @@ internal class HandResolver {
             }
             c.points
         }
-        val sides = tracks.match(observations, List(count) { candidates[it].right }, timeNs, scores, labelScores)
+        val duplicateImage = count == 2 && candidates[0].right == candidates[1].right &&
+            HandSides.sameProjection(candidates[0].image, candidates[1].image)
+        val sides = tracks.match(observations, List(count) { candidates[it].right }, timeNs, scores, labelScores,
+            duplicateImage)
         val out = ArrayList<HandPose>(count)
         for (i in 0 until count) {
             val side = sides[i]

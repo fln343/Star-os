@@ -24,7 +24,7 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
     @Volatile var response = HandResponse.COMFORTABLE
 
     private class Side(val pointer: Pointer, val right: Boolean) {
-        val pinchAt = OneEuro3(1.2f, 7f)
+        val pinchAt = OneEuro3(1.2f, 9f)
         val pinchF = Vec3()
         val steady = HandMath.SteadyPress()
         val dirNow = Vec3()
@@ -33,6 +33,7 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         var newFrame = false
         var lastReliableNs = 0L
         var anchor: Vec3? = null
+        var palmAxis: Vec3? = null
         var lastPoseNs = 0L
         /** Drawn a little ahead of the last picture, where the hand is by now. */
         val lead = HandMath.Lead()
@@ -51,7 +52,9 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         var pose: HandPose? = null
         var overlap = false
         var recoveringUntil = 0L
+        var joinedSamples = 0
         var opacity = 0f
+        var lastEvidence = 0L
         var consecutive = 0
         var established = false
         val gripping get() = pointer.pressed && !pointer.touching && pointer.mode != Pointer.Mode.TOUCH
@@ -64,7 +67,7 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         /** The hand's turn, smoothed (camera points shake a little). */
         var turn: Quat? = null
         /** The index fingertip, smoothed, and its touch on a screen within reach. */
-        val tipAt = OneEuro3(1.2f, 7f)
+        val tipAt = OneEuro3(1.2f, 9f)
         val tipF = Vec3()
         val touch = HandMath.Touch()
         /** The fingertip is at a screen within reach (aiming and touching with it). */
@@ -133,8 +136,12 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
                 val gap = pose.timeNs - s.lastSeenNs
                 if (gap <= 0L || pose.timeNs > now || now-pose.timeNs >= LOST_NS) continue
                 if (s.pose != null && gap >= s.lifetime) lose(s)
+                // A stalled GL thread might never have rendered the timeout frame.
+                // Invalidate its captured screen press before processing the new result.
+                if (s.pointer.pressed && !s.gripping && pose.timeNs - s.lastReliableNs > INPUT_NS) cancel(s)
                 if (s.pose != null && (gap > INPUT_NS || s.missed || s.pose?.segment != pose.segment)) {
                     interrupt(s)
+                    s.joinedSamples = 0
                     s.recoveringUntil = now + if (gap > INPUT_NS) 110_000_000L else 45_000_000L
                     if (gap > INPUT_NS) {
                         s.lead.reset()
@@ -148,7 +155,12 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
                 s.pose = pose
                 s.lastSeenNs = pose.timeNs
                 s.newFrame = true
-                s.consecutive++
+                // Input must re-arm after any gap, but render confirmation may
+                // bridge one missed observation. A single stale sample never counts twice.
+                if (pose.reliable) {
+                    s.consecutive = if (pose.timeNs - s.lastEvidence <= LIVE_NS) s.consecutive + 1 else 1
+                    s.lastEvidence = pose.timeNs
+                }
                 if (s.consecutive >= 2) s.established = true
                 s.overlap = false
             }
@@ -186,6 +198,7 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
             // The extrapolated pose d is never passed to hit testing or gesture recognition.
             if (s.newFrame && age in 0L..INPUT_NS && p.reliable) {
                 val delta = if (s.lastPoseNs == 0L) .033f else ((p.timeNs - s.lastPoseNs) / 1e9f).coerceIn(.005f,.12f)
+                if (s.joinedSamples < 3) s.joinedSamples++
                 s.lastPoseNs = p.timeNs
                 s.lastReliableNs = p.timeNs
                 s.pointer.observed = true
@@ -230,7 +243,15 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         val rejoin = now < s.recoveringUntil
         val speedShare = maxOf(((speed-.045f)/FAST_MOVE).coerceIn(0f,1f),
             ((err0-.004f)/.034f).coerceIn(0f,1f))
-        val moveTau = if (rejoin) .028f else MOVE_S+(MOVE_FAST_S-MOVE_S)*speedShare
+        // Ease the first correction, then chase fresh movement as soon as two
+        // more measurements agree. Keep the recovery speed limit throughout.
+        val normalTau = MOVE_S+(MOVE_FAST_S-MOVE_S)*speedShare
+        val moveTau = when {
+            !rejoin -> normalTau
+            s.joinedSamples < 2 -> .028f
+            s.joinedSamples == 2 -> .018f
+            else -> normalTau
+        }
         // Bound a correction even when a rapid direction change follows a dropped frame.
         val moveLimit = (dt.coerceAtMost(.024f)*(if (rejoin) 4.3f else 5.75f)+.001f)/maxOf(err0,.001f)
         val kMove = if (first) 1f else minOf(moveLimit,1f-kotlin.math.exp(-dt/moveTau))
@@ -286,12 +307,12 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
     }
 
     private fun interrupt(s: Side) {
-        s.consecutive = 0
         s.missed = true
         s.intent.interrupt()
         s.steady.reset()
         s.palmSince = 0L
         s.anchor = null
+        s.palmAxis = null
     }
 
     private fun cancel(s: Side) {
@@ -313,11 +334,13 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         s.pointer.observed = false
         s.pinchAt.reset(); s.holdAt.reset(); s.steady.reset()
         s.lastPoseNs = 0L; s.lead.reset()
-        s.lastReliableNs = 0L; s.anchor = null
+        s.lastReliableNs = 0L; s.anchor = null; s.palmAxis = null
         s.missed = false
         s.palmSince = 0L; s.palmFired = false
         s.pose = null
         s.consecutive = 0
+        s.lastEvidence = 0L
+        s.joinedSamples = 0
         s.established = false
         s.turn = null
         s.pointer.handTurn = null
@@ -332,9 +355,15 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         val ptr = s.pointer
         val pp = HandMath.pinchPoint(pts)
         val centre = HandMath.palmCentre(pts)
-        val speed = s.anchor?.let { (centre-it).length() / dt } ?: 0f
+        val travel = s.anchor?.let { centre-it }
+        val speed = (travel?.length() ?: 0f) / dt
         s.anchor = centre
-        val fast = speed > 1.25f
+        // The palm can turn rapidly with almost no change of centre. During
+        // that turn the thumb crossing the index is not evidence of a pinch.
+        val axis = (pts[HandMath.INDEX_MCP] - pts[HandMath.PINKY_MCP]).normalized()
+        val turning = s.palmAxis?.let { it.dot(axis) < .82f && (it-axis).length() > 7f*dt } ?: false
+        s.palmAxis = axis
+        val fast = speed > 1.25f || turning
         if (s.intent.action != HandIntent.Action.PINCH || p.pinchGap < .043f)
             s.pinchAt.filter(pp.x, pp.y, pp.z, dt, s.pinchF)
         s.holdAt.filter(centre.x, centre.y, centre.z, dt, s.holdF)
@@ -358,7 +387,9 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         val tipDir = HandMath.pointerDir(head,s.tipF)
         val surface = touchable(head,tipDir)
         val past = surface?.let { (s.tipF-head).length()-it }
-        val action = s.intent.update(p,HandMath.pointerDir(head,pp),past,fast,recovering,response)
+        val approaching = fast && !turning && speed <= 2.2f && travel != null &&
+            travel.dot(tipDir) > .96f * travel.length()
+        val action = s.intent.update(p,HandMath.pointerDir(head,pp),past,fast,recovering,response,approaching)
         if (action == HandIntent.Action.CANCEL) { cancel(s); return }
         val contact = action == HandIntent.Action.CONTACT
         val tap = action == HandIntent.Action.TAP

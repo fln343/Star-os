@@ -116,7 +116,7 @@ internal class HandIntent {
     }
 
     fun update(p: HandPose, dir: Vec3, past: Float?, fast: Boolean, recovering: Boolean,
-               response: HandResponse = HandResponse.COMFORTABLE): Action {
+               response: HandResponse = HandResponse.COMFORTABLE, approaching: Boolean = false): Action {
         // A settings change cannot turn a pending observation into a press.
         if (response != profile && !held && closeFrames == 0 && !pointArmed && !touchArmed) profile = response
         val now = p.timeNs
@@ -151,7 +151,13 @@ internal class HandIntent {
         action = Action.IDLE
         if (recovering || fast) {
             val oldClosed = firstClosed
+            // A straight, quick reach may cross the surface between captures.
+            // Keep only the prior evidence of being in front. Never count the
+            // fast sample itself towards pressing or bypass the neutral check.
+            val wasInFront = touchArmed && !recovering && approaching &&
+                past != null && finger >= HandMath.Touch.POINTING && gap > .032f
             clearCandidates()
+            touchArmed = wasInFront
             initialFist = false
             if (recovering) {
                 requireOpen = true
@@ -179,7 +185,10 @@ internal class HandIntent {
             if (now - firstClosed >= hold && (!requireOpen || now - firstClosed >= HandInput.FIST_HOLD_NS)) return begin(Action.FIST)
         } else firstClosed = 0L
 
-        if (ready && pinch && !fist) {
+        // During a grab the folded fingers can hide the thumb before the
+        // index fully closes. Do not let that transition capture the button.
+        val folding = curled && finger < 1.29f
+        if (ready && pinch && !folding) {
             if (closeFrames++ == 0) closeSince = now
             clearPoint()
             contactSince = 0L
@@ -220,8 +229,12 @@ internal class HandIntent {
             if (bentFrames > 0) { clearPoint(); return action }
             if (past != null && past >= -.075f) { push.reset(); return action }
             val pressed = push.update(p.rawDepth,dir,now)
+            // Do not promote a depth jump made while entering the pointing pose
+            // into a tap later, merely because the user remained still.
+            if (pressed && !pointArmed) leftNeutral = false
             if (!pressed) leftNeutral = true
-            if (pointArmed && pressed && leftNeutral && now-push.startNs >= profile.pushMs*1_000_000L) {
+            if (pointArmed && pressed && leftNeutral && push.startNs - firstPoint >= profile.pushMs*1_000_000L &&
+                now-push.startNs >= profile.pushMs*1_000_000L) {
                 tapStart = push.startNs
                 highDepth = p.rawDepth
                 pushLock = true

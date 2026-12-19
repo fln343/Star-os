@@ -22,6 +22,26 @@ object HandSides {
         return sum < a.size * 0.014f * 0.014f
     }
 
+    /** Compare corresponding points in the actual picture as well as world space.
+     * A drifting VIDEO crop can disagree in depth with a second crop of the same hand.
+     * Opposing palms and different finger poses must not qualify by centre alone. */
+    internal fun sameProjection(a: FloatArray, b: FloatArray): Boolean {
+        fun span(p: FloatArray): Float {
+            val x = p[10]-p[34]; val y = p[11]-p[35]
+            val dx = p[0]-p[18]; val dy = p[1]-p[19]
+            return x*x+y*y+dx*dx+dy*dy
+        }
+        val dot = (a[10]-a[34])*(b[10]-b[34]) + (a[11]-a[35])*(b[11]-b[35])
+        if (dot <= 0f) return false
+        val scale = maxOf(span(a),span(b))
+        var error = 0f
+        for (i in 0 until HandMath.COUNT) {
+            val x = a[2*i]-b[2*i]; val y = a[2*i+1]-b[2*i+1]
+            error += x*x+y*y
+        }
+        return error < .064f * scale * HandMath.COUNT
+    }
+
     fun assign(prevLeft: Vec3?, prevRight: Vec3?, centres: List<Vec3>, labelsRight: List<Boolean>,
                duplicatePair: Boolean? = null, axes: List<Vec3>? = null,
                leftAxis: Vec3? = null, rightAxis: Vec3? = null, radius: Float = NEAR_M,
@@ -66,11 +86,13 @@ object HandSides {
 
         private val quality = Array(2) { HandConfidence() }
         val use = Array(2) { HandConfidence.Use.REJECT }
+        private var pendingPairNs = 0L
         var speed = 0f
             private set
 
         fun match(points: List<Array<Vec3>>, labels: List<Boolean>, now: Long,
-                  scores: FloatArray? = null, certainty: FloatArray? = null): IntArray {
+                  scores: FloatArray? = null, certainty: FloatArray? = null,
+                  duplicateImage: Boolean = false): IntArray {
             speed = 0f
             use.fill(HandConfidence.Use.REJECT)
             var radius = NEAR_M
@@ -98,10 +120,45 @@ object HandSides {
             val right = predict(RIGHT)
             val twin = points.size == 2 && duplicate(points[0], points[1])
             val ids = assign(left, right, centres, labels, twin, axes, across[0], across[1], radius, certainty)
+            // Extrapolation is a bad match on the first sample of a reversal.
+            // Check the last measured position too before spawning a second side.
+            if (points.size == 1 && (left == null) != (right == null)) {
+                val active = if (left == null) RIGHT else LEFT
+                val gap = (now - times[active]) / 1e9f
+                if (ids[0] != active && gap in .005f.. .115f) {
+                    val travel = (centres[0] - last[active]!!).length()
+                    val aligned = across[active]?.dot(axes[0]) ?: 0f
+                    val plausible = minOf(.32f, .045f + gap * 4.0f)
+                    if (travel <= plausible && aligned > .60f &&
+                        (lead[active].speed() > .65f || (certainty?.get(0) ?: 1f) < .72f))
+                        ids[0] = active
+                }
+            }
             if (twin && scores != null && scores[1] > scores[0]) {
                 ids[1] = ids[0]
                 ids[0] = DROP
             }
+            // VIDEO can return the old moving crop and a new detection in
+            // the same frame. They can be centimetres apart in estimated depth.
+            // Only defer a *new* second side for one sample. Never merge two
+            // established tracks, or opposing hands approaching one another.
+            val single = (left == null) != (right == null)
+            val closePair = !twin && single && points.size == 2 && labels[0] == labels[1] &&
+                (centres[0] - centres[1]).length() < .090f && axes[0].dot(axes[1]) > -.05f
+            if (closePair && (duplicateImage || pendingPairNs == 0L || now - pendingPairNs !in 1L..145_000_000L)) {
+                val active = if (left != null) LEFT else RIGHT
+                // Prefer a complete observation, then the less foreshortened
+                // palm. Handedness confidence is not a visibility score.
+                fun support(k: Int): Float {
+                    val span = points[k][HandMath.INDEX_MCP] - points[k][HandMath.PINKY_MCP]
+                    val width = kotlin.math.sqrt(span.x*span.x + span.y*span.y)
+                    return (scores?.get(k) ?: 1f) + minOf(.09f,width)
+                }
+                val keep = if (support(0) >= support(1)) 0 else 1
+                ids[keep] = active
+                ids[1-keep] = DROP
+                pendingPairNs = now
+            } else pendingPairNs = 0L
             for (i in ids.indices) {
                 val side = ids[i]
                 if (side == DROP) continue

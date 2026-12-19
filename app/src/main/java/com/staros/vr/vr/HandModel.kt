@@ -211,8 +211,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         val ahead = sqrt(1f-side*side)
         val along = direction.dot(forward)
         val inside = direction.dot(curl)
-        val bend = if (along < -.8f && kotlin.math.abs(inside) < .1f) MAX_BEND[s]
-            else kotlin.math.atan2(inside,along).coerceIn(MIN_BEND[s], MAX_BEND[s])
+        val bend = hingeBend(s,inside,along)
         val c = kotlin.math.cos(bend)
         val t = kotlin.math.sin(bend)
         val x = forward.x*c+curl.x*t
@@ -276,6 +275,16 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     }
 
     companion object {
+        // A severely foreshortened phalanx can flip either side of atan2's
+        // branch cut. Blend toward the folded limit, without a one-frame
+        // extension as the noisy measurement crosses the old hard threshold.
+        internal fun hingeBend(joint: Int, inside: Float, along: Float): Float {
+            val angle = kotlin.math.atan2(inside, along).coerceIn(MIN_BEND[joint], MAX_BEND[joint])
+            val t = ((-along - .62f) / .18f).coerceIn(0f, 1f)
+            val blend = t*t*(3f-2f*t)
+            return angle + (MAX_BEND[joint]-angle)*blend
+        }
+
         private val MIN_BEND = floatArrayOf(-.70f, -.30f, -.40f)
         private val MAX_BEND = floatArrayOf(1.82f, 1.96f, 1.45f)
         private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)

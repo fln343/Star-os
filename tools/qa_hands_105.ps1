@@ -5,6 +5,7 @@ param(
     [string]$Photos,
     [ValidateSet(15,30)][int]$Rate=30,
     [switch]$CPU,
+    [ValidateRange(0,2)][int]$Response=0,
     [string]$Adb="adb"
 )
 $ErrorActionPreference="Stop"
@@ -23,8 +24,11 @@ $since=(Invoke-Device shell date +%s).Trim()
 Invoke-TestGesture --ef lookYaw 0 --ef lookPitch 0 --ez skipTutorial true
 Invoke-TestGesture --ei handCeiling $Rate --ez cpuOnly ($CPU.IsPresent.ToString().ToLowerInvariant())
 Start-Sleep -Seconds 3
-Invoke-TestGesture --ez checkHands true
-Start-Sleep -Seconds 14
+Invoke-TestGesture --ez checkHands true --ei response $Response
+for ($i=0; $i -lt 40; $i++) {
+    Start-Sleep -Seconds 1
+    if ((Invoke-Device logcat -d --pid=$processId -T "$since.000" -s StarQa) -match 'ui done') { break }
+}
 if ($Photos) {
     $dir="/sdcard/Android/data/com.staros.vr/files/photos"
     Invoke-Device shell mkdir -p $dir

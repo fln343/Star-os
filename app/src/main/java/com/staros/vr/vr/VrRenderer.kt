@@ -606,11 +606,16 @@ class VrRenderer(
             model.bones(h.points, null, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f))
             handRight[handsBuilt] = h.right
             handAlpha[handsBuilt] = h.alpha
-            handHolding[handsBuilt] = ptr.pressed
+            // Latched objects keep their grip through a gap, but a suspended
+            // screen press must not continue to signal successful contact.
+            val feedback = !h.interrupted && !h.recovering
+            handHolding[handsBuilt] = ptr.pressed && (feedback || ptr.fist)
             // The fingertip lights up near a screen and when it touches; the pinching fingertips while they hold.
             val g = handGlow[handsBuilt]
             val tip = h.points[com.staros.vr.input.HandMath.INDEX_TIP]
-            if (ptr.touchGlow > 0f) {
+            if (!feedback) {
+                g[3] = 0f
+            } else if (ptr.touchGlow > 0f) {
                 g[0] = tip.x; g[1] = tip.y; g[2] = tip.z; g[3] = ptr.touchGlow
             } else if (ptr.pressed && !ptr.fist) {
                 val th = h.points[com.staros.vr.input.HandMath.THUMB_TIP]
@@ -642,19 +647,25 @@ class VrRenderer(
         handProg.use()
         handProg.mat4("uViewProj", viewProj)
         handProg.f3("uEye", eye.x, eye.y, eye.z)
-        GLES30.glColorMask(false, false, false, false)
-        GLES30.glDepthMask(true)
-        for (i in 0 until n) drawHandSlot(i)
-        GLES30.glColorMask(true, true, true, true)
-        GLES30.glDepthMask(false)
-        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         handProg.f3("uLight", handLight[0], handLight[1], handLight[2])
         handProg.f1("uBright", dim)
         handProg.f1("uSmoothEdge", if (settings.msaa == 0) 1f else 0f)
         handProg.f1("uSolid", if (solid) 1f else 0f)
-        for (i in 0 until n) {
+        // A fading hand must not punch an invisible hole in the other hand.
+        // Resolve the more opaque hand first, preserving its depth as we
+        // composite the fading one. Both meshes still use two draws per eye.
+        val first = if (n == 2 && handAlpha[1] > handAlpha[0]) 1 else 0
+        for (pass in 0 until n) {
+            val i = if (pass == 0) first else 1 - first
+            GLES30.glColorMask(false, false, false, false)
+            GLES30.glDepthMask(true)
+            GLES30.glDepthFunc(GLES30.GL_LESS)
+            drawHandSlot(i)
+            GLES30.glColorMask(true, true, true, true)
+            GLES30.glDepthMask(false)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
             // Grey, always (never a skin colour); a holding hand a touch brighter, so you see you have hold.
             val c = if (solid) (if (handHolding[i]) HAND_REAL_HOLD else HAND_REAL)
                 else if (handHolding[i]) HAND_GREY_HOLD else HAND_GREY
