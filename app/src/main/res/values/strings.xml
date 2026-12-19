@@ -332,6 +332,11 @@
     <string name="hands_gpu">كرت الشاشة</string>
     <string name="hands_cpu">المعالج</string>
     <string name="hands_blocked">الكاميرا الخلفية تشوف ظلام. تأكد إن كاميرا الجوال (اللي ورا) عند فتحة النظارة بالضبط، ولو مو عندها اقلب الجوال في النظارة. وخلك في مكان فيه نور.</string>
+    <string name="hand_response">استجابة اليد</string>
+    <string name="hand_response_hint">ابدأ بمريح للدقة أو اختر استجابة أسرع للإيماءات المتتالية.</string>
+    <string name="hand_comfortable">مريح</string>
+    <string name="hand_balanced">متوازن</string>
+    <string name="hand_responsive">سريع</string>
     <string name="set_hand_style">شكل اليدين</string>
     <string name="set_hand_ghost">شفافة</string>
     <string name="set_hand_solid">عادية</string>

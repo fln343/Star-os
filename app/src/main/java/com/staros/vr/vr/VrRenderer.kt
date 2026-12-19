@@ -89,6 +89,13 @@ class VrRenderer(
     var screen = ScreenGeometry(2400, 1080, 150f, 68f)
     @Volatile var fps = 0f
     @Volatile var frameMs = 0f
+    /** CPU elapsed time, not GPU completion or scan-out. */
+    @Volatile var handInputMs = 0f
+        private set
+    @Volatile var skinMs = 0f
+        private set
+    @Volatile var routingMs = 0f
+        private set
     @Volatile var headPose = Quat()
         private set
     val headPosition = Vec3()
@@ -116,6 +123,7 @@ class VrRenderer(
     /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
     @Volatile var hands: com.staros.vr.input.HandTracker? = null
     @Volatile var handStyle = 0
+    @Volatile var handResponse = com.staros.vr.input.HandResponse.COMFORTABLE
     lateinit var handInput: com.staros.vr.input.HandInput
         private set
     /** 0 inside the play area .. 1 at its edge. */
@@ -335,10 +343,23 @@ class VrRenderer(
         // The SteamVR picture covers the windows: hands and gaze go to the game, not to hidden windows.
         // An open palm held longer than usual still brings Star OS back.
         val covering = streamTex != null && stream?.showWindows != true
+        handInput.response = handResponse
         handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
+        val inputBegin = System.nanoTime()
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
+        val skinBegin = System.nanoTime()
         buildShadowHands()
-        if (!covering) input.update()
+        val routeBegin = System.nanoTime()
+        if (!covering) input.update() else input.suspendHands()
+        // Sample feedback once so both eyes see the same transition.
+        feedbackTimeMs = android.os.SystemClock.uptimeMillis()
+        for (p in input.pointers) if (p.kind != Pointer.Kind.GAZE) {
+            val hover = if (p.active && (p.hoverPanel != null || p.sceneT > 0f)) 1f else 0f
+            p.hoverAmount += (hover-p.hoverAmount)*(1f-kotlin.math.exp(-dt/.038f))
+        }
+        handInputMs = (skinBegin-inputBegin)/1e6f
+        skinMs = (routeBegin-skinBegin)/1e6f
+        routingMs = (System.nanoTime()-routeBegin)/1e6f
         streamTex = try {
             stream?.glFrame(q, headPosition, floorY, fovs, settings.ipdMm)
         } catch (t: Throwable) {
@@ -581,10 +602,10 @@ class VrRenderer(
         for (h in handInput.visible) {
             if (handsBuilt == 2) break
             val model = handModels[if (h.right) 0 else 1] ?: break
-            model.bones(h.points, null, handBones[handsBuilt])
+            val ptr = if (h.right) input.right else input.left
+            model.bones(h.points, null, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f))
             handRight[handsBuilt] = h.right
             handAlpha[handsBuilt] = h.alpha
-            val ptr = if (h.right) input.right else input.left
             handHolding[handsBuilt] = ptr.pressed
             // The fingertip lights up near a screen and when it touches; the pinching fingertips while they hold.
             val g = handGlow[handsBuilt]
@@ -631,6 +652,7 @@ class VrRenderer(
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         handProg.f3("uLight", handLight[0], handLight[1], handLight[2])
         handProg.f1("uBright", dim)
+        handProg.f1("uSmoothEdge", if (settings.msaa == 0) 1f else 0f)
         handProg.f1("uSolid", if (solid) 1f else 0f)
         for (i in 0 until n) {
             // Grey, always (never a skin colour); a holding hand a touch brighter, so you see you have hold.
@@ -662,6 +684,7 @@ class VrRenderer(
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         handProg.f3("uLight", 1f, 1f, 1f)
         handProg.f1("uBright", dim)
+        handProg.f1("uSmoothEdge", if (settings.msaa == 0) 1f else 0f)
         handProg.f1("uSolid", 0f)
         handProg.f4("uColor", DEMO_HAND[0], DEMO_HAND[1], DEMO_HAND[2], DEMO_HAND[3])
         for (i in 0 until demoBuilt) drawHandSlot(2 + i)
@@ -692,6 +715,7 @@ class VrRenderer(
         for (h in list) {
             val pts = h.points
             val pressed = (if (h.right) input.right else input.left).pressed
+            solid.f1("uHandLoss", 1f-h.alpha)
             val bone = when (style) { 1 -> HAND_SKIN; 2 -> HAND_METAL; else -> HAND_GHOST }
             val joint = when (style) { 1 -> HAND_SKIN_JOINT; 2 -> HAND_CYAN; else -> HAND_GHOST_JOINT }
             val bones = com.staros.vr.input.HandMath.BONES
@@ -723,6 +747,7 @@ class VrRenderer(
                 box.draw()
             }
         }
+        solid.f1("uHandLoss", 0f)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
     }
@@ -739,6 +764,8 @@ class VrRenderer(
         return android.os.SystemClock.uptimeMillis() - input.gaze.lastPressMs < GAZE_DOT_MS
     }
 
+    private var feedbackTimeMs = 0L
+
     private fun drawPointers(eye: Vec3) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -752,23 +779,34 @@ class VrRenderer(
             val scene = p.sceneT
             val t = if (p.hoverPanel != null) p.hitT else if (scene > 0f) scene else 2.5f
             val at = p.origin + p.dir * (t - 0.01f)
-            val size = 0.022f * t
+            val hand = p.kind != Pointer.Kind.GAZE
+            val drag = p.pressed && (p.mode == Pointer.Mode.SCALE || p.mode == Pointer.Mode.GRAB ||
+                (p.mode == Pointer.Mode.TOUCH && p.moving))
+            val pulse = if (hand && p.confirmedMs > 0L && !p.pressed)
+                (1f-(feedbackTimeMs-p.confirmedMs)/145f).coerceIn(0f,1f) else 0f
+            val size = if (!hand) .022f*t else t*(.020f+.004f*p.hoverAmount+
+                .006f*pulse+(if (drag) .005f else if (p.pressed) -.003f else 0f))
             Mat4.trs(model, at, Quat.lookRotation(p.dir), size, size, size)
             Mat4.mul(mvp, viewProj, model)
             reticle.mat4("uMvp", mvp)
             val gaze = p.kind == Pointer.Kind.GAZE
             reticle.f1("uProgress", if (gaze) maxOf(dwellProgress, sceneDwellProgress) else 0f)
-            reticle.f1("uActive", if ((p.hoverPanel != null || scene > 0f) && (reticleActive || !gaze)) 1f else 0f)
-            reticle.f1("uPressed", if (p.pressed) 1f else 0f)
+            reticle.f1("uActive", if (hand) p.hoverAmount else if ((p.hoverPanel != null || scene > 0f) && reticleActive) 1f else 0f)
+            reticle.f1("uPressed", if (p.pressed) 1f else pulse)
             reticle.f1("uSoft", 0f)
-            reticle.f3("uColor", 1f, 1f, 1f)
+            val tint = when {
+                gaze -> 0f
+                drag -> 1f
+                p.pressed -> .86f
+                else -> maxOf(.32f*p.hoverAmount,pulse)
+            }
+            reticle.f3("uColor", 1f-.60f*tint, 1f-.18f*tint, 1f)
             quad.draw()
         }
         // A blue ring between the fingers while they pinch (or at the fingertip while it touches), and for a moment
         // after a tap: you see that it was felt.
-        val nowMs = android.os.SystemClock.uptimeMillis()
         for (p in input.pointers) {
-            val tapped = nowMs - p.lastPressMs < TAP_RING_MS
+            val tapped = p.confirmedMs > 0L && feedbackTimeMs - p.confirmedMs < TAP_RING_MS
             if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
             val at = p.pinchPoint ?: continue
             val look = at - eye
@@ -842,15 +880,15 @@ class VrRenderer(
         /** Our own hand shaped like a real one, solid: the default look. */
         const val HAND_STYLE_REAL = 4
         /** The hand's grey (solid), and a touch brighter while it holds something. */
-        private val HAND_REAL = floatArrayOf(0.72f, 0.76f, 0.82f, 1f)
-        private val HAND_REAL_HOLD = floatArrayOf(0.77f, 0.84f, 0.91f, 1f)
+        private val HAND_REAL = floatArrayOf(0.785f, 0.796f, 0.816f, 1f)
+        private val HAND_REAL_HOLD = floatArrayOf(0.804f, 0.837f, 0.868f, 1f)
         /** Our hand's shape (tools/gen_hand_mesh.py). */
         const val HAND_MESH = "handmesh/hand.bin"
         /** How long the look's dot stays after a screen tap when hand tracking is on. */
         const val GAZE_DOT_MS = 8000L
         /** The pinch ring: size (metres) and colour (Star OS blue). */
         const val PINCH_RING_M = 0.022f
-        const val TAP_RING_MS = 220L
+        const val TAP_RING_MS = 135L
         private val PINCH_RING = floatArrayOf(0.4f, 0.82f, 1f)
         private val DEMO_HAND = floatArrayOf(0.55f, 0.78f, 1f, 0.72f)
         /** Longer than this between two ARCore poses (about 1/30 s apart) is a tracking jump: 9 m/s. */

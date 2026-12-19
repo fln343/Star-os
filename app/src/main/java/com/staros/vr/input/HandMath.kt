@@ -124,18 +124,45 @@ object HandMath {
      * from picture to picture; the hand's direction does not. Smoothing the distance alone keeps the pointer quick
      * and steady, and pushing or pulling a window calm. Works in log space, so near and far hands feel the same.
      */
-    class DepthFilter(minCutoff: Float = 1.0f, beta: Float = 0.6f) {
-        private val f = OneEuro(minCutoff, beta)
+    class DepthFilter(private val minCutoff: Float = .54f, private val beta: Float = 0.6f) {
+        private var estimate = 0f
+        private var previous = 0f
+        private var delta = 0f
         private var lastNs = 0L
+        private var moving = 0f
+        private var startup = 0
         fun filter(depth: Float, timeNs: Long): Float {
-            val d = depth.coerceIn(NEAREST_M, FARTHEST_M)
-            // A hand seen again after a while starts fresh (it may be somewhere else now).
-            if (lastNs != 0L && (timeNs - lastNs > GAP_NS || timeNs < lastNs)) f.reset()
-            val dt = if (lastNs == 0L) 0f else ((timeNs - lastNs) / 1e9f).coerceIn(0.001f, 0.5f)
+            val d = depth.coerceIn(NEAREST_M,FARTHEST_M)
+            val value = kotlin.math.ln(d)
+            if (lastNs == 0L || timeNs-lastNs !in 1L..GAP_NS) {
+                moving = 0f
+                startup = 1
+                estimate = value
+                delta = 0f
+            } else {
+                val dt = ((timeNs-lastNs)/1e9f).coerceIn(.005f,.12f)
+                val change = value-previous
+                val residual = value-estimate
+                // Two consistent depth observations, rather than a single large residual,
+                // open the filter. Alternating foreshortening noise stays at rest gain.
+                val coherent = change*delta > 0f && change*residual > 0f
+                val run = kotlin.math.abs(change+delta)
+                val displacement = kotlin.math.abs(residual)
+                val rate = if ((coherent && run>.050f) || (displacement>.058f &&
+                    (previous-estimate)*residual>0f && kotlin.math.abs(previous-estimate)>.034f))
+                    ((displacement-.029f)/.062f).coerceIn(0f,1f) else 0f
+                moving = maxOf(rate,moving*kotlin.math.exp(-dt/.045f))
+                val freq = minCutoff + beta * 9f * moving
+                val warm = if (startup < 6) 1f/(++startup) else 0f
+                val k = maxOf(warm, 1f-kotlin.math.exp(-6.2831853f*freq*dt))
+                estimate += residual*k
+                delta = change
+            }
+            previous = value
             lastNs = timeNs
-            return kotlin.math.exp(f.filter(kotlin.math.ln(d), dt))
+            return kotlin.math.exp(estimate)
         }
-        fun reset() { f.reset(); lastNs = 0L }
+        fun reset() { lastNs = 0L }
         companion object { const val GAP_NS = 400_000_000L }
     }
 
@@ -391,50 +418,92 @@ object HandMath {
     class Lead {
         private val v = Vec3()
         private val last = Vec3()
-        private var lastNs = 0L
+        private val raw = Vec3()
+        private val trend = Vec3()
+        private val accel = Vec3()
+        private var interval = 0f
+        private var lastNs = -1L
 
-        /** A new picture: the hand's middle [centre] at [timeNs]. */
+        /** All velocities are measured on the camera clock. No GL updates are fed back here. */
         fun observe(centre: Vec3, timeNs: Long) {
-            if (lastNs != 0L) {
-                val dt = (timeNs - lastNs) / 1e9f
-                if (dt in 0.005f..0.25f) {
-                    val inst = (centre - last) * (1f / dt)
-                    val speed = inst.length()
-                    if (speed > MAX_SPEED) {
-                        v.x = 0f; v.y = 0f; v.z = 0f
-                    } else {
-                        // Small reversals at rest are usually landmark noise. Do not amplify
-                        // them into a full frame of predicted movement.
-                        val gain = when {
-                            speed < 0.20f && v.length() < 0.20f -> 0.24f
-                            inst.dot(v) < 0f -> 0.88f
-                            else -> 0.70f
-                        }
-                        v.set(v.lerp(inst, gain))
+            if (timeNs <= lastNs) return
+            val dt = (timeNs-lastNs)/1e9f
+            if (lastNs >= 0L && dt in .005f.. .145f) {
+                val x = (centre.x-last.x)/dt
+                val y = (centre.y-last.y)/dt
+                val z = (centre.z-last.z)/dt
+                val speed = sqrt(x*x+y*y+z*z)
+                if (speed <= MAX_SPEED) {
+                    val old = v.length()
+                    val noise = (speed < .20f || speed*dt < .0048f) && old < .20f
+                    val reversing = x*v.x + y*v.y + z*v.z <= 0f
+                    val gain = when {
+                        noise -> .19f
+                        speed < .085f -> .95f
+                        reversing -> .94f
+                        else -> .88f
                     }
-                } else if (dt > 0.25f) { v.x = 0f; v.y = 0f; v.z = 0f }
-            }
-            last.set(centre); lastNs = timeNs
+                    v.x += gain*(x-v.x)
+                    v.y += gain*(y-v.y)
+                    v.z += gain*(z-v.z)
+                    // Use acceleration only when successive changes agree. One bad depth,
+                    // an abrupt stop or a flick reversal must not launch a ballistic arc.
+                    val scale = if (interval > 0f && dt < .10f && interval < .10f) 2f/(dt+interval) else 0f
+                    val ax = (x-raw.x)*scale
+                    val ay = (y-raw.y)*scale
+                    val az = (z-raw.z)*scale
+                    val mag = sqrt(ax*ax+ay*ay+az*az)
+                    val agree = ax*trend.x+ay*trend.y+az*trend.z
+                    val k = when {
+                        noise || mag > 36f || mag < 1.4f || maxOf(speed,old)<.28f -> 0f
+                        agree <= 0f || trend.length()<1.4f -> 0f
+                        else -> minOf(.83f, 19f/mag) *
+                            (agree / maxOf(.001f,mag*trend.length())).coerceIn(0f,1f)
+                    }
+                    accel.x = ax*k
+                    accel.y = ay*k
+                    accel.z = az*k*.55f
+                    trend.x = ax; trend.y = ay; trend.z = az
+                    raw.x = x; raw.y = y; raw.z = z
+                    interval = dt
+                } else reset()
+            } else reset()
+            last.set(centre)
+            lastNs = timeNs
         }
 
-        /** How far ahead to draw the hand at [nowNs], into [out]. */
+        /** Render-only extrapolation with both a time and distance bound. After that
+         * horizon the pose freezes, with no additional travel on subsequent renders. */
         fun offset(nowNs: Long, out: Vec3) {
-            val speed = v.length()
-            val confidence = ((speed - 0.025f) / 0.08f).coerceIn(0f, 1f)
-            val limit = minOf(MAX_LEAD_S, 0.09f / speed.coerceAtLeast(0.01f))
-            val age = ((nowNs - lastNs) / 1e9f).coerceIn(0f, limit) * confidence
-            out.x = v.x * age
-            out.y = v.y * age
-            out.z = v.z * age
+            val t = ((nowNs-lastNs)/1e9f).coerceIn(0f, MAX_LEAD_S)
+            val age = t*((v.length()-.030f)/.105f).coerceIn(0f,1f)
+            val correction = minOf(.00265f, .5f*t*(t+interval))
+            out.x = v.x*age + accel.x*correction
+            out.y = v.y*age + accel.y*correction
+            out.z = v.z*age + accel.z*correction
+            val travel = out.length()
+            // The next turn cannot be predicted reliably from a sparse camera clock.
+            // A smaller travel budget there limits overshoot at abrupt reversals.
+            val budget = MAX_OFFSET_M - .008f*((interval-.04f)/.034f).coerceIn(0f,1f)
+            if (travel > budget) {
+                val gain = budget/travel
+                out.x *= gain; out.y *= gain; out.z *= gain
+            }
         }
 
-        fun reset() { v.x = 0f; v.y = 0f; v.z = 0f; lastNs = 0L }
+        fun reset() {
+            v.x = 0f; v.y = 0f; v.z = 0f
+            accel.set(v); trend.set(v); raw.set(v)
+            lastNs = -1L
+            interval = 0f
+        }
 
-        /** How fast the hand is going now (m/s). */
+            /** How fast the hand is going now (m/s). */
         fun speed() = v.length()
 
         companion object {
             const val MAX_LEAD_S = 0.08f
+            const val MAX_OFFSET_M = 0.09f
             /** Faster than this (m/s) between two pictures is a mistaken find. */
             const val MAX_SPEED = 4f
         }

@@ -11,7 +11,6 @@ import com.staros.vr.BuildConfig
 import com.staros.vr.R
 import com.staros.vr.StarSystem
 import com.staros.vr.input.HandMath
-import com.staros.vr.input.OneEuro3
 import com.staros.vr.vr.EyeFov
 import com.staros.vr.vr.Optics
 import com.staros.vr.vr.Quat
@@ -63,9 +62,7 @@ class SteamVr(private val sys: StarSystem) : StreamLayer {
     private var sentViews = ""
     private val poses = FloatArray(21)
     private val headNow = FloatArray(7)
-    private val aim = arrayOf(OneEuro3(1.0f, 0.03f), OneEuro3(1.0f, 0.03f))
-    private val aimF = arrayOf(Vec3(), Vec3())
-    private val handOn = BooleanArray(2)
+    private val controllersBySide = Array(2) { StreamHand() }
 
     val active get() = state == State.STARTING || state == State.WAITING || state == State.STREAMING
     val isStreaming get() = state == State.STREAMING
@@ -320,27 +317,18 @@ class SteamVr(private val sys: StarSystem) : StreamLayer {
         val yaw = head.yaw()
         val body = Quat.axisAngle(0f, 1f, 0f, yaw)
         val now = SystemClock.elapsedRealtimeNanos()
-        val tracked = if (useHands && sys.hands.running) sys.hands.latest else emptyList()
+        val tracked = if (useHands && sys.hands.running) sys.renderer.handInput.visible else emptyList()
         for (side in 0..1) {
             val right = side == 1
-            val hand = tracked.firstOrNull { it.right == right && now - it.timeNs < HAND_FRESH_NS }
-            val at = 7 + side * 7
-            if (hand != null) {
-                val pts = hand.points
-                val a = HandMath.aimPoint(pts)
-                aim[side].filter(a.x, a.y, a.z, 1f / 60f, aimF[side])
-                val p = aimF[side]
-                val q = Quat.lookRotation(p - HandMath.shoulder(position, yaw, right))
-                writePose(poses, at, q, p.x, p.y - floorY, p.z)
-                val trigger = ((PINCH_OPEN_M - hand.pinchGap) / (PINCH_OPEN_M - PINCH_CLOSED_M)).coerceIn(0f, 1f)
-                val grip = if (!HandMath.isOpen(pts) && hand.pinchGap > PINCH_OPEN_M * 0.6f) 1f else 0f
-                synchronized(mapper) { mapper.hand(right, trigger, grip) }
-                handOn[side] = true
-            } else {
-                if (handOn[side]) { synchronized(mapper) { mapper.hand(right, 0f, 0f) }; handOn[side] = false }
-                val p = position + body.rotate(Vec3(if (right) PAD_SIDE_M else -PAD_SIDE_M, PAD_DOWN_M, PAD_FORWARD_M))
-                writePose(poses, at, head, p.x, p.y - floorY, p.z)
-            }
+            val hand = tracked.firstOrNull { it.right == right }
+            val state = controllersBySide[side]
+            val p = if (right) sys.renderer.input.right else sys.renderer.input.left
+            val pad = position + body.rotate(Vec3(if (right) PAD_SIDE_M else -PAD_SIDE_M, PAD_DOWN_M, PAD_FORWARD_M))
+            val at = state.position(hand?.let { HandMath.aimPoint(it.points) },pad,now)
+            val rotation = if (hand != null) Quat.lookRotation(at-HandMath.shoulder(position,yaw,right)) else head
+            writePose(poses, 7+side*7, state.rotation(rotation), at.x, at.y-floorY, at.z)
+            state.update(hand?.takeIf { streaming && !showWindows },p,now)
+            synchronized(mapper) { mapper.hand(right,state.trigger,state.grip) }
         }
     }
 
@@ -380,9 +368,6 @@ class SteamVr(private val sys: StarSystem) : StreamLayer {
          */
         const val FLIP_V = false
         const val HOLD_MS = 1000L
-        const val HAND_FRESH_NS = 250_000_000L
-        const val PINCH_OPEN_M = 0.065f
-        const val PINCH_CLOSED_M = 0.02f
         const val PAD_SIDE_M = 0.17f
         const val PAD_DOWN_M = -0.38f
         const val PAD_FORWARD_M = -0.30f

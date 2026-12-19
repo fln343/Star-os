@@ -329,6 +329,11 @@
     <string name="hands_gpu">GPU</string>
     <string name="hands_cpu">CPU</string>
     <string name="hands_blocked">The back camera sees darkness. Make sure the phone\'s back camera sits right at the headset\'s camera hole; if it does not, turn the phone round in the headset. And stay somewhere with light.</string>
+    <string name="hand_response">Hand response</string>
+    <string name="hand_response_hint">Choose Comfortable for precision or a faster pace for repeated gestures.</string>
+    <string name="hand_comfortable">Comfortable</string>
+    <string name="hand_balanced">Balanced</string>
+    <string name="hand_responsive">Responsive</string>
     <string name="set_hand_style">Hand look</string>
     <string name="set_hand_ghost">Ghost</string>
     <string name="set_hand_solid">Solid</string>

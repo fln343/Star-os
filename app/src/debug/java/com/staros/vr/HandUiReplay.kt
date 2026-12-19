@@ -1,0 +1,193 @@
+package com.staros.vr
+
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import com.staros.vr.input.*
+import com.staros.vr.panel.*
+import com.staros.vr.ui.TextTarget
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.Vec3
+
+/**
+ * Debug-only integration test. Drive the production recognizer, ray intersection, router,
+ * Injector and real Android views. No shell taps, network or website are required.
+ * Only the panel under test is eligible to receive these artificial gestures.
+ */
+internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val queue = ArrayDeque<() -> Unit>()
+    private val root = sys.activity.findViewById<ViewGroup>(android.R.id.content)
+    private val host = PanelHost(sys.ui,800,500)
+    private val scroll = ScrollView(sys.ui)
+    private val desktop = Panel(101, Panel.Kind.WINDOW,host,PanelGeometry(width=1.5f,distance=1.5f))
+    private var panel = desktop
+    private val router = InputRouter(listOf(desktop),{ o,d -> panel.geometry.hit(o,d)?.let { panel to it } }) { it.run() }
+    private val input = HandInput(router).apply { response = HandResponse.from(profile) }
+    private var now = 12_000_000_000L
+    private var downs = 0
+    private var cancels = 0
+    private var moves = 0
+    private var target = 0
+    private var clicks = 0
+    private var extra = 0
+    private var keyboard = false
+    private val failures = mutableListOf<String>()
+    private val typed = StringBuilder()
+    private var expected = ""
+    private var scrolling = false
+    private var dragged = 0
+    private var resize = 0f
+    private var resizing = false
+    private val writer = object: TextTarget {
+        override fun insert(text:String) { typed.append(text) }
+        override fun backspace() { if (typed.isNotEmpty()) typed.deleteCharAt(typed.lastIndex) }
+        override fun enter() { typed.append('!') }
+    }
+
+    private fun verify(ok: Boolean,key: String) { if (!ok) failures += key }
+    private fun add(call: () -> Unit) { queue.addLast(call) }
+    private fun next() {
+        if (queue.isEmpty()) {
+            root.removeView(host)
+            if (keyboard) sys.keyboard.hide()
+            Log.i("StarQa","ui done failures=${failures.size} cases=$failures clicks=$clicks " +
+                "profile=${input.response} unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
+            return
+        }
+        try { queue.removeFirst().invoke() }
+        catch (e: Exception) { failures.add(e.toString()); queue.clear(); Log.e("StarQa","ui",e) }
+        handler.postDelayed({ next() },16L)
+    }
+
+    private fun pose(u: Float, v: Float, down: Boolean, right: Boolean = true, depth: Float = .45f): HandPose {
+        val ray = panel.geometry.pointAt(u,v)
+        val at = ray * (depth/-ray.z)
+        val gap = if (down) .011f else .071f
+        val sign = if (right) 1f else -1f
+        val h = HandPose(right)
+        h.timeNs = now
+        h.pinchGap = gap
+        h.reach[0] = if (down) 1.40f else 1.77f
+        h.rawDepth = depth
+        for (i in 1..20) {
+            val f = (i-1)/4
+            val j = (i-1)%4
+            h.points[i].set(at+Vec3((f-1)*.019f*sign,-.023f*(3-j),0f))
+        }
+        h.points[0].set(at+Vec3(.027f*sign,-.143f,0f))
+        if (keyboard) {
+            h.points[8].set(at)
+            h.points[4].set(at+Vec3(-gap*sign,0f,0f))
+        } else {
+            h.points[4].set(at+Vec3(-gap*.5f*sign,0f,0f))
+            h.points[8].set(at+Vec3(gap*.5f*sign,0f,0f))
+        }
+        return h
+    }
+
+    private fun frame(vararg h: HandPose) {
+        input.advance(h.toList(), Vec3(),Quat(),.033333f,now)
+        val p = router.right
+        if (p.cancelled) cancels++
+        if (p.pressed && !p.wasPressed) downs++
+        router.update()
+        if (p.moving && p.pressed) moves++
+        if (scrolling) dragged = maxOf(dragged,scroll.scrollY)
+        if (resizing) resize = maxOf(resize,desktop.target.width)
+        now += 33_333_333L
+    }
+    private fun hold(n: Int,down: Boolean=false,u: Float=.5f,v: Float=.5f) {
+        repeat(n) { add { frame(pose(u,v,down)) } }
+    }
+
+    fun run() {
+        if (sys.keyboard.isShowing) { Log.w("StarQa","ui skipped, keyboard already in use"); return }
+        val column = LinearLayout(sys.ui).apply { orientation = LinearLayout.VERTICAL }
+        repeat(16) { row ->
+            column.addView(Button(sys.ui).apply {
+                text = row.toString()
+                setOnClickListener { clicks++; if (scrolling || resizing) extra++ }
+            },LinearLayout.LayoutParams(800,100))
+        }
+        root.addView(host,FrameLayout.LayoutParams(800,500))
+        scroll.addView(column)
+        host.addView(scroll,FrameLayout.LayoutParams(800,500))
+        router.gaze.active = false
+        hold(10)
+        repeat(5) { hold(7,true); hold(7) }
+        add { verify(clicks==5,"button=$clicks"); target=clicks }
+        repeat(5) { hold(1,true); hold(5) }
+        add { verify(clicks==target,"one-sample-tap") }
+        hold(6,true,v=.5f)
+        repeat(9) { add { frame() } }
+        hold(9,true,v=.1f)
+        hold(10,v=.1f)
+        add { verify(clicks==target,"lost-over-next-button"); verify(cancels>0,"missing-cancel") }
+        hold(15,v=.79f)
+        add { scrolling=true }
+        hold(6,true,v=.79f)
+        repeat(19) { j -> add { frame(pose(.5f,.79f-.59f*j/18f,true)) } }
+        hold(6,true,v=.2f)
+        hold(8,v=.2f)
+        add {
+            verify(clicks==target,"scroll-click")
+            verify(dragged in 210..340,"scroll=$dragged")
+            scrolling=false
+            resizing=true
+        }
+        repeat(38) { i -> add {
+            val offset = .105f + (i-12).coerceIn(0,13)*.007f
+            val down = i in 7..28
+            val l = pose(.5f-offset,.5f,down,false)
+            val r = pose(.5f+offset,.5f,down,true)
+            if (i%2==0) frame(l,r) else frame(r,l)
+        } }
+        add {
+            verify(resize>1.8f,"resize=$resize")
+            verify(clicks==target,"resize-click")
+            resizing=false
+        }
+        repeat(24) { add { frame() } }
+        add {
+            sys.keyboard.show(writer,null)
+            keyboard=true
+            panel=Panel(202,Panel.Kind.KEYBOARD,sys.keyboard.window.host,
+                PanelGeometry(width=.32f,distance=.42f,aspect=400f/900f))
+        }
+        repeat(12) { add { frame() } }
+        add {
+            expected = if (findKey(panel.host,"س")!=null) "سلامسلام" else "starstar"
+            for (key in expected) {
+                val view = checkNotNull(findKey(panel.host,key.toString()))
+                val rect = Rect(0,0,view.width,view.height)
+                panel.host.offsetDescendantRectToMyCoords(view,rect)
+                val u=rect.exactCenterX()/panel.host.logicalW
+                val v=rect.exactCenterY()/panel.host.logicalH
+                // Move to a new key in front of the keyboard. Hold contact over several
+                // samples, then draw back. A key is allowed to insert exactly once.
+                for (i in 0..23) add {
+                    val depth=when (i) { in 0..6 -> .36f; 7 -> .39f; 8 -> .411f; in 9..15 -> .446f; 16 -> .41f; else -> .355f }
+                    frame(pose(u,v,false,depth=depth))
+                }
+            }
+            add { verify(typed.toString()==expected,"key-mismatch") }
+        }
+        Log.i("StarQa","ui start")
+        handler.postDelayed({ next() },160L)
+    }
+
+    private fun findKey(root:View, key:String): View? {
+        if (root.contentDescription?.toString()==key && root.isClickable) return root
+        if (root is ViewGroup) for (i in 0 until root.childCount)
+            findKey(root.getChildAt(i),key)?.let { return it }
+        return null
+    }
+}

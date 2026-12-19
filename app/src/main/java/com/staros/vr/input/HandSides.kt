@@ -24,19 +24,25 @@ object HandSides {
 
     fun assign(prevLeft: Vec3?, prevRight: Vec3?, centres: List<Vec3>, labelsRight: List<Boolean>,
                duplicatePair: Boolean? = null, axes: List<Vec3>? = null,
-               leftAxis: Vec3? = null, rightAxis: Vec3? = null): IntArray {
+               leftAxis: Vec3? = null, rightAxis: Vec3? = null, radius: Float = NEAR_M,
+               certainty: FloatArray? = null): IntArray {
         val out = IntArray(centres.size) { DROP }
         if (centres.isEmpty()) return out
         fun cost(i: Int, side: Int): Float {
             val previous = if (side == RIGHT) prevRight else prevLeft
             val axis = if (side == RIGHT) rightAxis else leftAxis
             val mismatch = labelsRight[i] != (side == RIGHT)
-            val distance = previous?.let { (centres[i] - it).length() } ?: NEAR_M
+            val distance = previous?.let { (centres[i] - it).length() } ?: radius
             // Near a crossing, knuckle orientation and the label break positional ties.
             // A distant observation starts by label rather than inheriting an old track.
-            val turn = if (distance < NEAR_M && axes != null && axis != null)
-                (1f - axes[i].dot(axis)).coerceIn(0f, 2f) * 0.035f else 0f
-            return minOf(distance, NEAR_M) + turn + (if (mismatch) 0.032f else 0f)
+            // At the edge of the matching radius an old knuckle direction can
+            // be almost opposite after a wrist turn. Decay this term continuously,
+            // or a distant track can beat the nearer one by crossing the cutoff.
+            val proximity = ((minOf(radius,NEAR_M)-distance)/.085f).coerceIn(0f,1f)
+            val turn = if (axes != null && axis != null)
+                (1f - axes[i].dot(axis)).coerceIn(0f, 2f) * .035f * proximity else 0f
+            val labelWeight = certainty?.getOrNull(i)?.let { .006f+.026f*((it-.5f)*2f).coerceIn(0f,1f) } ?: .032f
+            return minOf(distance, radius) + turn + (if (mismatch) labelWeight else 0f)
         }
         val l = cost(0, LEFT)
         val r = cost(0, RIGHT)
@@ -58,7 +64,16 @@ object HandSides {
         private val across = arrayOfNulls<Vec3>(2)
         private val lead = Array(2) { HandMath.Lead() }
 
-        fun match(points: List<Array<Vec3>>, labels: List<Boolean>, now: Long): IntArray {
+        private val quality = Array(2) { HandConfidence() }
+        val use = Array(2) { HandConfidence.Use.REJECT }
+        var speed = 0f
+            private set
+
+        fun match(points: List<Array<Vec3>>, labels: List<Boolean>, now: Long,
+                  scores: FloatArray? = null, certainty: FloatArray? = null): IntArray {
+            speed = 0f
+            use.fill(HandConfidence.Use.REJECT)
+            var radius = NEAR_M
             val centres = points.map { HandMath.palmCentre(it) }
             val axes = points.map { (it[HandMath.INDEX_MCP] - it[HandMath.PINKY_MCP]).normalized() }
             fun predict(side: Int): Vec3? {
@@ -70,20 +85,36 @@ object HandSides {
                     lead[side].reset()
                     return null
                 }
+                if (gap > 180_000_000L) return centre
+                // At 15 Hz a 2.5 m/s hand advances 17 cm between frames before any loss.
+                // Keep distance informative through missed frames and direction reversals.
+                radius = maxOf(radius, minOf(.36f, .094f + gap/1e9f * 2.55f + lead[side].speed()*.024f))
                 if (gap > 110_000_000L) return centre
                 val motion = Vec3()
                 lead[side].offset(now, motion)
                 return centre + motion
             }
-            val ids = assign(predict(LEFT), predict(RIGHT), centres, labels,
-                points.size == 2 && duplicate(points[0], points[1]), axes, across[0], across[1])
+            val left = predict(LEFT)
+            val right = predict(RIGHT)
+            val twin = points.size == 2 && duplicate(points[0], points[1])
+            val ids = assign(left, right, centres, labels, twin, axes, across[0], across[1], radius, certainty)
+            if (twin && scores != null && scores[1] > scores[0]) {
+                ids[1] = ids[0]
+                ids[0] = DROP
+            }
             for (i in ids.indices) {
                 val side = ids[i]
                 if (side == DROP) continue
-                last[side] = centres[i]
-                times[side] = now
-                across[side] = axes[i]
-                lead[side].observe(centres[i], now)
+                val accepted = quality[side].accept(scores?.get(i) ?: 1f, centres[i], now, lead[side].speed())
+                use[side] = accepted
+                if (accepted == HandConfidence.Use.REJECT) { ids[i] = DROP; continue }
+                if (accepted == HandConfidence.Use.FULL) {
+                    last[side] = centres[i]
+                    times[side] = now
+                    across[side] = axes[i]
+                    lead[side].observe(centres[i], now)
+                }
+                speed = maxOf(speed, lead[side].speed())
             }
             return ids
         }

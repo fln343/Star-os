@@ -260,11 +260,11 @@ class SettingsPage(private val sys: StarSystem) {
         manual.add { msaa.pick(msaaIds.indexOf(s.msaa).coerceAtLeast(0), false) }
 
         val rates = listOf(15, 30)
-        val hand = choices(listOf(R.string.set_hand_15, R.string.set_hand_30), rates.indexOf(s.handRate).coerceAtLeast(1)) {
+        val hand = choices(listOf(R.string.set_hand_15, R.string.set_hand_30), rates.indexOf(s.handRate).let { if (it < 0) 1 else it }) {
             s.handRate = rates[it]; custom(); sys.applyHands(ask = false)
         }
         row(R.string.set_hand_rate, R.string.set_hand_rate_sub, hand)
-        manual.add { hand.pick(rates.indexOf(s.handRate).coerceAtLeast(1), false) }
+        manual.add { hand.pick(rates.indexOf(s.handRate).let { if (it < 0) 1 else it }, false) }
 
         row(R.string.set_throttle, R.string.set_throttle_sub, toggle(s.autoThrottle) { s.autoThrottle = it })
         row(R.string.set_show_fps, null, toggle(s.showFps) { s.showFps = it; sys.dock.refresh() })
@@ -395,6 +395,12 @@ class SettingsPage(private val sys: StarSystem) {
     private fun inputSection() = card(R.string.set_input) {
         val handsToggle = toggle(s.hands) { s.hands = it; sys.applyHands() }
         row(R.string.set_hands, R.string.set_hands_sub, handsToggle)
+        row(R.string.hand_response, R.string.hand_response_hint, choices(
+            listOf(R.string.hand_comfortable, R.string.hand_balanced, R.string.hand_responsive),
+            com.staros.vr.input.HandResponse.from(s.handResponse).ordinal) {
+            s.handResponse = it
+            sys.renderer.handResponse = com.staros.vr.input.HandResponse.from(it)
+        })
         val handState = ctx.label("", 15f, Ui.TEXT2, lines = 2)
         addView(handState, lp(Ui.MATCH, Ui.WRAP))
         handState.every(1500, sys) {

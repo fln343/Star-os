@@ -22,7 +22,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     /** The rest points (metres), the hand the shape was made around. */
     fun restPoint(i: Int) = Vec3(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2])
 
-    /** The rest points as x, y, z in a row (for the shader's fingertip profiles). Do not change. */
+    /** The rest points as x, y, z in a row (for the shader's joint pivots). Do not change. */
     val restFlat: FloatArray get() = rest
 
     /** The left hand: this one seen in a mirror (across x), its triangles turned so they still face outward. */
@@ -41,20 +41,27 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
      * The bones' matrices (column-major 4x4 each, [BONES] of them, into [out]) that carry this shape onto the tracked
      * [points] (metres, MediaPipe order), moved by [shift] (null = not moved). Allocates nothing: GL thread, per frame.
      */
-    fun bones(points: Array<Vec3>, shift: Vec3?, out: FloatArray) {
+    fun bones(points: Array<Vec3>, shift: Vec3?, out: FloatArray, touchWeight: Float = 0f) {
         for (i in 0 until COUNT) { pts[i * 3] = points[i].x; pts[i * 3 + 1] = points[i].y; pts[i * 3 + 2] = points[i].z }
         fitLengths()
+        if (touchWeight > 0f) {
+            // Preserve the point used by direct touch. Translate the entire fitted
+            // shape a bounded distance, never stretching a single bone to reach it.
+            val dx = observed[24]-pts[24]; val dy = observed[25]-pts[25]; val dz = observed[26]-pts[26]
+            val k = minOf(1f, .022f/maxOf(1e-6f,sqrt(dx*dx+dy*dy+dz*dz))) * touchWeight.coerceIn(0f,1f)
+            for (i in 0 until COUNT) { pts[i*3] += dx*k; pts[i*3+1] += dy*k; pts[i*3+2] += dz*k }
+        }
         frames(pts, now)
         val sx = shift?.x ?: 0f; val sy = shift?.y ?: 0f; val sz = shift?.z ?: 0f
         for (b in 0 until BONES) {
             val f0 = b * FRAME; val o = b * 16
             // Along the bone it stretches to the tracked length (within reason); across it keeps its shape.
-            val s = if (b == 0) 1f else (now[f0 + 12] / restFrames[f0 + 12]).let { if (it.isNaN()) 1f else it.coerceIn(0.5f, 2f) }
+            val s = if (b == 0) thickness else (now[f0 + 12] / restFrames[f0 + 12]).let { if (it.isNaN()) 1f else it.coerceIn(0.5f, 2f) }
             // A = x1 x0ᵀ + s y1 y0ᵀ + n1 n0ᵀ  (now's axes times rest's axes, transposed).
             for (c in 0 until 3) for (r in 0 until 3) {
-                out[o + c * 4 + r] = now[f0 + r] * restFrames[f0 + c] +
+                out[o + c * 4 + r] = thickness * now[f0 + r] * restFrames[f0 + c] +
                     s * now[f0 + 3 + r] * restFrames[f0 + 3 + c] +
-                    now[f0 + 6 + r] * restFrames[f0 + 6 + c]
+                    thickness * now[f0 + 6 + r] * restFrames[f0 + 6 + c]
             }
             out[o + 3] = 0f; out[o + 7] = 0f; out[o + 11] = 0f; out[o + 15] = 1f
             // Translation: the rest origin lands on the tracked one.
@@ -65,48 +72,162 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
     }
 
-    // Fit the rendered chains from root to tip. Limiting matrix scale alone
-    // still leaves separated joint origins, stretching the skin between bones.
-    // Preserve each measured direction and carry length corrections downstream.
+    private var thickness = 1f
+    private val observed = FloatArray(COUNT * 3)
+    private val projected = FloatArray(COUNT * 3)
+    private val axis = Vec3()
+    private val forward = Vec3()
+    private val curl = Vec3()
+    private val direction = Vec3()
+
+    // The measured hand is immutable. Fit the render skeleton in palm coordinates,
+    // so a short or overlong segment never separates two joint origins. All scratch
+    // is reused and a renderer can evaluate a demo and the live hand independently.
+    private fun resetAxes(inward: Float) {
+        axis.x = now[0]; axis.y = now[1]; axis.z = now[2]
+        forward.x = now[3]; forward.y = now[4]; forward.z = now[5]
+        curl.x = now[6]*inward; curl.y = now[7]*inward; curl.z = now[8]*inward
+    }
+
     private fun fitLengths() {
-        val palm = distance(0, 9, pts) / restFrames[12]
-        val size = palm.coerceIn(0.88f, 1.10f)
-        // A sideways outlier can pull the web apart even at normal wrist distance.
-        // Anchor the knuckles to their neighbours, starting at the middle finger.
+        pts.copyInto(observed)
+        palmFrame(pts, now)
+        val ratio = now[12] / restFrames[12]
+        val size = ratio.coerceIn(.81f,1.10f)
+        val width = distance(5,17,pts)/distance(5,17,rest)
+        thickness = (size*.75f + width.coerceIn(.80f,1.08f)*.25f).coerceIn(.82f,1.07f)
+        // Rotate the rest shape into the measured palm frame once. This is also
+        // the fallback when an individual knuckle is hidden or out of bounds.
+        for (j in 1 until COUNT) {
+            val o = 3*j
+            val x = rest[o]*restFrames[0]+rest[o+1]*restFrames[1]+rest[o+2]*restFrames[2]
+            val y = rest[o]*restFrames[3]+rest[o+1]*restFrames[4]+rest[o+2]*restFrames[5]
+            val z = rest[o]*restFrames[6]+rest[o+1]*restFrames[7]+rest[o+2]*restFrames[8]
+            for (d in 0..2) projected[o+d] = pts[d]+size*(x*now[d]+y*now[d+3]+z*now[d+6])
+        }
+        val inward = if (restFrames[8] < 0f) 1f else -1f
         for (base in FIT_ORDER) {
-            var dx = 0f; var dy = 0f; var dz = 0f
-            for (i in base..base + 3) {
-                val from = if (i == base) 0 else i - 1
-                val a = from * 3
-                val b = i * 3
-                val x = pts[b] + dx - pts[a]
-                val y = pts[b+1] + dy - pts[a+1]
-                val z = pts[b+2] + dz - pts[a+2]
-                val len = sqrt(x*x + y*y + z*z)
-                val expected = distance(from, i, rest) * size
-                val tolerance = if (i == base && base == 1) 0.45f else 0.16f
-                val limit = expected * (1f + tolerance)
-                val factor = if (len > limit) limit / len else 1f
-                dx += x * (factor - 1f)
-                dy += y * (factor - 1f)
-                dz += z * (factor - 1f)
-                if (i == base && base != 9) {
-                    val anchor = if (base == 17) 13 else if (base == 1) 5 else 9
-                    val maxSpan = distance(anchor, base, rest) * size * 1.35f
-                    val ax = pts[b] + dx - pts[3 * anchor]
-                    val ay = pts[b+1] + dy - pts[3 * anchor+1]
-                    val az = pts[b+2] + dz - pts[3 * anchor+2]
-                    val span = sqrt(ax*ax + ay*ay + az*az)
-                    if (span > maxSpan) {
-                        val correction = maxSpan / span - 1f
-                        dx += ax * correction
-                        dy += ay * correction
-                        dz += az * correction
-                    }
+            val root = 3*base
+            var norm2 = 0f
+            for (d in root..root+2) {
+                val diff = pts[d]-projected[d]
+                norm2 += diff*diff
+            }
+            val thumb = base == 1
+            val limit = if (thumb) .018f else if (base == 17) .008f else .006f
+            val allow = minOf(1f, limit/sqrt(norm2+1e-12f))
+            for (d in root..root+2) pts[d] = projected[d]+(pts[d]-projected[d])*allow
+            resetAxes(inward)
+            for (s in 0..2) {
+                val j = base+s
+                val a = 3*j
+                val b = a+3
+                val expected = distance(j,j+1,rest)*size
+                val measured = distance(j,j+1,observed)
+                val reliable = measured in (.32f*expected)..(2.15f*expected)
+                val length = if (reliable)
+                    expected + (measured-expected).coerceIn(-.12f*expected,.12f*expected)*.6f
+                    else expected
+                if (!reliable && s > 0) {
+                    direction.set(forward)
+                } else {
+                    val points = if (reliable) observed else projected
+                    val inv = 1f / maxOf(1e-6f, if (reliable) measured else expected)
+                    direction.x = (points[b]-points[a])*inv
+                    direction.y = (points[b+1]-points[a+1])*inv
+                    direction.z = (points[b+2]-points[a+2])*inv
                 }
-                pts[b] += dx; pts[b+1] += dy; pts[b+2] += dz
+                if (thumb) fitThumb(s) else fitFinger(s)
+                pts[b] = pts[a]+direction.x*length
+                pts[b+1] = pts[a+1]+direction.y*length
+                pts[b+2] = pts[a+2]+direction.z*length
+            }
+            alignTip(base, size, inward)
+        }
+    }
+
+    // Distribute the remaining tip error over the whole chain. Reapply the
+    // hinge limits each time, and abandon implausible targets at occlusion.
+    private fun alignTip(base: Int, size: Float, inward: Float) {
+        val end = (base + 3)*3
+        repeat(2) {
+            val dx = observed[end]-pts[end]
+            val dy = observed[end+1]-pts[end+1]
+            val dz = observed[end+2]-pts[end+2]
+            val error = sqrt(dx*dx+dy*dy+dz*dz)
+            if (error < .0002f || error >= .045f) return
+            val k = minOf(1f,(.045f-error)/.020f)
+            val span = distance(base,base+1,rest)+distance(base+1,base+2,rest)+distance(base+2,base+3,rest)
+            resetAxes(inward)
+            var ox = pts[base*3]; var oy = pts[base*3+1]; var oz = pts[base*3+2]
+            for (s in 0..2) {
+                val j = base+s
+                val a = j*3
+                val b = a+3
+                val restLen = distance(j,j+1,rest)
+                val t = k*restLen/span
+                direction.x = pts[b]-ox+t*dx
+                direction.y = pts[b+1]-oy+t*dy
+                direction.z = pts[b+2]-oz+t*dz
+                ox = pts[b]; oy = pts[b+1]; oz = pts[b+2]
+                val l = direction.length()
+                if (l < .001f) direction.set(forward) else {
+                    direction.x /= l; direction.y /= l; direction.z /= l
+                }
+                if (base == 1) fitThumb(s) else fitFinger(s)
+                val length = l.coerceIn(.77f*size*restLen,1.17f*size*restLen)
+                pts[b] = pts[a]+direction.x*length
+                pts[b+1] = pts[a+1]+direction.y*length
+                pts[b+2] = pts[a+2]+direction.z*length
             }
         }
+    }
+
+    // Opposable thumb. Allow the metacarpal to rotate across the palm without
+    // imposing the hinge axis of the four long fingers.
+    private fun fitThumb(s: Int) {
+        val cosine = direction.dot(forward)
+        val minCos = when (s) { 0 -> -.38f; 1 -> .10f; else -> -.07f }
+        if (cosine < minCos) {
+            direction.x -= forward.x*cosine
+            direction.y -= forward.y*cosine
+            direction.z -= forward.z*cosine
+            val len = direction.length()
+            if (len < .001f) direction.set(forward) else {
+                val k = sqrt(1f-minCos*minCos)/len
+                direction.x = forward.x*minCos + k*direction.x
+                direction.y = forward.y*minCos + k*direction.y
+                direction.z = forward.z*minCos + k*direction.z
+            }
+        }
+        forward.set(direction)
+    }
+
+    // Carry the flexion plane along the finger. Most side-to-side movement
+    // happens at the knuckle. Later joints are chiefly hinges.
+    private fun fitFinger(s: Int) {
+        val lateral = if (s == 0) .49f else .18f
+        val side = direction.dot(axis).coerceIn(-lateral,lateral)
+        val ahead = sqrt(1f-side*side)
+        val along = direction.dot(forward)
+        val inside = direction.dot(curl)
+        val bend = if (along < -.8f && kotlin.math.abs(inside) < .1f) MAX_BEND[s]
+            else kotlin.math.atan2(inside,along).coerceIn(MIN_BEND[s], MAX_BEND[s])
+        val c = kotlin.math.cos(bend)
+        val t = kotlin.math.sin(bend)
+        val x = forward.x*c+curl.x*t
+        val y = forward.y*c+curl.y*t
+        val z = forward.z*c+curl.z*t
+        curl.x = curl.x*c-forward.x*t
+        curl.y = curl.y*c-forward.y*t
+        curl.z = curl.z*c-forward.z*t
+        direction.x = axis.x*side+x*ahead
+        direction.y = axis.y*side+y*ahead
+        direction.z = axis.z*side+z*ahead
+        axis.x = axis.x*ahead-x*side
+        axis.y = axis.y*ahead-y*side
+        axis.z = axis.z*ahead-z*side
+        forward.set(direction)
     }
 
     private fun distance(a: Int, b: Int, p: FloatArray): Float {
@@ -128,11 +249,35 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             ay += w * (bones[o + 1] * x + bones[o + 5] * y + bones[o + 9] * z + bones[o + 13])
             az += w * (bones[o + 2] * x + bones[o + 6] * y + bones[o + 10] * z + bones[o + 14])
         }
+        // Same local radius correction as hand.vert, for CPU validation.
+        val first = vertices[v+8].toInt()
+        val second = vertices[v+9].toInt()
+        val child = maxOf(first, second)
+        val joint = (child-5)%3
+        if (child >= 6 && joint > 0 && kotlin.math.abs(first-second) == 1 && vertices[v+12] > .02f) {
+            val t = 3*(1+((child-5)/3)*4+joint)
+            val dx = x-rest[t]; val dy = y-rest[t+1]; val dz = z-rest[t+2]
+            var bx = 0f; var by = 0f; var bz = 0f
+            for (k in 0..2) {
+                val o = 16*vertices[v+8+k].toInt()
+                val w = vertices[v+11+k]
+                bx += w*(bones[o]*dx+bones[o+4]*dy+bones[o+8]*dz)
+                by += w*(bones[o+1]*dx+bones[o+5]*dy+bones[o+9]*dz)
+                bz += w*(bones[o+2]*dx+bones[o+6]*dy+bones[o+10]*dz)
+            }
+            val radius = sqrt(dx*dx+dy*dy+dz*dz)
+            val loss = (radius/maxOf(.001f,sqrt(bx*bx+by*by+bz*bz))-1f).coerceIn(0f,.32f)
+            val f = ((radius-.011f)/.007f).coerceIn(0f,1f)
+            val gain = loss*.80f*(1f-f*f*(3f-2f*f))*minOf(1f,4f*vertices[v+12])
+            ax += bx*gain; ay += by*gain; az += bz*gain
+        }
         out.x = ax; out.y = ay; out.z = az
         return out
     }
 
     companion object {
+        private val MIN_BEND = floatArrayOf(-.70f, -.30f, -.40f)
+        private val MAX_BEND = floatArrayOf(1.82f, 1.96f, 1.45f)
         private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)
         const val STRIDE = 14
         const val BONES = 20
@@ -166,67 +311,16 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             val idx = ShortArray(ni) { b.short }
             for (k in idx) require((k.toInt() and 0xFFFF) < nv) { "hand shape index" }
             for (i in 0 until nv) for (k in 0 until 3) require(v[i * STRIDE + 8 + k].toInt() in 0 until BONES) { "hand shape bone" }
-            softenWeights(v, idx)
             return HandModel(v, idx, rest)
-        }
-
-        // Spread skinning weights over adjacent triangles at load time. Euclidean
-        // neighbours would join fingers that simply happen to be close together.
-        private fun softenWeights(vertices: FloatArray, indices: ShortArray) {
-            val count = vertices.size / STRIDE
-            val weights = FloatArray(count * BONES)
-            // Above each web, remove influences from the neighbouring digit.
-            for (i in 0 until count) {
-                val o = i * STRIDE
-                val bone = vertices[o + 8].toInt()
-                if (bone < 8 || vertices[o + 1] < 0.130f) continue
-                var total = 0f
-                for (slot in 0..2) {
-                    val other = vertices[o + 8 + slot].toInt()
-                    if ((other - 5) / 3 != (bone - 5) / 3) vertices[o + 11 + slot] = 0f
-                    total += vertices[o + 11 + slot]
-                }
-                if (total > 0f) for (slot in 0..2) vertices[o + 11 + slot] /= total
-            }
-            repeat(3) {
-                weights.fill(0f)
-                var t = 0
-                while (t < indices.size) {
-                    for (j in 0..2) {
-                        val to = indices[t + j].toInt() * BONES
-                        for (k in 0..2) {
-                            val from = indices[t + k].toInt() * STRIDE
-                            for (slot in 0..2) {
-                                val bone = vertices[from + 8 + slot].toInt()
-                                weights[to + bone] += vertices[from + 11 + slot]
-                            }
-                        }
-                    }
-                    t += 3
-                }
-                for (i in 0 until count) {
-                    val offset = i * STRIDE
-                    // Keep the separating webs attached to the palm.
-                    if (vertices[offset + 1] < 0.116f) continue
-                    val start = i * BONES
-                    // Retain the three strongest influences for the existing GPU format.
-                    var total = 0f
-                    for (slot in 0..2) {
-                        var best = start
-                        for (b in 1 until BONES) if (weights[start+b] > weights[best]) best = start+b
-                        vertices[offset+8+slot] = (best-start).toFloat()
-                        vertices[offset+11+slot] = weights[best]
-                        total += weights[best]
-                        weights[best] = 0f
-                    }
-                    if (total > 0f) for (slot in 0..2) vertices[offset + 11 + slot] /= total
-                    else vertices[offset + 11] = 1f
-                }
-            }
         }
 
         /** Each bone's frame from 21 points ([p]: x, y, z per point) into [out] ([FRAME] floats per bone). */
         internal fun frames(p: FloatArray, out: FloatArray) {
+            palmFrame(p, out)
+            boneFrames(p,out)
+        }
+
+        private fun palmFrame(p: FloatArray, out: FloatArray) {
             // The palm: along from the wrist to the middle knuckle, its normal from the index and little knuckles.
             var yx = p[27] - p[0]; var yy = p[28] - p[1]; var yz = p[29] - p[2]
             val len0 = sqrt(yx * yx + yy * yy + yz * yz)
@@ -250,6 +344,9 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             out[6] = nx; out[7] = ny; out[8] = nz
             out[9] = p[0]; out[10] = p[1]; out[11] = p[2]
             out[12] = maxOf(len0, 1e-4f)
+        }
+
+        private fun boneFrames(p: FloatArray, out: FloatArray) {
             for (bone in 1 until BONES) {
                 val from = SEGS[bone * 3]; val to = SEGS[bone * 3 + 1]; val par = SEGS[bone * 3 + 2]
                 val f = bone * FRAME; val pf = par * FRAME

@@ -53,7 +53,7 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
         val s = surface ?: return
         if (paused || !s.isValid) return
         val c: Canvas = try {
-            s.lockHardwareCanvas()
+            if (emulatedAndroid10) s.lockCanvas(null) else s.lockHardwareCanvas()
         } catch (t: Throwable) {
             try { s.lockCanvas(null) } catch (t2: Throwable) { lastDrawError = t2.toString(); return }
         }
@@ -156,6 +156,10 @@ class PanelHost(context: Context, val logicalW: Int, val logicalH: Int) : FrameL
     }
 
     companion object {
+        // API 29 emulator HWUI can post the initial frame and silently stall subsequent updates.
+        private val emulatedAndroid10 = android.os.Build.VERSION.SDK_INT == 29 &&
+            android.os.Build.HARDWARE in listOf("ranchu", "goldfish")
+
         /** Glass areas one window can have (the shader's array size). */
         const val MAX_FROST = 6
         /** UI thread: a tap landed on a button of some window. */

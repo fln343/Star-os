@@ -10,6 +10,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.os.SystemClock
 import android.media.Image
 import android.media.ImageReader
 import android.opengl.GLES11Ext
@@ -48,7 +51,18 @@ class CameraFeed internal constructor(private val context: Context, private val 
         private set
 
     /** Low-resolution YUV frames for hand tracking go here. */
-    @Volatile var imageListener: ((Image) -> Unit)? = null
+    @Volatile var imageListener: ((Image, Long) -> Unit)? = null
+    var motionHint: () -> Boolean = { false }
+    var frameLuma: () -> Int = { -1 }
+    var economical: () -> Boolean = { false }
+    @Volatile var exposureMs = -1f
+        private set
+    @Volatile var iso = -1
+        private set
+    @Volatile var sensorMs = -1f
+        private set
+    @Volatile var aeBias = 0
+        private set
     /** Ask the camera for those frames too (read at [start]). */
     @Volatile var wantImages = false
     @Volatile var requestedImages = false
@@ -169,6 +183,7 @@ class CameraFeed internal constructor(private val context: Context, private val 
             val view = info.fov(preview)
             rawHFov = view.first
             rawVFov = view.second
+            val history = ExposureHistory()
             val stream = info.yuv?.let { size ->
                 val f = info.fov(size)
                 imageHFov = f.first
@@ -179,7 +194,7 @@ class CameraFeed internal constructor(private val context: Context, private val 
                         val img = runCatching { rd.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
                         val listener = imageListener
                         synchronized(this@CameraFeed) {
-                            if (my == generation && wantImages && listener != null) listener(img) else img.close()
+                            if (my == generation && wantImages && listener != null) listener(img,history.forFrame(img.timestamp)) else img.close()
                         }
                     }, h)
                 }
@@ -209,11 +224,14 @@ class CameraFeed internal constructor(private val context: Context, private val 
                                     val req = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                                         targets.forEach { addTarget(it) }
                                         if (!conservative) {
-                                            info.fps?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.first, it.second)) }
+                                            val fps = if (images && economical()) info.economicalFps ?: info.fps else info.fps
+                                            fps?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.first, it.second)) }
                                             if (info.autofocus) set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
                                         }
                                     }
-                                    s.setRepeatingRequest(req.build(), null, h)
+                                    val callback = if (stream == null) null else
+                                        watchCapture(my,info,h,req,history,conservative)
+                                    s.setRepeatingRequest(req.build(), callback, h)
                                     Log.i(TAG, "rear id=${d.id} preview=$preview YUV=${info.yuv} fps=${req.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE)}")
                                 } catch (e: Exception) { fail(my, "request: ${e.message}") }
                             }
@@ -232,6 +250,46 @@ class CameraFeed internal constructor(private val context: Context, private val 
             gate.release(ticket)
             th.quitSafely()
             fail(my, "open: ${e.message}")
+        }
+    }
+
+    private fun watchCapture(my: Int, info: RearCamera, handler: Handler, builder: CaptureRequest.Builder,
+                             history: ExposureHistory, conservative: Boolean): CameraCaptureSession.CaptureCallback {
+        var policy = if (conservative) null else runCatching {
+            val ch = info.characteristics
+            val range = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            val step = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            if (range == null || step == null || !range.contains(0) ||
+                !ch.availableCaptureRequestKeys.contains(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION))
+                null else MotionExposure(step.toFloat(),range.lower)
+        }.getOrNull()
+        val original = builder.build()
+        return object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                if (generation != my || !running) return
+                val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: 0L
+                val exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L
+                history.add(ts,exposure)
+                iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: -1
+                exposureMs = if (exposure > 0L) exposure/1e6f else -1f
+                sensorMs = result.get(CaptureResult.SENSOR_FRAME_DURATION)?.let { it/1e6f } ?: -1f
+                val next = policy?.update(SystemClock.elapsedRealtimeNanos(),exposure,iso,frameLuma(),
+                    motionHint(),economical()) ?: return
+                try {
+                    builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,next)
+                    session.setRepeatingRequest(if (next == 0) original else builder.build(),this,handler)
+                    aeBias = next
+                } catch (e: Exception) {
+                    // Some devices advertise a control they cannot combine with this stream.
+                    // Restore the working request without reopening the camera or detector.
+                    policy = null
+                    if (generation == my && running) {
+                        runCatching { session.setRepeatingRequest(original,this,handler) }
+                        aeBias = 0
+                        Log.w(TAG,"exposure hint disabled: ${e.message}")
+                    }
+                }
+            }
         }
     }
 
@@ -255,6 +313,10 @@ class CameraFeed internal constructor(private val context: Context, private val 
         reader = null
         openFacing = -1
         activeId = null
+        aeBias = 0
+        iso = -1
+        sensorMs = -1f
+        exposureMs = -1f
         frameWaiting = false
         hasFrame = false
     }

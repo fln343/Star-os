@@ -18,6 +18,7 @@ internal data class RearCamera(
     val fps: Pair<Int, Int>?,
     val autofocus: Boolean,
     val characteristics: CameraCharacteristics,
+    val economicalFps: Pair<Int,Int>? = null,
 ) {
     fun fov(size: Size): Pair<Float, Float> {
         val physical = characteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
@@ -57,7 +58,8 @@ internal data class RearCamera(
                 ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
             val realtime = ch.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
                 CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
-            return RearCamera(id, orientation, realtime, preview, yuv, CameraFeed.pickFps(ranges), af, ch)
+            return RearCamera(id, orientation, realtime, preview, yuv, CameraFeed.pickFps(ranges), af, ch,
+                CameraFeed.pickFps(ranges.filter { it.second <= 30 }))
         }
 
         fun candidates(manager: CameraManager, images: Boolean): List<RearCamera> =

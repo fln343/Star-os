@@ -20,6 +20,11 @@ class Pointer(val kind: Kind) {
     val dir = Vec3(0f, 0f, -1f)
     /** Has a usable ray this frame (a hand can leave the camera's view). */
     var active = true
+    /** True only on the frame consuming a new, reliable camera sample. */
+    internal var observed = kind == Kind.GAZE
+    /** End capture without committing a release action (loss, reset or conflicting gesture). */
+    internal var cancelled = false
+    internal var sampleNs = 0L
     /** Pinch, screen tap or the A button. */
     var pressed = false
     /** Screen taps and button presses begun (see PressEdge): set with [pressed] = true. */
@@ -27,6 +32,8 @@ class Pointer(val kind: Kind) {
     internal var pressesSeen = 0
     /** When this pointer last pressed (uptime ms): the look's dot shows only for a while after a screen tap. */
     var lastPressMs = 0L
+    internal var confirmedMs = 0L
+    internal var hoverAmount = 0f
     /** Hand pinch point in the world, for push/pull distance. */
     var pinchPoint: Vec3? = null
     /** The press began as a closed hand: it grabs whatever it is on (a window anywhere, the dock, a cube). */
@@ -73,7 +80,13 @@ class Pointer(val kind: Kind) {
  * to scroll, grabs window bars to move them, pushes/pulls them, and two hands scale them.
  * Runs on the GL thread; view events are posted to the UI thread.
  */
-class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> Unit) {
+class InputRouter internal constructor(
+    private val panels: List<Panel>,
+    private val hitTest: (Vec3, Vec3) -> Pair<Panel,com.staros.vr.panel.PanelHit>?,
+    private val post: (Runnable) -> Unit,
+) {
+    constructor(desktop: Desktop, post: (Runnable) -> Unit) :
+        this(desktop.panels, { o,d -> desktop.hit(o,d) }, post)
     companion object {
         /**
          * A pointer moving less than this (pixels, or this share of the window's width) is still: no hover move is
@@ -98,6 +111,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     var onGrabMove: ((Panel) -> Unit)? = null
     /** GL thread, when a held window is let go (before it is let go of). */
     var onGrabEnd: ((Panel) -> Unit)? = null
+    var onGrabCancel: (() -> Unit)? = null
     /** Called on the UI thread with a panel after the person moved or resized it. */
     var onMoved: ((Panel) -> Unit)? = null
     /** Called on the UI thread when a window was clicked (to give it keyboard focus). */
@@ -112,6 +126,18 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
      */
     @Volatile var gazeHovers = true
 
+    /** Full-screen streaming owns the hands. Never replay its presses on the desktop. */
+    fun suspendHands() {
+        for (p in pointers) {
+            if (p.kind == Pointer.Kind.GAZE) continue
+            if (p.capture != null) release(p, cancel = true)
+            p.pressesSeen = p.pressesBegun
+            p.wasPressed = p.pressed
+            p.cancelled = false
+            if (p.hoverPanel != null) setHover(p,null,0f,0f)
+        }
+    }
+
     fun update() {
         for (p in pointers) step(p)
         // Two hands holding the same window: spread them to make it bigger, bring them together for smaller,
@@ -119,7 +145,8 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         val l = left; val r = right
         val eye = gaze.origin
         // Only pinching hands: two fingertips touching one screen (typing, two-finger taps) never resize it.
-        if (l.pressed && r.pressed && !l.touching && !r.touching && l.capture != null && l.capture === r.capture &&
+        if (l.observed && r.observed && l.sampleNs == r.sampleNs &&
+            l.pressed && r.pressed && !l.touching && !r.touching && l.capture != null && l.capture === r.capture &&
             l.capture!!.kind != Panel.Kind.KEYBOARD) {
             val panel = l.capture!!
             val lp = l.pinchPoint; val rp = r.pinchPoint
@@ -162,7 +189,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
             }
         }
         // Hover rims.
-        for (panel in desktop.panels) {
+        for (panel in panels) {
             panel.hoverTarget = if (panel.grabbable && pointers.any { it.active && (it.hoverPanel === panel || it.capture === panel) }) 1f else 0f
         }
         val g = gaze
@@ -176,19 +203,24 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     private fun px(panel: Panel, u: Float, v: Float) = Pair(u * panel.host.logicalW, v * panel.host.logicalH)
 
     private fun step(p: Pointer) {
-        if (!p.active) {
-            if (p.wasPressed || p.capture != null) release(p)
+        if (!p.active || p.cancelled) {
+            p.confirmedMs = 0L
+            p.hoverAmount = 0f
+            if (p.wasPressed || p.capture != null) release(p, cancel = p.cancelled || p.kind != Pointer.Kind.GAZE)
+            p.cancelled = false
+            p.pressesSeen = p.pressesBegun
             setHover(p, null, 0f, 0f)
             p.wasPressed = false
             return
         }
+        if (!p.observed && p.kind != Pointer.Kind.GAZE) return
         val cap = p.capture
         if (cap != null && p.mode == Pointer.Mode.TOUCH) {
             // Keep talking to the window we pressed even if the pointer slides off it.
             val h = cap.geometry.hit(p.origin, p.dir)
             if (h != null) { p.hoverU = h.u; p.hoverV = h.v; p.hitT = h.t }
         } else if (cap == null) {
-            val hit = desktop.hit(p.origin, p.dir)
+            val hit = hitTest(p.origin, p.dir)
             if (hit != null) setHover(p, hit.first, hit.second.u, hit.second.v).also { p.hitT = hit.second.t }
             else setHover(p, null, 0f, 0f)
         }
@@ -243,6 +275,8 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
 
     private fun press(p: Pointer) {
         val panel = p.hoverPanel ?: return
+        // A fist can only grab a movable window. It is never a fallback click on a key or dialog.
+        if (p.fist && (!panel.grabbable || panel.kind == Panel.Kind.KEYBOARD)) return
         p.capture = panel
         val (x, y) = px(panel, p.hoverU, p.hoverV)
         p.pressX = x; p.pressY = y; p.lastX = x; p.lastY = y; p.moving = false
@@ -306,7 +340,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
         }
     }
 
-    private fun release(p: Pointer) {
+    private fun release(p: Pointer, cancel: Boolean = false) {
         val panel = p.capture
         p.capture = null
         if (panel != null) {
@@ -315,12 +349,17 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
                     val x = if (p.moving) p.lastX else p.pressX
                     val y = if (p.moving) p.lastY else p.pressY
                     val host = panel.host; val dt = p.downTime
-                    post(Runnable { Injector.touch(host, MotionEvent.ACTION_UP, x, y, dt) })
+                    if (!cancel && !p.moving && p.observed && p.kind != Pointer.Kind.GAZE)
+                        p.confirmedMs = SystemClock.uptimeMillis()
+                    val action = if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+                    post(Runnable { Injector.touch(host, action, x, y, dt) })
                 }
                 Pointer.Mode.GRAB, Pointer.Mode.SCALE -> {
                     // You put it here yourself: it stays here.
                     panel.userPlaced = true
-                    if (p.mode == Pointer.Mode.GRAB) onGrabEnd?.invoke(panel)
+                    if (p.mode == Pointer.Mode.GRAB) {
+                        if (cancel) onGrabCancel?.invoke() else onGrabEnd?.invoke(panel)
+                    }
                     if (pointers.none { it !== p && it.capture === panel }) {
                         panel.held = false
                         onMoved?.let { cb -> post(Runnable { cb(panel) }) }
@@ -367,7 +406,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
      * ([HandMath.Touch.REACH_M]), or null when there is none that way.
      */
     fun touchable(origin: Vec3, dir: Vec3): Float? {
-        val hit = desktop.hit(origin, dir) ?: return null
+        val hit = hitTest(origin, dir) ?: return null
         val kind = hit.first.kind
         if (kind == Panel.Kind.TOAST || kind == Panel.Kind.BOOT) return null
         return hit.second.t.takeIf { it <= HandMath.Touch.REACH_M }
@@ -377,7 +416,7 @@ class InputRouter(private val desktop: Desktop, private val post: (Runnable) -> 
     fun forget(panel: Panel) {
         if (focused === panel) focused = null
         for (p in pointers) {
-            if (p.capture === panel) { p.capture = null; p.mode = Pointer.Mode.NONE }
+            if (p.capture === panel) { cancelTouch(p); p.capture = null; p.mode = Pointer.Mode.NONE }
             if (p.hoverPanel === panel) { p.hoverPanel = null; p.hovered = false }
         }
     }

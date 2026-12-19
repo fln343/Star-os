@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         // CI run number becomes the version so every build installs over the last one.
-        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(105) ?: 105
         versionCode = run
         versionName = "1.0.$run"
     }
@@ -85,6 +85,11 @@ android {
         abortOnError = true
         checkReleaseBuilds = false
     }
+}
+
+// Mesh tests read this file directly. A regenerated mesh must invalidate test results.
+tasks.withType<Test>().configureEach {
+    inputs.file("src/main/assets/handmesh/hand.bin")
 }
 
 // The hand model is fetched when building (never by the app) and checked against a known checksum.

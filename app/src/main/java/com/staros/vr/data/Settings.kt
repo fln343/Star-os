@@ -74,6 +74,7 @@ class Settings(context: Context) {
     /** 1 = normal, 2 = sharp, 3 = sharpest (window text supersampling). */
     var textSharpness: Int get() = i("textSharpness", 2); set(v) = put { putInt("textSharpness", v) }
     var msaa: Int get() = i("msaa", 2); set(v) = put { putInt("msaa", v) }
+    var handResponse: Int get() = i("handResponse", 0); set(v) = put { putInt("handResponse", v) }
     var handRate: Int get() = i("handRate", 30); set(v) = put { putInt("handRate", v) }
     var autoThrottle: Boolean get() = b("autoThrottle", true); set(v) = put { putBoolean("autoThrottle", v) }
     var showFps: Boolean get() = b("showFps", false); set(v) = put { putBoolean("showFps", v) }

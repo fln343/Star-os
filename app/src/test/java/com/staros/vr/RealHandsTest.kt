@@ -15,7 +15,7 @@ import kotlin.math.PI
 class RealHandsTest {
     class Real(val photo: String, val label: String, val palmAway: Boolean, val img: FloatArray, val world: FloatArray)
 
-    private val hands = listOf(
+    internal val hands = listOf(
         Real("right_hands.jpg", "Right", palmAway = true,
             floatArrayOf(0.8095f, 0.9249f, 0.7103f, 0.8816f, 0.6406f, 0.7582f, 0.5944f, 0.6213f, 0.5477f, 0.5352f, 0.6944f, 0.5714f, 0.6667f, 0.3696f, 0.6519f, 0.2418f, 0.6438f, 0.1346f, 0.7543f, 0.5456f, 0.7457f, 0.3177f, 0.7409f, 0.1693f, 0.7379f, 0.0539f, 0.8091f, 0.5580f, 0.8177f, 0.3493f, 0.8238f, 0.2080f, 0.8262f, 0.1024f, 0.8574f, 0.5892f, 0.8801f, 0.4256f, 0.8938f, 0.3237f, 0.9050f, 0.2368f),
             floatArrayOf(0.0129f, 0.0605f, 0.0396f, -0.0134f, 0.0439f, 0.0310f, -0.0244f, 0.0264f, 0.0280f, -0.0404f, 0.0043f, 0.0191f, -0.0624f, -0.0088f, 0.0097f, -0.0140f, 0.0000f, -0.0004f, -0.0216f, -0.0198f, -0.0041f, -0.0291f, -0.0399f, 0.0005f, -0.0375f, -0.0625f, 0.0088f, -0.0022f, -0.0014f, -0.0009f, -0.0030f, -0.0292f, -0.0029f, -0.0075f, -0.0565f, -0.0017f, -0.0165f, -0.0855f, 0.0070f, 0.0071f, -0.0016f, -0.0012f, 0.0105f, -0.0198f, -0.0004f, 0.0141f, -0.0490f, 0.0007f, 0.0120f, -0.0721f, 0.0070f, 0.0136f, 0.0087f, 0.0098f, 0.0262f, -0.0088f, 0.0088f, 0.0329f, -0.0318f, 0.0072f, 0.0330f, -0.0485f, 0.0109f)),
@@ -38,6 +38,32 @@ class RealHandsTest {
             floatArrayOf(0.6389f, 0.6712f, 0.6346f, 0.5364f, 0.5744f, 0.4129f, 0.4993f, 0.3258f, 0.4736f, 0.2514f, 0.4076f, 0.4711f, 0.3371f, 0.4675f, 0.4418f, 0.5098f, 0.4806f, 0.5187f, 0.3924f, 0.5494f, 0.3405f, 0.5563f, 0.4616f, 0.5833f, 0.4706f, 0.5641f, 0.3925f, 0.6185f, 0.3432f, 0.6280f, 0.4502f, 0.6431f, 0.4640f, 0.6220f, 0.3920f, 0.6816f, 0.3583f, 0.6983f, 0.4275f, 0.6988f, 0.4446f, 0.6873f),
             floatArrayOf(0.0675f, 0.0311f, 0.0552f, 0.0632f, -0.0038f, 0.0209f, 0.0547f, -0.0387f, 0.0109f, 0.0355f, -0.0685f, 0.0026f, 0.0192f, -0.0872f, 0.0068f, 0.0045f, -0.0276f, -0.0043f, -0.0031f, -0.0241f, -0.0340f, 0.0080f, -0.0189f, -0.0327f, 0.0255f, -0.0145f, -0.0045f, -0.0045f, -0.0040f, 0.0025f, -0.0108f, -0.0031f, -0.0362f, 0.0167f, 0.0030f, -0.0362f, 0.0199f, -0.0033f, 0.0043f, -0.0057f, 0.0171f, 0.0037f, -0.0105f, 0.0173f, -0.0288f, 0.0147f, 0.0194f, -0.0262f, 0.0212f, 0.0142f, 0.0012f, 0.0011f, 0.0436f, 0.0068f, -0.0102f, 0.0389f, -0.0156f, 0.0072f, 0.0361f, -0.0287f, 0.0130f, 0.0391f, -0.0125f)),
     )
+
+    @Test fun allRealHandsMeetTheStrictInputGateAndAnOccludedTipCannotClick() {
+        for (h in hands) {
+            val quality = com.staros.vr.input.HandConfidence.score(h.img,h.world)
+            assertTrue("${h.photo} q=$quality", quality >= com.staros.vr.input.HandConfidence.INPUT)
+            val occluded = h.img.copyOf()
+            occluded[16] = -.01f
+            assertTrue(com.staros.vr.input.HandConfidence.score(occluded,h.world) < com.staros.vr.input.HandConfidence.ENTER)
+            assertEquals(0f,com.staros.vr.input.HandConfidence.score(h.img,FloatArray(63)),0f)
+            occluded[0] = Float.NaN
+            assertEquals(0f,com.staros.vr.input.HandConfidence.score(occluded,h.world),0f)
+        }
+    }
+
+    @Test fun projectedKnucklesRescueNarrowMetricPalmInVideoTracking() {
+        val h = hands.first()
+        val world = h.world.copyOf()
+        for (d in 0..2) world[5*3+d] = world[17*3+d]
+        world[5*3] += .018f
+        assertTrue(com.staros.vr.input.HandConfidence.score(h.img,world) >= com.staros.vr.input.HandConfidence.INPUT)
+        val image = h.img.copyOf()
+        image[10] = image[34]
+        image[11] = image[35]
+        for (d in 0..2) world[5*3+d] = world[17*3+d]
+        assertEquals(0f,com.staros.vr.input.HandConfidence.score(image,world),0f)
+    }
 
     private fun palm(h: Real): Vec3 {
         val pts = Array(HandMath.COUNT) { Vec3() }

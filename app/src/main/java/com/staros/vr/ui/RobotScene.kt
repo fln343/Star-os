@@ -128,7 +128,8 @@ class RobotScene(
             val s = hands[if (h.right) 1 else 0]
             val ptr = if (h.right) right else left
             val palm = HandMath.palmCentre(h.points)
-            if (!s.seen || h.recovering) {
+            val uncertain = h.recovering || h.interrupted
+            if (!s.seen || uncertain) {
                 s.vel.x = 0f; s.vel.y = 0f; s.vel.z = 0f
             } else {
                 val k = 0.55f
@@ -140,12 +141,12 @@ class RobotScene(
             val side = if (h.right) 1 else 0
             // The sword: a closed hand (or a pinch) on its grip takes it; held, it follows the fist.
             if (sword.heldBy == side) {
-                if (h.recovering) bladeSeen = false
+                if (uncertain) bladeSeen = false
                 holdSword(h, ptr.pressed, s.vel, step)
                 s.wasPressed = ptr.pressed
                 continue
             }
-            if (ptr.pressed && !s.wasPressed && !ptr.touching && s.holding < 0 && sword.heldBy < 0 &&
+            if (!uncertain && h.reliable && ptr.pressed && !s.wasPressed && !ptr.touching && s.holding < 0 && sword.heldBy < 0 &&
                 sword.gripDistance(palm) < SWORD_REACH) {
                 sword.take(side)
                 holdSword(h, true, s.vel, step)
@@ -154,7 +155,7 @@ class RobotScene(
             }
             // Grab: a pinch or a closed hand on it takes the part under it; letting go throws it.
             val grabAt = if (ptr.fist) palm else (ptr.pinchPoint ?: palm)
-            if (ptr.pressed && !ptr.touching && !s.wasPressed && s.holding < 0) s.holding = body.nearest(grabAt, GRAB_REACH)
+            if (!uncertain && h.reliable && ptr.pressed && !ptr.touching && !s.wasPressed && s.holding < 0) s.holding = body.nearest(grabAt, GRAB_REACH)
             if (!ptr.pressed && s.holding >= 0) { s.holding = -1; body.release() }
             s.wasPressed = ptr.pressed
             if (s.holding >= 0) { body.hold(s.holding, grabAt); continue }
