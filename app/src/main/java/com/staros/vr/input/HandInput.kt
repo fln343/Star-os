@@ -9,9 +9,8 @@ import com.staros.vr.vr.Vec3
  * - a screen within reach is touched with the fingertip, like a real one: the fingertip at the screen aims right where
  *   it is, lights up as it nears, touches on reaching the surface (drag it to scroll, draw it back to let go), and the
  *   drawn hand stops at the surface instead of going through. On the keyboard each touch types at once;
- * - a screen further away is pointed at from the eyes through the point between thumb and index: pinch (thumb and
- *   index together) = press and hold (drag a page, a slider, a window by its bar), push the pointing hand forward a
- *   little = a click; two pinching hands on one window resize it; a closed hand held a moment grabs;
+ * - point with the index and advance it to press. Pinch and move to scroll. A closed hand moves a
+ *   window and two closed hands adjust its apparent size and distance;
  * - palm up and open for a moment: [onPalmUp] (opens the menu).
  * The hands are drawn smoothly between camera pictures, a little ahead to where they are by now.
  */
@@ -384,9 +383,12 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         val tipDir = HandMath.pointerDir(head,s.tipF)
         val surface = touchable(head,tipDir)
         val past = surface?.let { (s.tipF-head).length()-it }
-        val approaching = fast && !turning && speed <= 2.2f && travel != null &&
-            travel.dot(tipDir) > .96f * travel.length()
-        val action = s.intent.update(p,HandMath.pointerDir(head,pp),past,fast,recovering,response,approaching)
+        // A brisk straight reach can cross a nearby screen between samples.
+        // Carry only the prior in-front evidence. Still require fresh, stable
+        // contact after the reach and reject sideways sweeps and jumps.
+        val approaching = fast && !turning && speed <= 3.1f && travel != null &&
+            travel.dot(tipDir) > (if (speed>2.2f) .99f else .96f) * travel.length()
+        val action = s.intent.update(p,HandMath.pointerDir(head,pp),past,fast,recovering,response,approaching,head)
         if (action == HandIntent.Action.CANCEL) { cancel(s); return }
         if (s.intent.closingPinch && ptr.active && !ptr.pressed) {
             // Closing a finger changes both the tip and the midpoint. Keep the
@@ -409,12 +411,18 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
         // A release stays on its original input path for this final sample.
         ptr.touching = if (wasDown && !holding) wasTouch else s.near
         if (tap) ptr.pressesBegun++
-        if (ptr.touching) {
+        val indexAim = s.intent.indexAim
+        if (indexAim != null) {
+            ptr.dir.set(indexAim)
+            ptr.pinchPoint = s.tipF
+            ptr.touchGlow = 1f
+            s.steady.update(indexAim,false,now,s.dirNow)
+        } else if (ptr.touching || (!holding && s.intent.pointing)) {
             // A pinch may start over a close control such as the dock. Keep
             // its actual hover ray in the same history as distant pointing.
             s.steady.update(tipDir,false,now,s.dirNow)
             ptr.dir.set(tipDir)
-            ptr.touchGlow = if (contact) 1f else s.touch.glow(past ?: -.2f)
+            ptr.touchGlow = if (contact) 1f else if (ptr.touching) s.touch.glow(past ?: -.2f) else 0f
             ptr.pinchPoint = s.tipF
         } else {
             val pinching = action == HandIntent.Action.PINCH
@@ -423,7 +431,8 @@ class HandInput internal constructor(leftPointer: Pointer, rightPointer: Pointer
                 pinching -> (now-s.intent.tapStart+1L).coerceIn(0L,MAX_TAP_BACK_NS+1L)
                 else -> MAX_TAP_BACK_NS
             }
-            val anchor = if (ptr.fist) s.holdF else s.pinchF
+            val formingFist = p.reach.all { it < 1.15f }
+            val anchor = if (ptr.fist || formingFist) s.holdF else s.pinchF
             s.steady.update(HandMath.pointerDir(head,anchor),holding || tap,now,s.dirNow,lookBack)
             // Finger closure changes the pinch midpoint by centimetres even when
             // the palm is perfectly still. Select at pre-closure aim, then carry that

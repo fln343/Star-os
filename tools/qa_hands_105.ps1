@@ -27,13 +27,13 @@ Invoke-TestGesture --ef lookYaw 0 --ef lookPitch 0 --ez skipTutorial true
 Invoke-TestGesture --ei handCeiling $Rate --ez cpuOnly ($CPU.IsPresent.ToString().ToLowerInvariant())
 Start-Sleep -Seconds 3
 Invoke-TestGesture --ez checkHands true --ei response $Response --ez slowDelivery ($SlowDelivery.IsPresent.ToString().ToLowerInvariant())
-for ($i=0; $i -lt 40; $i++) {
+for ($i=0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
     if ((Invoke-Device logcat -d --pid=$processId -T "$since.000" -s StarQa) -match 'ui done') { break }
 }
 # Opt in only with the default Arabic dock layout and a centred headset.
-# The desktop uses a real near fingertip hover. Closing the index must
-# not move the click off the icon when contact changes to a remote pinch.
+# The desktop uses a real near fingertip hover. Advancing only the index
+# must open the library before the finger is withdrawn.
 if ($ArabicDock) {
     Invoke-TestGesture --ei hand 0
     Start-Sleep -Milliseconds 1000
@@ -41,9 +41,9 @@ if ($ArabicDock) {
         foreach ($ms in @(280,170,450)) {
             Invoke-TestGesture --es homePage HOME
             Start-Sleep -Milliseconds 900
-            foreach ($pos in @("open","pinch","open")) {
+            foreach ($pos in @("point","poke","point")) {
                 Invoke-TestGesture --ei hand 1 --es handPose $pos --ez handAct true --ef handX 0.146 --ef handY -0.408 --ef handZ -0.43
-                if ($pos -eq "pinch") { Start-Sleep -Milliseconds $ms } else { Start-Sleep -Milliseconds 940 }
+                if ($pos -eq "poke") { Start-Sleep -Milliseconds $ms } else { Start-Sleep -Milliseconds 940 }
                 Invoke-TestGesture --ez handSnapshot true
             }
         }
@@ -56,9 +56,9 @@ if ($ArabicDock) {
     if ($dockRows.Count -ne 9) { throw "Missing dock samples." }
     for ($i=0; $i -lt 9; $i+=3) {
         if ($dockRows[$i].Line -notmatch 'page=HOME panel=DOCK .*touch=true pressed=false' -or
-            $dockRows[$i+1].Line -notmatch 'page=HOME panel=DOCK .*pressed=true mode=TOUCH' -or
+            $dockRows[$i+1].Line -notmatch 'page=LIBRARY .*pressed=false' -or
             $dockRows[$i+2].Line -notmatch 'page=LIBRARY .*pressed=false') {
-            throw "Pinch did not open the app library from the dock."
+            throw "Index poke did not open the app library from the dock."
         }
     }
     Invoke-TestGesture --es homePage HOME

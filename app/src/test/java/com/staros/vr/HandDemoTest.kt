@@ -59,8 +59,10 @@ class HandDemoTest {
         HandDemo.frame(2 * HandDemo.PART_S + 2.4f, f)
         val far = (f.hands[0][0] - f.hands[1][0]).length()
         assertTrue("close $close far $far", far > close + 0.25f)
-        // Both pinch.
-        assertTrue(HandMath.Pinch().update(gap(f.hands[1]), reach(f.hands[1])[0]))
+        for (p in f.hands) assertTrue("fist",reach(p).all {it<1.15f})
+        HandDemo.frame(2*HandDemo.PART_S+3.36f,f)
+        assertTrue((f.hands[0][0]-f.hands[1][0]).length()<far-.25f)
+        for (p in f.hands) assertTrue(reach(p).all {it<1.15f})
     }
 
     @Test fun theBinPartGoesFarDown() {

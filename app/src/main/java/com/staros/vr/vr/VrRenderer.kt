@@ -382,6 +382,7 @@ class VrRenderer(
             meshes[e]!!.draw()
         }
         handInput.visible.maxByOrNull { it.timeNs }?.let { hands?.rendered(it.timeNs, it.captureMeasured) }
+        hands?.displayReady()
         frameMs = (System.nanoTime() - now) / 1e6f
     }
 
@@ -803,6 +804,7 @@ class VrRenderer(
         for (p in input.pointers) {
             val tapped = p.lastPressMs > 0L && feedbackTimeMs - p.lastPressMs in 0L until TAP_RING_MS
             if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
+            if (p.mode == Pointer.Mode.TOUCH && !p.touching && !p.touchSent && !tapped) continue
             val at = p.pinchPoint ?: continue
             val look = at - eye
             Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)

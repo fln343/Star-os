@@ -2,11 +2,12 @@ package com.staros.vr.ui
 
 import com.staros.vr.input.HandMath
 import com.staros.vr.vr.Vec3
+import com.staros.vr.vr.Quat
 
 /**
  * The first-run clip: a hand (two for resizing) showing each gesture, instead of words. It loops through four parts:
- * TAP reach out and touch the screen with the fingertip; SCROLL pinch and move; SIZE pinch with both hands and spread them; BIN
- * pinch a screen and bring it far down. The pointing hand is a real hand's measured points (MediaPipe's own test
+ * TAP reach out and touch the screen with the fingertip; SCROLL pinch and move; SIZE spread and gather both fists; BIN
+ * hold a screen with a fist and bring it far down. The pointing hand is a real hand's measured points (MediaPipe's own test
  * pictures), the open one the hand our shape is made around, bent where a gesture needs it, so the clip shows exactly
  * what the app takes as that gesture.
  * Positions are metres in the clip's own frame: x right, y up, z toward you.
@@ -15,8 +16,8 @@ object HandDemo {
     enum class Part { TAP, SCROLL, SIZE, BIN }
 
     const val PART_S = 4f
-    /** How far the hand reaches forward to touch the screen in the clip (metres). */
-    const val TOUCH_REACH = 0.07f
+    /** How far the index reaches forward to touch the screen in the clip (metres). */
+    const val TOUCH_REACH = 0.05f
     const val LOOP_S = PART_S * 4
 
     class Frame {
@@ -94,6 +95,25 @@ object HandDemo {
         p[4] = q - Vec3(0.004f, 0f, 0f)
     }
 
+    /** Rotate each phalanx around its own joint without stretching the bones. */
+    private fun closeHand(k:Float, shift:Vec3, out:Array<Vec3>, mirror:Boolean=false) {
+        for(i in out.indices) out[i].set(open[i])
+        for(base in 5..17 step 4) for(j in 1..3) {
+            val degrees=when(j) { 1->81f; 2->176f; else->230f }
+            val rotation=Quat.axisAngle(1f,0f,0f,-degrees*k*.017453293f)
+            val i=base+j
+            out[i].set(out[i-1]+rotation.rotate(open[i]-open[i-1]))
+        }
+        out[2].set(open[2].lerp(Vec3(-.04f,-.055f,-.028f),k))
+        out[3].set(open[3].lerp(Vec3(-.025f,-.034f,-.049f),k))
+        out[4].set(open[4].lerp(Vec3(-.005f,-.023f,-.051f),k))
+        for(p in out) {
+            p.x=(if(mirror) -p.x else p.x)+shift.x
+            p.y+=shift.y
+            p.z+=shift.z
+        }
+    }
+
     private fun blend(a: Array<Vec3>, b: Array<Vec3>, k: Float, shift: Vec3, out: Array<Vec3>, mirror: Boolean = false) {
         for (i in 0 until HandMath.COUNT) {
             val p = a[i].lerp(b[i], k.coerceIn(0f, 1f))
@@ -113,12 +133,13 @@ object HandDemo {
         val part = Part.values()[(lt / PART_S).toInt().coerceIn(0, 3)]
         val u = lt - part.ordinal * PART_S
         out.part = part; out.count = 1; out.ring = false
-        val here = Vec3()
         when (part) {
             Part.TAP -> {
                 // Pointing, the hand reaches forward until the fingertip touches the screen, and draws back; twice.
                 val k = maxOf(ramp(u, 0.5f, 0.95f) - ramp(u, 1.45f, 1.85f), ramp(u, 2.3f, 2.75f) - ramp(u, 3.25f, 3.65f))
-                blend(point, point, 0f, Vec3(0f, 0f, -TOUCH_REACH * k), out.hands[0])
+                val rotation=Quat.axisAngle(1f,0f,0f,(24f-44f*k)*.017453293f)
+                for(i in point.indices) out.hands[0][i].set(if(i in 6..8)
+                    point[5]+rotation.rotate(point[i]-point[5]) else point[i])
                 out.ring = k > 0.95f
                 out.ringAt.set(out.hands[0][8])
             }
@@ -131,22 +152,18 @@ object HandDemo {
                 out.ringAt.set((out.hands[0][4] + out.hands[0][8]) * 0.5f)
             }
             Part.SIZE -> {
-                // Both hands pinch close together, spread apart (bigger), let go, come back.
-                out.count = 2
-                val k = ramp(u, 0.2f, 0.5f) - ramp(u, 2.6f, 2.9f)
-                val apart = 0.06f + 0.16f * (ramp(u, 0.6f, 2.4f) - ramp(u, 3.0f, 3.9f))
-                blend(open, pinch, k, Vec3(apart, 0f, 0f), out.hands[0])
-                blend(open, pinch, k, Vec3(-apart, 0f, 0f), out.hands[1], mirror = true)
-                out.ring = k > 0.9f
-                out.ringAt.set((out.hands[0][4] + out.hands[0][8]) * 0.5f)
+                // Spread two closed hands and gather them before releasing.
+                out.count=2
+                val k=ramp(u,.12f,.52f)-ramp(u,3.4f,3.82f)
+                val apart=.06f+.16f*(ramp(u,.62f,2.1f)-ramp(u,2.42f,3.32f))
+                closeHand(k,Vec3(apart,0f,0f),out.hands[0])
+                closeHand(k,Vec3(-apart,0f,0f),out.hands[1],mirror=true)
             }
             Part.BIN -> {
-                // Pinch the screen's bar and bring it far down to the bin, let go.
+                // Grab the screen and bring it far down to the bin, let go.
                 val k = ramp(u, 0.2f, 0.5f) - ramp(u, 2.7f, 3.0f)
                 val down = ramp(u, 0.6f, 2.5f) - ramp(u, 3.1f, 3.9f)
-                blend(open, pinch, k, Vec3(0f, -0.3f * down, 0.04f * down), out.hands[0])
-                out.ring = k > 0.9f
-                out.ringAt.set((out.hands[0][4] + out.hands[0][8]) * 0.5f)
+                closeHand(k,Vec3(0f,-.3f*down,.04f*down),out.hands[0])
             }
         }
     }

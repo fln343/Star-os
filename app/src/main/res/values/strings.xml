@@ -41,7 +41,7 @@
     <string name="vr_chess_sub">أونلاين وضد الكمبيوتر</string>
     <string name="vr_phone">ألعاب VR</string>
     <string name="vr_phone_sub">اللي على جوالك</string>
-    <string name="vr_hint">طالع اللعبة واضغط، أو قرّص بأصابعك، أو زر A بيد البلوتوث</string>
+    <string name="vr_hint">أشّر للعبة وقدّم سبابتك، أو اضغط زر A بيد التحكم</string>
     <string name="vr_your_games">ألعابك</string>
     <string name="vr_clear_games">امسح القائمة</string>
     <string name="web_notice_offline">ما فيه إنترنت. تأكد إن الجوال متصل بالواي فاي أو البيانات، وإن «توفير البيانات» ما يمنع Star OS. أول ما يرجع النت تنفتح الصفحة لحالها.</string>
@@ -249,7 +249,7 @@
     <string name="setup_start">ابدأ</string>
     <string name="tut_skip">تخطي</string>
     <string name="tut_welcome_title">هلا فيك في Star OS</string>
-    <string name="tut_welcome_body">خلنا نجرب مع بعض بدقيقة: أول شي نتعلم اليدين، وبعدين نلعب بمكعب. اضغط الزر: المسه بإصبعك، أو اقرص بأصابعك (الإبهام والسبابة)، أو زر A.</string>
+    <string name="tut_welcome_body">خلّنا نجرّب التحكم باليدين، وبعدها نلعب بمكعب. أشّر للزر وقدّم سبابتك شوي، أو المسه بطرفها، أو اضغط زر A.</string>
     <string name="tut_btn_cube">طلّع المكعب</string>
     <string name="tut_btn_go">يلا نبدأ</string>
     <string name="tut_hands_title">يدينك هي كل شي</string>
@@ -303,7 +303,7 @@
     <string name="hands_state_off">مطفّى: تستخدم النظرة واللمس ويد التحكم.</string>
     <string name="hands_state_no_camera">يحتاج إذن الكاميرا. شغّل المفتاح وبيطلب منك.</string>
     <string name="hands_state_failed">نموذج اليدين ما اشتغل على جوالك هالمرة. طفّه وشغّله تجرب.</string>
-    <string name="hands_state_seen">شايف يدك الحين. اقرص بالإبهام والسبابة عشان تضغط.</string>
+    <string name="hands_state_seen">شايف يدك. حطّ الدائرة البيضاء على الزر وقدّم سبابتك شوي.</string>
     <string name="hands_state_looking">يدوّر على يدينك… ارفعها قدام الكاميرا وخلّ المكان منوّر.</string>
     <string name="hands_diag">الكاميرا المفتوحة: %1$s، %2$s · صور: %3$d بالثانية · شاف يد: %4$d مرة بالثانية · %5$s · الإضاءة: %6$d</string>
     <string name="hands_lift">الصورة غامقة، فتّحتها %1$s مرة عشان تنقرأ يدك</string>
@@ -344,13 +344,13 @@
     <string name="set_hand_shadow">ظل رمادي</string>
     <string name="set_hand_real">يد حقيقية</string>
     <string name="set_phone_apps">تطبيقات الجوال</string>
-    <string name="demo_tap">أشّر ومد سبابتك لقدام = تضغط</string>
+    <string name="demo_tap">أشّر للزر وقدّم سبابتك شوي عشان تضغط</string>
     <string name="demo_scroll">المس واسحب بإصبعك، أو اقرص وحرّك = تمرّر</string>
-    <string name="demo_size">اقرص بيدينك الثنتين وبعّدهم = تكبّر</string>
-    <string name="demo_bin">اقرص الشاشة ونزّلها لتحت = تنقفل</string>
+    <string name="demo_size">بعّد القبضتين للتكبير، وقرّبهما عشان تبعد الشاشة عنك</string>
+    <string name="demo_bin">حرّك الشاشة بقبضة واحدة. نزّلها للسلة لإغلاقها</string>
     <string name="trash_drop">نزّلها هنا تنقفل</string>
     <string name="trash_let_go">فكّها وتنقفل</string>
-    <string name="hands_press_hint">عشان تضغط: خلّ الدائرة البيضاء على الشي ومد سبابتك لقدام شوي، أو المس الشاشة القريبة بإصبعك. تسحب وتمرّر: اقرص الإبهام والسبابة وحرّك يدك، أو المس واسحب.</string>
+    <string name="hands_press_hint">أشّر بالدائرة البيضاء وقدّم سبابتك شوي للضغط، ثم رجّعها. حرّك الشاشة بقبضة واحدة. بعّد القبضتين للتكبير وقرّبهما لإبعاد الشاشة. للتمرير المس واسحب أو ضمّ الإبهام والسبابة وحرّك يدك.</string>
     <string name="set_phone_apps_sub">تطلع تطبيقات جوالك في Star OS. إذا طافي، يطلع بس تطبيقات Star OS والمواقع والألعاب.</string>
     <string name="tut_btn_hands">استخدم يديك</string>
     <!-- SteamVR from the PC (ALVR) -->

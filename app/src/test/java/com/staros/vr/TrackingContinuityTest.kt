@@ -48,13 +48,13 @@ class TrackingContinuityTest {
     }
 
     @Test fun quickMeasuredReachIsDifferentFromAJitterSpikeOrSweep() {
-        for (profile in HandResponse.entries) for (step in listOf(16, 67)) for (sideways in listOf(false,true)) {
+        for (profile in HandResponse.entries) for (step in listOf(16, 33, 67)) for (sideways in listOf(false,true)) {
             val r=Rig(.42f)
             r.input.response=profile
             for(i in 0..30) r.frame(i*step,pose(i*step,depth=.36f))
             for(i in 31..55) r.frame(i*step,pose(i*step,depth=.449f,x=if(sideways).09f else 0f))
             // 89 mm in 16 ms is a depth discontinuity. In 67 ms it is a brisk reach.
-            assertEquals(if(!sideways && step==67)1 else 0,r.edges)
+            assertEquals(if(!sideways && step>=33)1 else 0,r.edges)
         }
     }
 

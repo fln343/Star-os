@@ -38,7 +38,7 @@
     <string name="vr_chess_sub">Online and against the computer</string>
     <string name="vr_phone">VR games</string>
     <string name="vr_phone_sub">On your phone</string>
-    <string name="vr_hint">Look at a game and press, pinch, or press A on the controller</string>
+    <string name="vr_hint">Point at the game and push your index finger forward, or press A</string>
     <string name="vr_your_games">Your games</string>
     <string name="vr_clear_games">Clear the list</string>
     <string name="web_notice_offline">No internet. Check Wi-Fi or mobile data, and that Data Saver is not blocking Star OS. The page opens by itself when the internet is back.</string>
@@ -246,7 +246,7 @@
     <string name="setup_start">Start</string>
     <string name="tut_skip">Skip</string>
     <string name="tut_welcome_title">Welcome to Star OS</string>
-    <string name="tut_welcome_body">Let\'s practise for a minute: first your hands, then a cube to play with. Press the button: touch it with your fingertip, pinch your thumb and finger, or press A.</string>
+    <string name="tut_welcome_body">First try the hand controls, then play with a cube. Point at the button and move your index finger forward a little, touch the button, or press A.</string>
     <string name="tut_btn_cube">Bring the cube</string>
     <string name="tut_btn_go">Let\'s go</string>
     <string name="tut_hands_title">Your hands do everything</string>
@@ -300,7 +300,7 @@
     <string name="hands_state_off">Off: using gaze, touch and the gamepad.</string>
     <string name="hands_state_no_camera">Needs the camera permission. Turn the switch on and it will ask.</string>
     <string name="hands_state_failed">The hand model did not start on your phone this time. Turn it off and on to try again.</string>
-    <string name="hands_state_seen">Your hand is seen now. Pinch thumb and index finger to press.</string>
+    <string name="hands_state_seen">Hand detected. Aim the white ring and move your index finger forward to press.</string>
     <string name="hands_state_looking">Looking for your hands… raise them in front of the camera, in good light.</string>
     <string name="hands_diag">Open camera: %1$s, %2$s · pictures a second: %3$d · hand seen a second: %4$d · %5$s · light: %6$d</string>
     <string name="hands_lift">The picture is dim: lifted %1$s times so your hand can be read</string>
@@ -341,13 +341,13 @@
     <string name="set_hand_shadow">Grey shadow</string>
     <string name="set_hand_real">Real hand</string>
     <string name="set_phone_apps">Phone apps</string>
-    <string name="demo_tap">Point and push your index forward = press</string>
+    <string name="demo_tap">Point and move your index finger forward to press</string>
     <string name="demo_scroll">Touch and drag with your fingertip, or pinch and move = scroll</string>
-    <string name="demo_size">Pinch with both hands and spread them = bigger</string>
-    <string name="demo_bin">Pinch a screen and bring it far down = close it</string>
+    <string name="demo_size">Spread both fists to enlarge the screen. Bring them together to move it farther away.</string>
+    <string name="demo_bin">Move the screen with one fist. Lower it into the bin to close it.</string>
     <string name="trash_drop">Bring it here to close it</string>
     <string name="trash_let_go">Let go to close it</string>
-    <string name="hands_press_hint">To press: put the white ring on it and push your index forward a little, or touch a near screen with your fingertip. To drag or scroll: pinch thumb and index and move your hand, or touch and drag.</string>
+    <string name="hands_press_hint">Aim the white ring and advance your index finger to press, then draw it back. Move the screen with one fist. Spread two fists to enlarge it or bring them together to move it farther away. Touch and drag or pinch and move to scroll.</string>
     <string name="set_phone_apps_sub">Show your phone\'s apps in Star OS. Off: only Star OS\'s apps, sites and games.</string>
     <string name="tut_btn_hands">Use your hands</string>
     <!-- SteamVR from the PC (ALVR) -->

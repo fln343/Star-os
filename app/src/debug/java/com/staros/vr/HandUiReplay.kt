@@ -49,6 +49,9 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
     private var scrolling = false
     private var dragged = 0
     private var resize = 0f
+    private var retreat = 0f
+    private var moved = 0f
+    private var handoffYaw = 0f
     private var resizing = false
     private val writer = object: TextTarget {
         override fun insert(text:String) { typed.append(text) }
@@ -63,7 +66,7 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
             root.removeView(host)
             if (keyboard) sys.keyboard.hide()
             Log.i("StarQa","ui done failures=${failures.size} cases=$failures clicks=$clicks " +
-                "rows=$rows long=$longPresses grab=$grabFrames profile=${input.response} slowDelivery=$slowDelivery unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
+                "rows=$rows long=$longPresses grab=$grabFrames profile=${input.response} slowDelivery=$slowDelivery unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged width=$resize distance=$retreat move=$moved keys=$typed expected=$expected")
             return
         }
         try { queue.removeFirst().invoke() }
@@ -95,6 +98,22 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
             h.points[8].set(at+Vec3(gap*.5f*sign,0f,0f))
         }
         return h
+    }
+
+    private fun point(u:Float,v:Float,press:Boolean,right:Boolean=true):HandPose {
+        val h=pose(u,v,false,right)
+        h.reach.fill(.92f)
+        h.reach[0]=1.74f
+        val at=panel.geometry.pointAt(u,v)
+        val tip=at*(.45f/-at.z)
+        h.points[8].set(tip)
+        h.points[4].set(tip+Vec3(if(right) -.07f else .07f,0f,0f))
+        if(press) for(j in 6..8) h.points[j].z-=.020f*(j-5)/3f
+        return h
+    }
+
+    private fun fist(u:Float,right:Boolean):HandPose = pose(u,.41f,true,right).also {
+        it.reach.fill(.82f)
     }
 
     private fun frame(vararg h: HandPose) {
@@ -141,12 +160,15 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
         scroll.addView(column)
         host.addView(scroll,FrameLayout.LayoutParams(800,500))
         router.gaze.active = false
-        hold(10)
-        repeat(5) { hold(7,true); hold(7) }
+        repeat(10) { add { frame(point(.5f,.5f,false)) } }
+        repeat(5) {
+            repeat(7) { add { frame(point(.5f,.5f,true)) } }
+            repeat(7) { add { frame(point(.5f,.5f,false)) } }
+        }
         add { verify(rows==List(5){2},"buttons=$rows"); target=clicks }
-        // Move focus between neighbours, including a left-hand pinch.
+        // Move focus between neighbours, including a left index press.
         for ((row,right) in listOf(1 to true, 3 to false, 2 to true)) {
-            for (i in 0..30) add { frame(pose(.5f,(row+.5f)/5f,i in 11..18,right)) }
+            for (i in 0..30) add { frame(point(.5f,(row+.5f)/5f,i in 11..18,right)) }
         }
         add {
             verify(rows.drop(target)==listOf(1,3,2),"neighbours=$rows")
@@ -158,8 +180,8 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
         hold(62,true)
         hold(9)
         add {
+            verify(longPresses==0 && clicks==target,"stationary-pinch")
             checkingHold=false
-            verify(longPresses==1 && clicks==target,"long-press")
         }
         repeat(22) { i -> add {
             val h=pose(.5f,.5f,true)
@@ -172,6 +194,14 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
             verify(grabFrames>0 && !desktop.held && clicks==target,"fist")
             panel=Panel(103,Panel.Kind.WINDOW,host,
                 PanelGeometry(width=.32f,distance=.42f,aspect=500f/800f))
+        }
+        // Long-press a real button by holding the fingertip on its surface.
+        repeat(12) { add { frame() } }
+        add { checkingHold=true }
+        repeat(94) { i -> add { frame(pose(.5f,.5f,false,depth=if(i in 10..81) .445f else .35f)) } }
+        add {
+            checkingHold=false
+            verify(longPresses==1 && clicks==target,"long-press")
         }
         // Contact with a real Android button. Jitter about the surface, retract,
         // then touch with the other hand. Only one click per approach.
@@ -225,6 +255,47 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int, private v
         add {
             verify(resize>1.8f,"resize=$resize")
             verify(clicks==target,"resize-click")
+            resizing=false
+        }
+        // Grab with one fist, add the other, spread, gather, release one
+        // hand and keep moving with the remaining fist. No intermediate taps.
+        repeat(24) { add { frame() } }
+        add {
+            desktop.target.width=1.5f
+            desktop.target.distance=1.5f
+            desktop.target.yaw=0f
+            resizing=true
+        }
+        repeat(30) { i -> add {
+            frame(fist(.52f+(i-15).coerceAtLeast(0)*.007f,true))
+            moved=maxOf(moved,kotlin.math.abs(desktop.target.yaw))
+        } }
+        add { verify(moved>.04f && desktop.held,"single-fist=$moved") }
+        repeat(68) { i -> add {
+            val offset=.12f+.007f*((i-22).coerceIn(0,15)-(i-40).coerceIn(0,19))
+            val l=fist(.5f-offset,false)
+            val r=fist(.5f+offset,true)
+            if(i%2==0) frame(l,r) else frame(r,l)
+            if(i==39) {
+                verify(desktop.target.width>2.1f,"spread=${desktop.target.width}")
+                resize=desktop.target.width
+            }
+            if(i==66) {
+                retreat=desktop.target.distance
+                verify(retreat>2.3f && desktop.target.width>=resize-.01f,"retreat=$retreat")
+                handoffYaw=desktop.target.yaw
+            }
+        } }
+        repeat(14) { add { frame(pose(.40f,.41f,false,false),fist(.592f,true)) } }
+        add {
+            verify(router.right.mode==Pointer.Mode.GRAB && desktop.held,"handoff")
+            verify(kotlin.math.abs(desktop.target.yaw-handoffYaw)<.015f,"handoff-jump")
+        }
+        repeat(15) { i -> add { frame(fist(.592f+i*.007f,true)) } }
+        add { verify(kotlin.math.abs(desktop.target.yaw-handoffYaw)>.04f,"resume-move") }
+        hold(12)
+        add {
+            verify(!desktop.held && target==clicks && extra==0,"fist-release")
             resizing=false
         }
         repeat(24) { add { frame() } }

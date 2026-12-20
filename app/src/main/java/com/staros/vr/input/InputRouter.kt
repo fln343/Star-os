@@ -56,6 +56,7 @@ class Pointer(val kind: Kind) {
     internal var wasPressed = false
     internal var capture: Panel? = null
     internal var downTime = 0L
+    internal var touchSent = false
     internal var pressX = 0f
     internal var pressY = 0f
     internal var lastX = 0f
@@ -93,6 +94,8 @@ class InputRouter internal constructor(
         const val HOVER_STILL_PX = 6f
         const val HOVER_STILL_SHARE = 0.012f
     }
+
+    private val fistZoom = FistZoom()
 
     val gaze = Pointer(Pointer.Kind.GAZE)
     val left = Pointer(Pointer.Kind.LEFT_HAND).apply { active = false }
@@ -142,9 +145,9 @@ class InputRouter internal constructor(
         // turn both wrists in (like bending a sheet) to curve it, out to flatten it.
         val l = left; val r = right
         val eye = gaze.origin
-        // Only pinching hands: two fingertips touching one screen (typing, two-finger taps) never resize it.
+        // Never combine a touch with a grab, or a fist with a pinch.
         if (l.observed && r.observed && l.sampleNs == r.sampleNs &&
-            l.pressed && r.pressed && !l.touching && !r.touching && l.capture != null && l.capture === r.capture &&
+            l.pressed && r.pressed && l.fist == r.fist && !l.touching && !r.touching && l.capture != null && l.capture === r.capture &&
             l.capture!!.kind != Panel.Kind.KEYBOARD) {
             val panel = l.capture!!
             val lp = l.pinchPoint; val rp = r.pinchPoint
@@ -158,12 +161,17 @@ class InputRouter internal constructor(
                     l.scaleStartWidth = panel.target.width; l.scaleStartSpan = maxOf(span, TwoHands.MIN_SPAN)
                     l.bendStartYaw = l.handTurn?.let { TwoHands.yawOf(it) } ?: Float.NaN
                     r.bendStartYaw = r.handTurn?.let { TwoHands.yawOf(it) } ?: Float.NaN
+                    if (l.fist) {
+                        onGrabCancel?.invoke()
+                        fistZoom.start(panel.target,span)
+                    }
                     l.bent = false
                     panel.held = true
                 }
                 // The window glides to the new size (Desktop eases it), so the hands' shake is smoothed out.
-                panel.target.width = TwoHands.width(l.scaleStartWidth, l.scaleStartSpan, span, panel.target.distance)
-                val turned = TwoHands.bend(l.handTurn, l.bendStartYaw, r.handTurn, r.bendStartYaw)
+                if (l.fist) fistZoom.update(panel.target,span)
+                else panel.target.width = TwoHands.width(l.scaleStartWidth, l.scaleStartSpan, span, panel.target.distance)
+                val turned = if (l.fist) null else TwoHands.bend(l.handTurn, l.bendStartYaw, r.handTurn, r.bendStartYaw)
                 if (turned != null && !l.bent) {
                     val curve = when {
                         turned > TwoHands.BEND_RAD && !panel.target.curved -> true
@@ -223,7 +231,8 @@ class InputRouter internal constructor(
         }
         val begun = p.pressesBegun
         val edge = PressEdge.of(p.pressed, p.wasPressed, begun, p.pressesSeen)
-        if (edge == PressEdge.Kind.PRESS || edge == PressEdge.Kind.TAP) p.lastPressMs = SystemClock.uptimeMillis()
+        if (edge == PressEdge.Kind.TAP || (edge == PressEdge.Kind.PRESS && (p.touching || p.kind == Pointer.Kind.GAZE)))
+            p.lastPressMs = SystemClock.uptimeMillis()
         when (edge) {
             PressEdge.Kind.PRESS -> press(p)
             PressEdge.Kind.HOLD -> if (p.capture != null) drag(p)
@@ -271,7 +280,11 @@ class InputRouter internal constructor(
     }
 
     private fun press(p: Pointer) {
-        val panel = p.hoverPanel ?: return
+        val other = if (p === left) right else left
+        val panel = p.hoverPanel ?: other.capture?.takeIf {
+            p.fist && other.fist && other.pressed && other.observed && other.sampleNs == p.sampleNs &&
+                it.grabbable && it.resizable && it.visible && !it.closing
+        } ?: return
         // A fist can only grab a movable window. It is never a fallback click on a key or dialog.
         if (p.fist && (!panel.grabbable || panel.kind == Panel.Kind.KEYBOARD)) return
         p.capture = panel
@@ -296,8 +309,17 @@ class InputRouter internal constructor(
             return
         }
         p.mode = Pointer.Mode.TOUCH
+        // A stationary pinch is not a button press. Defer its Android event
+        // until a real drag starts, so it cannot click or long-press on release.
+        p.touchSent = false
+        if (p.kind == Pointer.Kind.GAZE || p.touching || !p.pressed) sendDown(p,panel)
+    }
+
+    private fun sendDown(p: Pointer, panel: Panel) {
+        p.touchSent = true
         p.downTime = SystemClock.uptimeMillis()
         val host = panel.host; val dt = p.downTime
+        val x = p.pressX; val y = p.pressY
         post(Runnable { Injector.touch(host, MotionEvent.ACTION_DOWN, x, y, dt) })
     }
 
@@ -328,6 +350,7 @@ class InputRouter internal constructor(
                 val slop = maxOf(14f, panel.host.logicalW * 0.012f)
                 if (!p.moving && hypot(x - p.pressX, y - p.pressY) > slop) p.moving = true
                 if (p.moving && hypot(x - p.lastX, y - p.lastY) > 0.5f) {
+                    if (!p.touchSent) sendDown(p,panel)
                     p.lastX = x; p.lastY = y
                     val host = panel.host; val dt = p.downTime
                     post(Runnable { Injector.touch(host, MotionEvent.ACTION_MOVE, x, y, dt) })
@@ -343,6 +366,8 @@ class InputRouter internal constructor(
         if (panel != null) {
             when (p.mode) {
                 Pointer.Mode.TOUCH -> {
+                    if (!p.touchSent) { p.mode = Pointer.Mode.NONE; return }
+                    p.touchSent = false
                     val x = if (p.moving) p.lastX else p.pressX
                     val y = if (p.moving) p.lastY else p.pressY
                     val host = panel.host; val dt = p.downTime
@@ -368,7 +393,8 @@ class InputRouter internal constructor(
 
     private fun cancelTouch(p: Pointer) {
         val panel = p.capture ?: return
-        if (p.mode == Pointer.Mode.TOUCH) {
+        if (p.mode == Pointer.Mode.TOUCH && p.touchSent) {
+            p.touchSent = false
             val host = panel.host; val x = p.lastX; val y = p.lastY; val dt = p.downTime
             post(Runnable { Injector.touch(host, MotionEvent.ACTION_CANCEL, x, y, dt) })
         }

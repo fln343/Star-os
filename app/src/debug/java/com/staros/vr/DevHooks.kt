@@ -80,9 +80,12 @@ object DevHooks {
                     "right=${h.right} ageMs=${(now-h.timeNs)/1e6f} alpha=${h.alpha} tip=${h.points[8]}"
                 }
                 val p=sys.renderer.input.right
+                val home=sys.renderer.desktop.panels.firstOrNull { it.kind.name=="HOME" }
+                val target=home?.target
                 android.util.Log.i("StarQa","study page=${sys.home.page} panel=${p.hoverPanel?.kind} " +
                     "uv=${p.hoverU},${p.hoverV} touch=${p.touching} pressed=${p.pressed} " +
-                    "mode=${p.mode} last=${p.lastPressMs} $samples")
+                    "mode=${p.mode} last=${p.lastPressMs} yaw=${target?.yaw} pitch=${target?.pitch} " +
+                    "width=${target?.width} distance=${target?.distance} held=${home?.held} $samples")
             }
             i.getStringExtra("handFeed")?.let { path ->
                     handFeed(sys, path, i.getFloatExtra("feedX", 0.5f), i.getFloatExtra("feedY", 0.6f),

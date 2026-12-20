@@ -73,8 +73,10 @@ internal object HandStudy {
                 p[3] = Vec3(-.074f,.048f,-.016f)
                 p[4] = Vec3(-.094f,.061f,-.014f)
             }
-            "point","fist","thumb" -> {
-                if (pose != "point") fold(5,80f,98f,56f,-6f)
+            "point","poke","fist","thumb" -> {
+                // Advance the index alone. The palm and thumb are identical to "point".
+                if (pose == "poke") fold(5,15f,0f,0f)
+                else if (pose != "point") fold(5,80f,98f,56f,-6f)
                 fold(9,82f,98f,56f,-1f); fold(13,83f,96f,56f,6f); fold(17,85f,93f,56f,16f)
                 if (pose != "thumb") {
                     p[2] = Vec3(-.041f,.037f,-.029f)

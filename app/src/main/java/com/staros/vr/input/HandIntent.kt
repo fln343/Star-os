@@ -27,6 +27,10 @@ internal class HandIntent {
     var tapStart = 0L
         private set
     private val push = HandMath.PushPress()
+    private val index = IndexStroke()
+    var pointing = false
+        private set
+    val indexAim get() = if (action==Action.TAP && index.latched) index.aim else null
     private var profile = HandResponse.COMFORTABLE
     private var ready = false
     private var openFrames = 0
@@ -61,6 +65,8 @@ internal class HandIntent {
         initialFist = !neutralRequired
         requireOpen = neutralRequired
         pushLock = false
+        index.clear()
+        pointing = false
         releaseFrames = 0
         openSince = 0L
         clearCandidates()
@@ -119,7 +125,7 @@ internal class HandIntent {
     }
 
     fun update(p: HandPose, dir: Vec3, past: Float?, fast: Boolean, recovering: Boolean,
-               response: HandResponse = HandResponse.COMFORTABLE, approaching: Boolean = false): Action {
+               response: HandResponse = HandResponse.COMFORTABLE, approaching: Boolean = false, head: Vec3? = null): Action {
         // A settings change cannot turn a pending observation into a press.
         if (response != profile && !held && closeFrames == 0 && !pointArmed && !touchArmed) profile = response
         val now = p.timeNs
@@ -135,6 +141,8 @@ internal class HandIntent {
         val point = finger >= HandMath.Touch.POINTING && (curled || shorter >= 2)
         val fist = finger < 1.15f && curled && p.reach.all { it < 1.15f }
         val gap = p.pinchGap
+        pointing = point && gap > .032f
+        if (!pointing || fast || recovering || held) index.clear()
         val pinch = gap < .015f || (gap < .025f && finger < 1.65f)
 
         if (held) {
@@ -182,6 +190,10 @@ internal class HandIntent {
             if (++openFrames >= 2) { ready = true; requireOpen = false }
         } else openFrames = 0
 
+        if (index.latched && head != null) {
+            index.update(p,head,profile)
+            return action
+        }
         if (pushLock) {
             highDepth = maxOf(highDepth,p.rawDepth)
             if (!point || p.rawDepth < highDepth-.029f) pushLock = false
@@ -228,6 +240,14 @@ internal class HandIntent {
             } else contactSince = 0L
             priorPast = past
         } else { touchArmed = false; frontMost = 0f; contactSince = 0L; priorPast = -1f }
+
+        // A short poke does not require the entire palm to change depth. Direct
+        // surface contact still owns a hold or scroll when a surface is reached.
+        if (pointing && ready && head!=null && contactSince==0L &&
+            index.update(p,head,profile,touchArmed && past!=null && past>=-.075f)) {
+            tapStart=now
+            return tap(now)
+        }
 
         // An actual pointing pose must precede both a push and a bend/straighten.
         // Opening a resting fist, a palm reaching out, and a pointing finger swept sideways do not tap.

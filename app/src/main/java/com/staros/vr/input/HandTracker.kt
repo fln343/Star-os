@@ -193,13 +193,26 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
     // Stagger the two on that emulator only. Real devices start immediately.
     private val legacyEmulator = android.os.Build.VERSION.SDK_INT == 29 &&
         android.os.Build.HARDWARE in listOf("ranchu","goldfish")
+    @Volatile private var glFrames = 0
+    internal fun displayReady() {
+        if (legacyEmulator && glFrames<30) glFrames++
+    }
+
     @Synchronized fun start(preferGpu: Boolean = !legacyEmulator) {
         if (running) return
         val s = Session(HandlerThread("star-hands").also { it.start() })
         session = s
         running = true
         resetSource()
-        s.handler.postDelayed({
+        fun initialize() {
+            if (session !== s) return
+            // A fixed delay can still overlap a slow first GL startup on API
+            // 29 x86_64. Do not initialize the native graph while the first
+            // EGL surface is still being created. stop() invalidates the session.
+            if (legacyEmulator && glFrames<30) {
+                s.handler.postDelayed({ initialize() },100L)
+                return
+            }
             // An exception is recoverable here. A native driver abort is not. If the process
             // died in GPU initialization, use CPU on the next launch. Disk work runs only
             // at startup on the worker, never on the UI thread or on a camera frame.
@@ -218,7 +231,8 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 try { create(s, gpu) }
                 finally { if (gpu) preferences.edit().remove("gpu_pending").apply() }
             }
-        }, if (legacyEmulator) 750L else 0L)
+        }
+        s.handler.postDelayed({ initialize() }, if (legacyEmulator) 750L else 0L)
     }
 
     @Synchronized fun resetSource() {
