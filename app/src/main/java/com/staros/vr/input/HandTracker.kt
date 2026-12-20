@@ -29,15 +29,6 @@ class HandPose(val right: Boolean) {
     var rawDepth = 0.45f
     /** How solid it is drawn (0..1): it fades out when the camera loses it for a moment, and in when found. */
     var alpha = 1f
-    /** Rejoining after a tracking gap, not actual hand velocity. */
-    var recovering = false
-    /** A missed observation, distinct from a display frame between camera captures. */
-    var interrupted = false
-    /** Geometry can be rendered through uncertainty without granting input authority. */
-    var reliable = true
-    var quality = 1f
-    /** Changes after a missed or untrusted sample, even when it fell between two renders. */
-    var segment = 0L
     var captureMeasured = false
 }
 
@@ -47,40 +38,11 @@ class HandPose(val right: Boolean) {
  * Pictures come from the plain camera or ARCore (whichever owns the camera).
  */
 class HandTracker(private val context: Context, private val headAt: (Long, Quat, Vec3) -> Unit) {
-    /** Publish time, geometry and camera generation atomically to GL and streaming. */
-    class Sample(val poses: List<HandPose>, val timeNs: Long, val generation: Long)
-    @Volatile var sample = Sample(emptyList(),0L,0L)
+    /** Newest hands, replaced as a whole (read by the GL thread). */
+    @Volatile var latest: List<HandPose> = emptyList()
         private set
-    val latest get() = sample.poses
-    val latestTimeNs get() = sample.timeNs
-    @Volatile var droppedQuality = 0L
+    @Volatile var latestTimeNs = 0L
         private set
-    @Volatile var weakHands = 0L
-        private set
-    @Volatile var rawHands = 0L
-        private set
-    @Volatile var gapCount = 0L
-        private set
-    @Volatile var recovered = 0L
-        private set
-    @Volatile var recoveryMs = -1f
-        private set
-    @Volatile var missingFrames = 0L
-        private set
-    @Volatile var convertMs = 0f
-        private set
-    @Volatile var resolveMs = 0f
-        private set
-    @Volatile var copyMs = 0f
-        private set
-    @Volatile var lastCadenceMs = 0f
-        private set
-    @Volatile var fastUntil = 0L
-        private set
-    @Volatile var fallbackCount = 0L
-        private set
-    private var previousNs = 0L
-    private var lastUpright = -1
     @Volatile var running = false
         private set
     @Volatile var usingGpu = false
@@ -178,82 +140,27 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
         var source = -1L
         var orientation = -1
         var poses = HandResolver()
-        var stream = HandStream()
-        val delegate = DelegateHealth()
         var lastFound = 0L
     }
 
     @Volatile private var session: Session? = null
     private var source = 0L
     private var pacer = FramePacer()
-    private var clock = CaptureClock()
 
-    // On the Android 10 emulator, starting a native graph during GL
-    // initialization can abort in the allocator, even on the CPU delegate.
-    // Stagger the two on that emulator only. Real devices start immediately.
-    private val legacyEmulator = android.os.Build.VERSION.SDK_INT == 29 &&
-        android.os.Build.HARDWARE in listOf("ranchu","goldfish")
-    @Volatile private var glFrames = 0
-    internal fun displayReady() {
-        if (legacyEmulator && glFrames<30) glFrames++
-    }
-
-    @Synchronized fun start(preferGpu: Boolean = !legacyEmulator) {
+    @Synchronized fun start() {
         if (running) return
         val s = Session(HandlerThread("star-hands").also { it.start() })
         session = s
         running = true
         resetSource()
-        fun initialize() {
-            if (session !== s) return
-            // A fixed delay can still overlap a slow first GL startup on API
-            // 29 x86_64. Do not initialize the native graph while the first
-            // EGL surface is still being created. stop() invalidates the session.
-            if (legacyEmulator && glFrames<30) {
-                s.handler.postDelayed({ initialize() },100L)
-                return
-            }
-            // An exception is recoverable here. A native driver abort is not. If the process
-            // died in GPU initialization, use CPU on the next launch. Disk work runs only
-            // at startup on the worker, never on the UI thread or on a camera frame.
-            synchronized(modelLock) {
-                if (session !== s) return@synchronized
-                val preferences = context.getSharedPreferences("hand_runtime",Context.MODE_PRIVATE)
-                val previousAbort = preferences.getBoolean("gpu_pending",false)
-                if (previousAbort) {
-                    avoidGpu = true
-                    fallbackCount++
-                    preferences.edit().remove("gpu_pending").apply()
-                    Log.w(TAG,"previous GPU startup interrupted, using CPU this session")
-                }
-                val gpu = preferGpu && !avoidGpu
-                if (gpu) preferences.edit().putBoolean("gpu_pending",true).commit()
-                try { create(s, gpu) }
-                finally { if (gpu) preferences.edit().remove("gpu_pending").apply() }
-            }
-        }
-        s.handler.postDelayed({ initialize() }, if (legacyEmulator) 750L else 0L)
+        s.handler.post { create(s, gpu = true) }
     }
 
     @Synchronized fun resetSource() {
         source++
         pacer = FramePacer()
-        clock = CaptureClock()
-        sample = Sample(emptyList(), 0L, source)
-        previousNs = 0L
-        lastUpright = -1
-        fastUntil = 0L
-        gapCount = 0L
-        missingFrames = 0L
-        recovered = 0L
-        recoveryMs = -1f
-        rawHands = 0L
-        droppedQuality = 0L
-        weakHands = 0L
-        lastCadenceMs = 0f
-        convertMs = 0f
-        resolveMs = 0f
-        copyMs = 0f
+        latest = emptyList()
+        latestTimeNs = 0L
         lastSeenMs = 0L
         lastBrightMs = 0L
         brightness = -1
@@ -271,10 +178,8 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
         session = null
         resetSource()
         s.handler.post {
-            synchronized(modelLock) {
-                runCatching { s.model?.close() }
-                s.image?.close()
-            }
+            runCatching { s.model?.close() }
+            s.image?.close()
         }
         s.thread.quitSafely()
     }
@@ -296,9 +201,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 .setNumHands(2)
                 .setMinHandDetectionConfidence(0.5f)
                 .setMinHandPresenceConfidence(0.35f)
-                // Allow a current detection to compete with a drifting crop.
-                // Association of two estimates of one hand is resolved in HandSides.
-                .setMinTrackingConfidence(0.50f)
+                .setMinTrackingConfidence(0.35f)
                 .build()
             val model = HandLandmarker.createFromOptions(context, opts)
             synchronized(this) {
@@ -313,7 +216,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
             model.close()
         } catch (e: Throwable) {
             Log.w(TAG, "hand model (gpu=$gpu): ${e.message}")
-            if (gpu) { fallbackCount++; avoidGpu = true; create(s, false) } else synchronized(this) {
+            if (gpu) create(s, false) else synchronized(this) {
                 if (session === s) {
                     error = e.message ?: "hand model"
                     stop()
@@ -325,7 +228,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
     /** Avoid acquiring ARCore CPU images during model startup. */
     fun canAccept() = running && session?.model != null && !testFeed
 
-    @Synchronized fun offer(img: Image, upright: Int, hFov: Float, vFov: Float, realtime: Boolean, exposureNs: Long = 0L) {
+    fun offer(img: Image, upright: Int, hFov: Float, vFov: Float, realtime: Boolean) {
         try {
             if (testFeed) return
             val now = SystemClock.elapsedRealtimeNanos()
@@ -336,11 +239,8 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
             val y = planes[0]
             val u = planes[1]
             val v = planes[2]
-            if (u.rowStride != v.rowStride || u.pixelStride != v.pixelStride || y.pixelStride != 1) return
-            val mid = clock.capture(stamp,now,realtime,exposureNs)
-            if (mid <= 0L) { dropped++; return }
             offerPlanes(y.buffer, u.buffer, v.buffer, img.width, img.height, y.rowStride, u.rowStride,
-                u.pixelStride, upright, hFov, vFov, mid, measured, now)
+                u.pixelStride, upright, hFov, vFov, HeadHistory.captureTime(stamp, now, realtime), measured, now)
         } catch (e: Exception) {
             Log.w(TAG, "camera picture: ${e.message}")
         } finally {
@@ -356,22 +256,16 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                     measured: Boolean = false, receivedNs: Long = SystemClock.elapsedRealtimeNanos()): Boolean {
         val s = session ?: return false
         picturesIn++
-        if (!validYuv(w,ht,yRow,uvRow,uvPixel,y.remaining(),u.remaining(),v.remaining()) ||
-            upright !in 0..270 || upright%90 != 0 || hFov !in .05f..3.14f || vFov !in .05f..3.14f ||
-            timeNs !in 1L..receivedNs || receivedNs-timeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
-            dropped++
-            return false
-        }
-        if (lastUpright >= 0 && lastUpright != upright) resetSource()
-        lastUpright = upright
-        if (previousNs > 0 && timeNs > previousNs) lastCadenceMs = (timeNs-previousNs)/1e6f
-        previousNs = maxOf(previousNs,timeNs)
         val t = SystemClock.uptimeMillis()
         if (t - lastBrightMs > 400) {
             lastBrightMs = t
             HandMath.lumaStats(y, w, ht, yRow, stats)
             brightness = stats[0]
             spread = stats[1]
+        }
+        if (receivedNs - timeNs > HeadHistory.MAX_PICTURE_AGE_NS) {
+            dropped++
+            return false
         }
         if (s.model == null || !pacer.accept(timeNs, budget.rate)) {
             skipped++
@@ -394,7 +288,6 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
         frame.measured = measured
         frame.gain = HandMath.liftFor(brightness)
         frame.source = source
-        copyMs = (SystemClock.elapsedRealtimeNanos()-receivedNs)/1e6f
         if (s.queued) dropped++ else s.queued = s.handler.post { consume(s) }
         return s.queued
     }
@@ -414,7 +307,6 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
         }
         val model = s.model ?: return
         val start = SystemClock.elapsedRealtimeNanos()
-        var inferenceFault = false
         try {
             val step = budget.step(frame.width, frame.height, s.gpu)
             val turn = frame.upright % 180 != 0
@@ -435,18 +327,11 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
             val timestamp = maxOf(frame.timeNs / 1_000_000L, s.lastTimestamp + 1)
             s.lastTimestamp = timestamp
             val begin = SystemClock.elapsedRealtimeNanos()
-            val result = try {
-                model.detectForVideo(s.image!!, timestamp)
-            } catch (failure: Exception) {
-                inferenceFault = s.delegate.failed(s.gpu)
-                throw failure
-            }
-            s.delegate.completed()
+            val result = model.detectForVideo(s.image!!, timestamp)
             val end = SystemClock.elapsedRealtimeNanos()
             if (s.source != frame.source || s.orientation != frame.upright) {
                 s.orientation = frame.upright
                 s.poses = HandResolver()
-                s.stream = HandStream()
                 s.source = frame.source
                 s.lastFound = 0L
             }
@@ -460,11 +345,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 if (session !== s || source != frame.source) return
                 looked++
                 farHands += s.poses.rejected
-                convertMs = (begin-start)/1e6f
                 inferenceMs = (end - begin) / 1e6f
-                resolveMs = (done-end)/1e6f
-                rawHands += s.poses.rawCount
-                droppedQuality += s.poses.qualityDrops
                 frameAgeMs = if (frame.measured) (done - frame.timeNs) / 1e6f else -1f
                 queueMs = (start - frame.receivedNs) / 1e6f
                 budget.observe((done - start) / 1e6f)
@@ -480,18 +361,9 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                     interruptions++
                     s.lastFound = 0L
                 }
-                for (hand in hands) {
-                    hand.captureMeasured = frame.measured
-                    if (!hand.reliable) weakHands++
-                }
-                if (s.poses.motion > .65f && hands.isNotEmpty() && !testFeed)
-                    fastUntil = done + 420_000_000L
-                s.stream.record(hands,frame.timeNs)
-                gapCount = s.stream.dropouts
-                recovered = s.stream.recovered
-                missingFrames = s.stream.missedResults
-                recoveryMs = s.stream.lastRecoveryMs
-                sample = Sample(hands,frame.timeNs,frame.source)
+                for (hand in hands) hand.captureMeasured = frame.measured
+                latest = hands
+                latestTimeNs = frame.timeNs
                 error = null
             }
             onResultDebug?.invoke(hands)
@@ -503,17 +375,13 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
                 interruptions++
             }
             Log.w(TAG, "hands: ${e.message}")
-            if (inferenceFault) synchronized(modelLock) {
-                if (session === s) { fallbackCount++; avoidGpu = true; create(s, gpu = false) }
-            }
+            if (s.gpu) create(s, gpu = false)
         }
     }
 
     @Volatile var onResultDebug: ((List<HandPose>) -> Unit)? = null
 
     companion object {
-        private val modelLock = Any()
-        private var avoidGpu = false
         private const val TAG = "StarHands"
         const val MODEL = "hands/hand_landmarker.task"
         val CAMERA_IN_HEAD = Vec3(0f, 0f, -0.09f)

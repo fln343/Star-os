@@ -41,18 +41,9 @@ object DevHooks {
                 if (yaw != 0f) sys.tracker.turnYaw += Math.toRadians(yaw.toDouble()).toFloat()
                 val pitch = i.getFloatExtra("pitch", Float.NaN)
                 if (!pitch.isNaN()) sys.tracker.devPitch = Math.toRadians(pitch.toDouble()).toFloat()
-                if (i.getBooleanExtra("checkHands", false)) HandUiReplay(
-                    sys, i.getIntExtra("response",sys.settings.handResponse),
-                    i.getBooleanExtra("slowDelivery",false)
-                ).run()
-                if (i.hasExtra("handCeiling")) sys.hands.budget.ceiling = i.getIntExtra("handCeiling",30).coerceIn(10,30)
-                if (i.hasExtra("cpuOnly") && sys.hands.running) {
-                    sys.hands.stop()
-                    sys.hands.start(preferGpu = !i.getBooleanExtra("cpuOnly",false))
-                }
                 if (i.getBooleanExtra("stats", false)) sys.gl {
                 for (p in sys.renderer.desktop.panels) android.util.Log.i("StarDev",
-                    "${p.kind} draws=${p.host.draws} frames=${p.texture?.frames} pending=${p.next?.frames} error=${p.host.lastDrawError} tex=${p.texture?.width}x${p.texture?.height} scale=${p.scale} visible=${p.visible}")
+                    "${p.kind} draws=${p.host.draws} tex=${p.texture?.width}x${p.texture?.height} scale=${p.scale} visible=${p.visible}")
             }
             if (i.hasExtra("alvrtest")) {
                     val on = i.getBooleanExtra("alvrtest", false)
@@ -73,25 +64,17 @@ object DevHooks {
                         "result=${ch.game.result} moves=${ch.game.moveList().joinToString(" ")} " +
                         "hover=${ch.scene.hover.let { if (it < 0) "-" else com.staros.vr.chess.Position.squareName(it) }}")
                 }
-            if (i.hasExtra("hand")) HandStudy.set(sys, i)
-            if (i.getBooleanExtra("handSnapshot",false)) sys.gl {
-                val now = android.os.SystemClock.elapsedRealtimeNanos()
-                val samples = sys.renderer.handInput.visible.joinToString { h ->
-                    "right=${h.right} ageMs=${(now-h.timeNs)/1e6f} alpha=${h.alpha} tip=${h.points[8]}"
+            if (i.hasExtra("hand")) {
+                    val on = i.getIntExtra("hand", 0) != 0
+                    val pose = if (!on) null else devHand(sys, i.getBooleanExtra("pinch", false),
+                        i.getFloatExtra("handX", 0.1f), i.getFloatExtra("handY", -0.1f), i.getFloatExtra("handZ", -0.35f),
+                        i.getFloatExtra("handTilt", 30f))
+                    sys.gl { sys.renderer.handInput.devHands = pose?.let { listOf(it) } }
                 }
-                val p=sys.renderer.input.right
-                val home=sys.renderer.desktop.panels.firstOrNull { it.kind.name=="HOME" }
-                val target=home?.target
-                android.util.Log.i("StarQa","study page=${sys.home.page} panel=${p.hoverPanel?.kind} " +
-                    "uv=${p.hoverU},${p.hoverV} touch=${p.touching} pressed=${p.pressed} " +
-                    "mode=${p.mode} last=${p.lastPressMs} yaw=${target?.yaw} pitch=${target?.pitch} " +
-                    "width=${target?.width} distance=${target?.distance} held=${home?.held} $samples")
-            }
             i.getStringExtra("handFeed")?.let { path ->
                     handFeed(sys, path, i.getFloatExtra("feedX", 0.5f), i.getFloatExtra("feedY", 0.6f),
                         i.getFloatExtra("feedScale", 0.5f), i.getFloatExtra("feedGrow", 0f), i.getFloatExtra("feedMoveX", 0f),
-                        i.getIntExtra("feedMs", 4000).toLong(), i.getFloatExtra("feedTurn", 0f),
-                        i.getStringExtra("feedCase").orEmpty())
+                        i.getIntExtra("feedMs", 4000).toLong(), i.getFloatExtra("feedTurn", 0f))
                 }
             val fps = i.getIntExtra("bootframes", 0)
             if (fps > 0) Thread { bootFrames(sys.activity, fps) }.start()
@@ -125,6 +108,37 @@ object DevHooks {
     }
 
     /**
+     * An open right hand (palm toward the eyes, fingers up, leaning [tilt] degrees away), at ([x], [y], [z]) metres
+     * from the head in the head's frame, fixed in the room where the head is looking now.
+     */
+    private fun devHand(sys: StarSystem, pinch: Boolean, x: Float, y: Float, z: Float, tilt: Float): com.staros.vr.input.HandPose {
+        val p = floatArrayOf(
+            0f, 0f,
+            0.025f, 0.02f, 0.045f, 0.045f, 0.06f, 0.07f, 0.075f, 0.09f,
+            0.03f, 0.09f, 0.035f, 0.13f, 0.038f, 0.155f, 0.04f, 0.175f,
+            0.008f, 0.095f, 0.008f, 0.14f, 0.008f, 0.168f, 0.008f, 0.19f,
+            -0.013f, 0.09f, -0.016f, 0.13f, -0.018f, 0.155f, -0.02f, 0.175f,
+            -0.032f, 0.08f, -0.038f, 0.11f, -0.042f, 0.128f, -0.045f, 0.145f,
+        )
+        val local = Array(21) { com.staros.vr.vr.Vec3(p[it * 2], p[it * 2 + 1], 0f) }
+        if (pinch) {
+            // Index curls forward and the thumb tip meets it.
+            local[6] = com.staros.vr.vr.Vec3(0.04f, 0.12f, 0.02f)
+            local[7] = com.staros.vr.vr.Vec3(0.045f, 0.12f, 0.045f)
+            local[8] = com.staros.vr.vr.Vec3(0.05f, 0.105f, 0.055f)
+            local[3] = com.staros.vr.vr.Vec3(0.06f, 0.08f, 0.03f)
+            local[4] = com.staros.vr.vr.Vec3(0.055f, 0.1f, 0.05f)
+        }
+        val lean = com.staros.vr.vr.Quat.axisAngle(1f, 0f, 0f, -Math.toRadians(tilt.toDouble()).toFloat())
+        val q = sys.tracker.orientation()
+        val head = sys.renderer.headPosition
+        return com.staros.vr.input.HandPose(right = true).also { h ->
+            for (k in 0 until 21) h.points[k].set(head + q.rotate(com.staros.vr.vr.Vec3(x, y, z) + lean.rotate(local[k])))
+            h.pinchGap = if (pinch) 0.01f else 0.1f
+        }
+    }
+
+    /**
      * Real hand photos through the same path as camera pictures: drawn into a 640x480 picture where
      * the person would see them (upright), turned the way the back camera's sensor delivers it, made
      * YUV 4:2:0 like the camera's, and given to hand tracking with the real turn and angle of view.
@@ -134,18 +148,16 @@ object DevHooks {
      * [grow] = scale change per second (coming closer), [moveX] = x change per second.
      */
     private fun handFeed(sys: StarSystem, path: String, x: Float, y: Float, scale: Float, grow: Float, moveX: Float,
-                         ms: Long, turnDeg: Float, trial: String) {
+                         ms: Long, turnDeg: Float) {
         val photo = android.graphics.BitmapFactory.decodeFile(path) ?: run { android.util.Log.w("StarDev", "no photo $path"); return }
         val hands = sys.hands
-        if (hands.testFeed) return
         val sensor = if (sys.camera.running) sys.camera.sensorOrientation else com.staros.vr.vr.CameraFeed.backSensorOrientation(sys.activity)
         val up = com.staros.vr.vr.CameraFeed.uprightDegrees(sensor, sys.renderer.displayDegrees)
         val hFov = sys.camera.imageHFov; val vFov = sys.camera.imageVFov
         android.util.Log.i("StarDev", "feed $path sensor=$sensor display=${sys.renderer.displayDegrees} upright=$up " +
             "fov=${Math.toDegrees(hFov.toDouble()).toInt()}x${Math.toDegrees(vFov.toDouble()).toInt()} running=${hands.running}")
         hands.testFeed = true
-        val bench = if (trial.isEmpty()) null else OpticalReplay(sys,trial,hFov)
-        hands.onResultDebug = if (bench != null) bench::record else { out ->
+        hands.onResultDebug = { out ->
             val q = sys.tracker.orientation(); val head = sys.renderer.headPosition
             val inv = q.conjugate()
             val txt = out.joinToString(" | ") { h ->
@@ -156,7 +168,6 @@ object DevHooks {
             android.util.Log.i("StarDev", "hands: ${if (out.isEmpty()) "none" else txt}")
         }
         Thread {
-            try {
             val turned = up == 90 || up == 270
             val uw = if (turned) 480 else 640; val uh = if (turned) 640 else 480
             val upright = android.graphics.Bitmap.createBitmap(uw, uh, android.graphics.Bitmap.Config.ARGB_8888)
@@ -164,72 +175,41 @@ object DevHooks {
             val cu = android.graphics.Canvas(upright); val cs = android.graphics.Canvas(sensorBm)
             val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
             val px = IntArray(640 * 480)
-            val yPlane = ByteArray(640 * 480)
-            val u = ByteArray(320 * 240)
-            val v = ByteArray(320 * 240)
-            val yb = java.nio.ByteBuffer.wrap(yPlane)
-            val ub = java.nio.ByteBuffer.wrap(u)
-            val vb = java.nio.ByteBuffer.wrap(v)
-            var generationNs = 0L
-            var generated = 0
+            val yb = java.nio.ByteBuffer.allocateDirect(640 * 480); val ub = java.nio.ByteBuffer.allocateDirect(320 * 240)
+            val vb = java.nio.ByteBuffer.allocateDirect(320 * 240)
             val start = android.os.SystemClock.uptimeMillis()
             var sent = 0
             while (android.os.SystemClock.uptimeMillis() - start < ms) {
-                val frameMs = android.os.SystemClock.uptimeMillis()
-                val t = (frameMs - start) / 1000f
-                val stamp = android.os.SystemClock.elapsedRealtimeNanos()
+                val t = (android.os.SystemClock.uptimeMillis() - start) / 1000f
                 cu.drawColor(0xFF8A8F96.toInt())
-                val hgt = uh * (scale + grow * t) * (bench?.zoom(t) ?: 1f)
+                val hgt = uh * (scale + grow * t)
                 val wid = hgt * photo.width / photo.height
-                val cx = uw * (x + moveX * t + (bench?.offset(t) ?: 0f)); val cy = uh * y
-                val angle = turnDeg+(bench?.angle(t) ?: 0f)
-                cu.save(); cu.rotate(angle, cx, cy)
+                val cx = uw * (x + moveX * t); val cy = uh * y
+                cu.save(); cu.rotate(turnDeg, cx, cy)
                 cu.drawBitmap(photo, null, android.graphics.RectF(cx - wid / 2, cy - hgt / 2, cx + wid / 2, cy + hgt / 2), paint)
                 cu.restore()
-                bench?.mask(cu,cx,cy,wid,hgt,t)
                 // The sensor's picture is the upright one turned back (counter-clockwise by "up").
                 cs.save()
                 cs.translate(320f, 240f); cs.rotate(-up.toFloat()); cs.translate(-uw / 2f, -uh / 2f)
                 cs.drawBitmap(upright, 0f, 0f, null)
                 cs.restore()
                 sensorBm.getPixels(px, 0, 640, 0, 0, 640, 480)
-                bench?.blur(px,t)
-                // Avoid hundreds of thousands of per-byte calls into a direct
-                // buffer on emulators. Time this work as part of capture age.
-                var luma = 0
-                var chroma = 0
+                yb.clear(); ub.clear(); vb.clear()
                 for (r in 0 until 480) for (c in 0 until 640) {
                     val p = px[r * 640 + c]
                     val R = (p shr 16) and 255; val G = (p shr 8) and 255; val B = p and 255
-                    yPlane[luma++] = (0.299f * R + 0.587f * G + 0.114f * B).toInt().coerceIn(0, 255).toByte()
+                    yb.put((0.299f * R + 0.587f * G + 0.114f * B).toInt().coerceIn(0, 255).toByte())
                     if (r % 2 == 0 && c % 2 == 0) {
-                        u[chroma] = (-0.169f * R - 0.331f * G + 0.5f * B + 128f).toInt().coerceIn(0, 255).toByte()
-                        v[chroma++] = (0.5f * R - 0.419f * G - 0.081f * B + 128f).toInt().coerceIn(0, 255).toByte()
+                        ub.put((-0.169f * R - 0.331f * G + 0.5f * B + 128f).toInt().coerceIn(0, 255).toByte())
+                        vb.put((0.5f * R - 0.419f * G - 0.081f * B + 128f).toInt().coerceIn(0, 255).toByte())
                     }
                 }
-                yb.rewind(); ub.rewind(); vb.rewind()
-                generationNs += android.os.SystemClock.elapsedRealtimeNanos()-stamp
-                generated++
-                if (bench == null) {
-                    if (hands.offerPlanes(yb, ub, vb, 640, 480, 640, 320, 1, up, hFov, vFov)) sent++
-                    Thread.sleep(60)
-                } else {
-                    bench.offered(stamp,t)
-                    if (hands.offerPlanes(yb,ub,vb,640,480,640,320,1,up,hFov,vFov,stamp,true)) sent++
-                    val interval = if (trial=="sparse") 80L else 33L
-                    Thread.sleep((interval-(android.os.SystemClock.uptimeMillis()-frameMs)).coerceAtLeast(1L))
-                }
+                yb.flip(); ub.flip(); vb.flip()
+                if (hands.offerPlanes(yb, ub, vb, 640, 480, 640, 320, 1, up, hFov, vFov)) sent++
+                Thread.sleep(60)
             }
-            Thread.sleep(150L)
-            android.util.Log.i("StarQa","generation case=$trial meanMs=${generationNs / 1e6f / generated.coerceAtLeast(1)}")
-            bench?.report(sent)
             android.util.Log.i("StarDev", "feed done, pictures taken: $sent")
-            } finally {
-                hands.onResultDebug = null
-                hands.testFeed = false
-                bench?.buttons?.finish()
-                photo.recycle()
-            }
+            hands.testFeed = false
         }.start()
     }
 

@@ -18,7 +18,6 @@ internal data class RearCamera(
     val fps: Pair<Int, Int>?,
     val autofocus: Boolean,
     val characteristics: CameraCharacteristics,
-    val economicalFps: Pair<Int,Int>? = null,
 ) {
     fun fov(size: Size): Pair<Float, Float> {
         val physical = characteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
@@ -35,21 +34,6 @@ internal data class RearCamera(
                 abs(it.first - 640) + abs(it.second - 480) + abs(it.first - it.second * 4 / 3) / 2
             }
 
-        // Some devices list a preferred size limited to 15 Hz alongside a
-        // comparable 30 Hz stream. Do not upsize, or assume missing metadata.
-        internal fun motionSizes(sizes: List<Pair<Int, Int>>, preview: Boolean,
-                                 duration: (Pair<Int, Int>) -> Long): List<Pair<Int, Int>> {
-            if (sizes.isEmpty()) return sizes
-            val chosen = if (preview) CameraFeed.choosePreview(sizes) else imageSize(sizes) ?: return sizes
-            if (duration(chosen) <= 34_000_000L) return sizes
-            val fast = sizes.filter {
-                it.first in (if (preview) 640 else 480)..chosen.first &&
-                    it.second >= 320 && it.second <= chosen.second &&
-                    duration(it) in 1L..34_000_000L
-            }
-            return fast.ifEmpty { sizes }
-        }
-
         fun inspect(manager: CameraManager, id: String, images: Boolean): RearCamera? {
             val ch = manager.getCameraCharacteristics(id)
             if (ch.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) return null
@@ -57,18 +41,10 @@ internal data class RearCamera(
             val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return null
             val previews = map.getOutputSizes(SurfaceTexture::class.java) ?: return null
             if (previews.isEmpty()) return null
-            val previewSizes = previews.map { it.width to it.height }
-            val choices = if (!images) previewSizes else motionSizes(previewSizes,true) { (w,h) ->
-                runCatching { map.getOutputMinFrameDuration(SurfaceTexture::class.java, Size(w,h)) }.getOrDefault(0L)
-            }
-            val (w, h) = CameraFeed.choosePreview(choices)
+            val (w, h) = CameraFeed.choosePreview(previews.map { it.width to it.height })
             val preview = Size(w, h)
-            val yuv = if (images) {
-                val sizes = map.getOutputSizes(ImageFormat.YUV_420_888).orEmpty().map { it.width to it.height }
-                imageSize(motionSizes(sizes,false) { (width,height) ->
-                    runCatching { map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, Size(width,height)) }.getOrDefault(0L)
-                })?.let { Size(it.first, it.second) }
-            } else null
+            val yuv = if (images) imageSize(map.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+                .map { it.width to it.height })?.let { Size(it.first, it.second) } else null
             val duration = runCatching {
                 val previewNs = map.getOutputMinFrameDuration(SurfaceTexture::class.java, preview)
                 val yuvNs = if (yuv == null) 0L else map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, yuv)
@@ -81,8 +57,7 @@ internal data class RearCamera(
                 ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
             val realtime = ch.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
                 CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
-            return RearCamera(id, orientation, realtime, preview, yuv, CameraFeed.pickFps(ranges), af, ch,
-                CameraFeed.pickFps(ranges.filter { it.second <= 30 }))
+            return RearCamera(id, orientation, realtime, preview, yuv, CameraFeed.pickFps(ranges), af, ch)
         }
 
         fun candidates(manager: CameraManager, images: Boolean): List<RearCamera> =

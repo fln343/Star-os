@@ -89,13 +89,6 @@ class VrRenderer(
     var screen = ScreenGeometry(2400, 1080, 150f, 68f)
     @Volatile var fps = 0f
     @Volatile var frameMs = 0f
-    /** CPU elapsed time, not GPU completion or scan-out. */
-    @Volatile var handInputMs = 0f
-        private set
-    @Volatile var skinMs = 0f
-        private set
-    @Volatile var routingMs = 0f
-        private set
     @Volatile var headPose = Quat()
         private set
     val headPosition = Vec3()
@@ -123,7 +116,6 @@ class VrRenderer(
     /** Camera hand tracking (null when off) and how hands look: 0 ghost, 1 solid, 2 robot, 3 grey shadow. */
     @Volatile var hands: com.staros.vr.input.HandTracker? = null
     @Volatile var handStyle = 0
-    @Volatile var handResponse = com.staros.vr.input.HandResponse.COMFORTABLE
     lateinit var handInput: com.staros.vr.input.HandInput
         private set
     /** 0 inside the play area .. 1 at its edge. */
@@ -343,19 +335,10 @@ class VrRenderer(
         // The SteamVR picture covers the windows: hands and gaze go to the game, not to hidden windows.
         // An open palm held longer than usual still brings Star OS back.
         val covering = streamTex != null && stream?.showWindows != true
-        handInput.response = handResponse
         handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
-        val inputBegin = System.nanoTime()
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
-        val skinBegin = System.nanoTime()
         buildShadowHands()
-        val routeBegin = System.nanoTime()
-        if (!covering) input.update() else input.suspendHands()
-        // Sample feedback once so both eyes see the same transition.
-        feedbackTimeMs = android.os.SystemClock.uptimeMillis()
-        handInputMs = (skinBegin-inputBegin)/1e6f
-        skinMs = (routeBegin-skinBegin)/1e6f
-        routingMs = (System.nanoTime()-routeBegin)/1e6f
+        if (!covering) input.update()
         streamTex = try {
             stream?.glFrame(q, headPosition, floorY, fovs, settings.ipdMm)
         } catch (t: Throwable) {
@@ -382,7 +365,6 @@ class VrRenderer(
             meshes[e]!!.draw()
         }
         handInput.visible.maxByOrNull { it.timeNs }?.let { hands?.rendered(it.timeNs, it.captureMeasured) }
-        hands?.displayReady()
         frameMs = (System.nanoTime() - now) / 1e6f
     }
 
@@ -603,16 +585,11 @@ class VrRenderer(
             model.bones(h.points, null, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f))
             handRight[handsBuilt] = h.right
             handAlpha[handsBuilt] = h.alpha
-            // Latched objects keep their grip through a gap, but a suspended
-            // screen press must not continue to signal successful contact.
-            val feedback = !h.interrupted && !h.recovering
-            handHolding[handsBuilt] = ptr.pressed && (feedback || ptr.fist)
+            handHolding[handsBuilt] = ptr.pressed
             // The fingertip lights up near a screen and when it touches; the pinching fingertips while they hold.
             val g = handGlow[handsBuilt]
             val tip = h.points[com.staros.vr.input.HandMath.INDEX_TIP]
-            if (!feedback) {
-                g[3] = 0f
-            } else if (ptr.touchGlow > 0f) {
+            if (ptr.touchGlow > 0f) {
                 g[0] = tip.x; g[1] = tip.y; g[2] = tip.z; g[3] = ptr.touchGlow
             } else if (ptr.pressed && !ptr.fist) {
                 val th = h.points[com.staros.vr.input.HandMath.THUMB_TIP]
@@ -772,8 +749,6 @@ class VrRenderer(
         return android.os.SystemClock.uptimeMillis() - input.gaze.lastPressMs < GAZE_DOT_MS
     }
 
-    private var feedbackTimeMs = 0L
-
     private fun drawPointers(eye: Vec3) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -801,10 +776,10 @@ class VrRenderer(
         }
         // A blue ring between the fingers while they pinch (or at the fingertip while it touches), and for a moment
         // after a tap: you see that it was felt.
+        val nowMs = android.os.SystemClock.uptimeMillis()
         for (p in input.pointers) {
-            val tapped = p.lastPressMs > 0L && feedbackTimeMs - p.lastPressMs in 0L until TAP_RING_MS
+            val tapped = nowMs - p.lastPressMs < TAP_RING_MS
             if (p.kind == Pointer.Kind.GAZE || !p.active || p.fist || !(p.pressed || tapped)) continue
-            if (p.mode == Pointer.Mode.TOUCH && !p.touching && !p.touchSent && !tapped) continue
             val at = p.pinchPoint ?: continue
             val look = at - eye
             Mat4.trs(model, at, Quat.lookRotation(look.normalized()), PINCH_RING_M, PINCH_RING_M, PINCH_RING_M)

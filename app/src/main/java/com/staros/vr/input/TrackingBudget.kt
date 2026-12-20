@@ -45,20 +45,13 @@ class FramePacer {
     private var dueNs = 0L
     private var lastNs = 0L
 
-    private var previousInterval = 0L
+    fun ready(timeNs: Long) = timeNs > lastNs && timeNs >= dueNs - 3_000_000L
 
     fun accept(timeNs: Long, rate: Int): Boolean {
-        if (timeNs <= lastNs || rate <= 0) return false
+        if (!ready(timeNs)) return false
         val interval = 1_000_000_000L / rate
-        if (previousInterval != interval) {
-            previousInterval = interval
-            dueNs = if (lastNs == 0L) timeNs else lastNs+interval
-        }
-        val early = minOf(10_000_000L, interval / 4)
-        if (timeNs < dueNs - early || (lastNs > 0 && timeNs-lastNs < interval/2)) return false
-        // Absorb normal delivery jitter. Resync to the next real capture after a missing
-        // frame instead of accepting a burst of catch-up images.
-        dueNs = (if (timeNs-dueNs > interval*3/4) timeNs else dueNs) + interval
+        dueNs = maxOf(timeNs - interval / 2, dueNs) + interval
+        if (lastNs == 0L || timeNs - lastNs > interval * 2) dueNs = timeNs + interval
         lastNs = timeNs
         return true
     }

@@ -202,14 +202,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         renderer.camera = camera
         renderer.ar = ar
         renderer.handStyle = settings.handStyle
-        renderer.handResponse = com.staros.vr.input.HandResponse.from(settings.handResponse)
         renderer.onPalmUp = { main.post { onPalmUp() } }
-        camera.motionHint = { !hands.testFeed && SystemClock.elapsedRealtimeNanos() < hands.fastUntil }
-        camera.frameLuma = { hands.brightness }
-        camera.economical = { hands.budget.pressure || hands.budget.ceiling <= 15 }
-        camera.imageListener = { img, exposureNs ->
+        camera.imageListener = { img ->
             hands.offer(img, cameraUpright(camera.sensorOrientation),
-                camera.imageHFov, camera.imageVFov, camera.realtime,exposureNs)
+                camera.imageHFov, camera.imageVFov, camera.realtime)
         }
         renderer.boundaryOn = settings.boundaryOn
         renderer.cameraTurn = settings.cameraTurn
@@ -229,11 +225,6 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
             input.onGaze = { p, x, y -> dwell(p, x, y) }
             input.onGrabMove = { p -> trashMove(p) }
             input.onGrabEnd = { p -> trashEnd(p) }
-            input.onGrabCancel = {
-                binUp = false
-                binOver = false
-                bin?.window?.panel?.visible = false
-            }
         }
         // Rare: the GPU dropped the GL context. Start over cleanly rather than show an empty world.
         renderer.onContextLost = { main.post { if (!activity.isFinishing) activity.recreate() } }
@@ -622,8 +613,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         lastResults = count
         if (!settings.sixDof && !handsWantCamera && !camera.running) return
         val id = ar.activeId ?: camera.activeId
-        val sample = hands.sample
-        val age = if (sample.timeNs > 0L) (SystemClock.elapsedRealtimeNanos() - sample.timeNs) / 1e6f else -1f
+        val age = if (hands.latestTimeNs > 0L) (SystemClock.elapsedRealtimeNanos() - hands.latestTimeNs) / 1e6f else -1f
         val facing = when (openCameraFacing()) { 1 -> "BACK"; 0 -> "FRONT"; else -> "unknown" }
         val owner = when { ar.running -> ar.mode.name; camera.running -> "CAMERA2"; else -> "OFF" }
         val p = renderer.headPosition
@@ -631,17 +621,10 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         android.util.Log.i("StarTracking", "owner=$owner id=$id facing=$facing sensor=${tracker.quality} " +
             "ar=$arStatus/${ar.state} reason=${ar.failure ?: ar.error ?: camera.error} " +
             "position=${renderer.positionTracked} xyz=${p.x},${p.y},${p.z} quaternion=${q.x},${q.y},${q.z},${q.w} " +
-            "arLoss=${ar.interruptions} hands=${if (age in 0f..220f) sample.poses.size else 0} resultAgeMs=$age hz=$hz target=${hands.budget.rate} " +
+            "arLoss=${ar.interruptions} hands=${if (age in 0f..220f) hands.latest.size else 0} resultAgeMs=$age hz=$hz target=${hands.budget.rate} " +
             "gpu=${hands.usingGpu} input=${hands.inputSize} inferenceMs=${hands.inferenceMs} " +
             "workMs=${hands.budget.processingMs} queueMs=${hands.queueMs} ageMs=${hands.frameAgeMs} firstRenderMs=${hands.firstRenderMs} " +
             "dropped=${hands.dropped} skipped=${hands.skipped} handLoss=${hands.interruptions} " +
-            "captureMs=${camera.sensorMs} exposureMs=${camera.exposureMs} iso=${camera.iso} ae=${camera.aeBias} " +
-            "luma=${hands.brightness} periodMs=${hands.lastCadenceMs} copyMs=${hands.copyMs} " +
-            "convertMs=${hands.convertMs} resolveMs=${hands.resolveMs} raw=${hands.rawHands} " +
-            "far=${hands.farHands} rejected=${hands.droppedQuality} weak=${hands.weakHands} " +
-            "gaps=${hands.gapCount} missed=${hands.missingFrames} recovered=${hands.recovered} " +
-            "recoveryMs=${hands.recoveryMs} fallbacks=${hands.fallbackCount} " +
-            "filterMs=${renderer.handInputMs} skinMs=${renderer.skinMs} routeMs=${renderer.routingMs} " +
             "pressure=${hands.budget.pressure} renderMs=${renderer.frameMs} fps=${renderer.fps}")
     }
 

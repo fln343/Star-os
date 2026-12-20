@@ -128,10 +128,7 @@ class RobotScene(
             val s = hands[if (h.right) 1 else 0]
             val ptr = if (h.right) right else left
             val palm = HandMath.palmCentre(h.points)
-            val uncertain = h.recovering || h.interrupted
-            if (!s.seen || uncertain) {
-                s.vel.x = 0f; s.vel.y = 0f; s.vel.z = 0f
-            } else {
+            if (s.seen) {
                 val k = 0.55f
                 s.vel.x += ((palm.x - s.last.x) / step - s.vel.x) * k
                 s.vel.y += ((palm.y - s.last.y) / step - s.vel.y) * k
@@ -141,12 +138,11 @@ class RobotScene(
             val side = if (h.right) 1 else 0
             // The sword: a closed hand (or a pinch) on its grip takes it; held, it follows the fist.
             if (sword.heldBy == side) {
-                if (uncertain) bladeSeen = false
                 holdSword(h, ptr.pressed, s.vel, step)
                 s.wasPressed = ptr.pressed
                 continue
             }
-            if (!uncertain && h.reliable && ptr.pressed && !s.wasPressed && !ptr.touching && s.holding < 0 && sword.heldBy < 0 &&
+            if (ptr.pressed && !s.wasPressed && !ptr.touching && s.holding < 0 && sword.heldBy < 0 &&
                 sword.gripDistance(palm) < SWORD_REACH) {
                 sword.take(side)
                 holdSword(h, true, s.vel, step)
@@ -155,7 +151,7 @@ class RobotScene(
             }
             // Grab: a pinch or a closed hand on it takes the part under it; letting go throws it.
             val grabAt = if (ptr.fist) palm else (ptr.pinchPoint ?: palm)
-            if (!uncertain && h.reliable && ptr.pressed && !ptr.touching && !s.wasPressed && s.holding < 0) s.holding = body.nearest(grabAt, GRAB_REACH)
+            if (ptr.pressed && !ptr.touching && !s.wasPressed && s.holding < 0) s.holding = body.nearest(grabAt, GRAB_REACH)
             if (!ptr.pressed && s.holding >= 0) { s.holding = -1; body.release() }
             s.wasPressed = ptr.pressed
             if (s.holding >= 0) { body.hold(s.holding, grabAt); continue }
@@ -183,7 +179,6 @@ class RobotScene(
         for (side in 0..1) if (shown.none { (if (it.right) 1 else 0) == side }) {
             val s = hands[side]
             s.seen = false
-            s.wasPressed = false
             if (s.holding >= 0) { s.holding = -1; body.release() }
             if (sword.heldBy == side) sword.lost(s.vel, step)
         }
@@ -222,10 +217,7 @@ class RobotScene(
         val base = sword.base(); val tip = sword.tip()
         val moving = sword.state == Sword.State.HELD || sword.state == Sword.State.DROPPED
         if (!moving) { bladeSeen = false; return }
-        if (!bladeSeen) {
-            tipVel.x = 0f; tipVel.y = 0f; tipVel.z = 0f
-            lastBase.set(base); lastTip.set(tip); bladeSeen = true; return
-        }
+        if (!bladeSeen) { lastBase.set(base); lastTip.set(tip); bladeSeen = true; return }
         val k = 0.6f
         tipVel.x += ((tip.x - lastTip.x) / dt - tipVel.x) * k
         tipVel.y += ((tip.y - lastTip.y) / dt - tipVel.y) * k

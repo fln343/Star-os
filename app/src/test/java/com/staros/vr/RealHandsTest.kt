@@ -39,32 +39,6 @@ class RealHandsTest {
             floatArrayOf(0.0675f, 0.0311f, 0.0552f, 0.0632f, -0.0038f, 0.0209f, 0.0547f, -0.0387f, 0.0109f, 0.0355f, -0.0685f, 0.0026f, 0.0192f, -0.0872f, 0.0068f, 0.0045f, -0.0276f, -0.0043f, -0.0031f, -0.0241f, -0.0340f, 0.0080f, -0.0189f, -0.0327f, 0.0255f, -0.0145f, -0.0045f, -0.0045f, -0.0040f, 0.0025f, -0.0108f, -0.0031f, -0.0362f, 0.0167f, 0.0030f, -0.0362f, 0.0199f, -0.0033f, 0.0043f, -0.0057f, 0.0171f, 0.0037f, -0.0105f, 0.0173f, -0.0288f, 0.0147f, 0.0194f, -0.0262f, 0.0212f, 0.0142f, 0.0012f, 0.0011f, 0.0436f, 0.0068f, -0.0102f, 0.0389f, -0.0156f, 0.0072f, 0.0361f, -0.0287f, 0.0130f, 0.0391f, -0.0125f)),
     )
 
-    @Test fun allRealHandsMeetTheStrictInputGateAndAnOccludedTipCannotClick() {
-        for (h in hands) {
-            val quality = com.staros.vr.input.HandConfidence.score(h.img,h.world)
-            assertTrue("${h.photo} q=$quality", quality >= com.staros.vr.input.HandConfidence.INPUT)
-            val occluded = h.img.copyOf()
-            occluded[16] = -.01f
-            assertTrue(com.staros.vr.input.HandConfidence.score(occluded,h.world) < com.staros.vr.input.HandConfidence.ENTER)
-            assertEquals(0f,com.staros.vr.input.HandConfidence.score(h.img,FloatArray(63)),0f)
-            occluded[0] = Float.NaN
-            assertEquals(0f,com.staros.vr.input.HandConfidence.score(occluded,h.world),0f)
-        }
-    }
-
-    @Test fun projectedKnucklesRescueNarrowMetricPalmInVideoTracking() {
-        val h = hands.first()
-        val world = h.world.copyOf()
-        for (d in 0..2) world[5*3+d] = world[17*3+d]
-        world[5*3] += .018f
-        assertTrue(com.staros.vr.input.HandConfidence.score(h.img,world) >= com.staros.vr.input.HandConfidence.INPUT)
-        val image = h.img.copyOf()
-        image[10] = image[34]
-        image[11] = image[35]
-        for (d in 0..2) world[5*3+d] = world[17*3+d]
-        assertEquals(0f,com.staros.vr.input.HandConfidence.score(image,world),0f)
-    }
-
     private fun palm(h: Real): Vec3 {
         val pts = Array(HandMath.COUNT) { Vec3() }
         HandMath.handPoints(h.img, h.world, (66 * PI / 180).toFloat(), (51 * PI / 180).toFloat(), pts)
