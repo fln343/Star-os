@@ -153,6 +153,25 @@ class TrackingContinuityTest {
         assertEquals(setOf(0,1),match(335,true).toSet())
     }
 
+    @Test fun aMovingCropCannotSpawnASecondHandFromTwoAmbiguousMatches() {
+        val tracks=HandSides.Tracks()
+        fun frame(i:Int, pair:Boolean=false, opposite:Boolean=false): IntArray {
+            val x = when(i) { 0 -> -.2f; 1 -> -.1f; 2 -> 0f; 3 -> .09f; else -> .16f }
+            val h=pose(i*80,x=x,depth=.76f)
+            if (!pair) return tracks.match(listOf(h.points),listOf(true),h.timeNs)
+            val other=pose(i*80,x=x-.057f,depth=.67f,right=!opposite)
+            return tracks.match(listOf(other.points,h.points),listOf(i%2==0 && !opposite,true),
+                h.timeNs,floatArrayOf(1f,1f),floatArrayOf(.65f,.99f))
+        }
+        assertArrayEquals(intArrayOf(1),frame(0))
+        assertArrayEquals(intArrayOf(1),frame(1))
+        assertArrayEquals(intArrayOf(-1,1),frame(2,true))
+        assertArrayEquals(intArrayOf(-1,1),frame(3,true))
+        assertArrayEquals(intArrayOf(1),frame(4))
+        assertArrayEquals(intArrayOf(0,1),frame(5,true,true))
+        assertEquals(setOf(0,1),frame(6,true).toSet())
+    }
+
     @Test fun pictureAgreementDistinguishesOpposingPalmsAndSeparateHands() {
         fun image(right:Boolean,offset:Float):FloatArray {
             val p = pose(0,right=right).points

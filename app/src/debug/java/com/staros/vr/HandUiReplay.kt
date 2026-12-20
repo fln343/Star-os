@@ -21,7 +21,7 @@ import com.staros.vr.vr.Vec3
  * Injector and real Android views. No shell taps, network or website are required.
  * Only the panel under test is eligible to receive these artificial gestures.
  */
-internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
+internal class HandUiReplay(private val sys: StarSystem, profile: Int, private val slowDelivery: Boolean = false) {
     private val handler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<() -> Unit>()
     private val root = sys.activity.findViewById<ViewGroup>(android.R.id.content)
@@ -63,7 +63,7 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
             root.removeView(host)
             if (keyboard) sys.keyboard.hide()
             Log.i("StarQa","ui done failures=${failures.size} cases=$failures clicks=$clicks " +
-                "rows=$rows long=$longPresses grab=$grabFrames profile=${input.response} unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
+                "rows=$rows long=$longPresses grab=$grabFrames profile=${input.response} slowDelivery=$slowDelivery unexpected=$extra downs=$downs cancels=$cancels moves=$moves scroll=$dragged resize=$resize keys=$typed expected=$expected")
             return
         }
         try { queue.removeFirst().invoke() }
@@ -98,7 +98,20 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
     }
 
     private fun frame(vararg h: HandPose) {
-        input.advance(h.toList(), Vec3(),Quat(),.033333f,now)
+        val poses = h.toList()
+        if (slowDelivery) {
+            // One measured result per 100 ms, delayed 90 ms. Five of every six
+            // display updates repeat the exact same camera result.
+            repeat(6) { i -> display(poses,1f/60,now + 90_000_000L + i*16_666_666L) }
+            now += 100_000_000L
+        } else {
+            display(poses,.033333f,now)
+            now += 33_333_333L
+        }
+    }
+
+    private fun display(poses: List<HandPose>, dt: Float, displayNs: Long) {
+        input.advance(poses,Vec3(),Quat(),dt,displayNs)
         val p = router.right
         if (p.cancelled) cancels++
         if (p.pressed && !p.wasPressed) downs++
@@ -106,7 +119,6 @@ internal class HandUiReplay(private val sys: StarSystem, profile: Int) {
         if (p.moving && p.pressed) moves++
         if (scrolling) dragged = maxOf(dragged,scroll.scrollY)
         if (resizing) resize = maxOf(resize,desktop.target.width)
-        now += 33_333_333L
     }
     private fun hold(n: Int,down: Boolean=false,u: Float=.5f,v: Float=.5f) {
         repeat(n) { add { frame(pose(u,v,down)) } }

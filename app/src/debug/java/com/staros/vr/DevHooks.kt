@@ -41,7 +41,10 @@ object DevHooks {
                 if (yaw != 0f) sys.tracker.turnYaw += Math.toRadians(yaw.toDouble()).toFloat()
                 val pitch = i.getFloatExtra("pitch", Float.NaN)
                 if (!pitch.isNaN()) sys.tracker.devPitch = Math.toRadians(pitch.toDouble()).toFloat()
-                if (i.getBooleanExtra("checkHands", false)) HandUiReplay(sys,i.getIntExtra("response",sys.settings.handResponse)).run()
+                if (i.getBooleanExtra("checkHands", false)) HandUiReplay(
+                    sys, i.getIntExtra("response",sys.settings.handResponse),
+                    i.getBooleanExtra("slowDelivery",false)
+                ).run()
                 if (i.hasExtra("handCeiling")) sys.hands.budget.ceiling = i.getIntExtra("handCeiling",30).coerceIn(10,30)
                 if (i.hasExtra("cpuOnly") && sys.hands.running) {
                     sys.hands.stop()
@@ -76,7 +79,10 @@ object DevHooks {
                 val samples = sys.renderer.handInput.visible.joinToString { h ->
                     "right=${h.right} ageMs=${(now-h.timeNs)/1e6f} alpha=${h.alpha} tip=${h.points[8]}"
                 }
-                android.util.Log.i("StarQa","study $samples")
+                val p=sys.renderer.input.right
+                android.util.Log.i("StarQa","study page=${sys.home.page} panel=${p.hoverPanel?.kind} " +
+                    "uv=${p.hoverU},${p.hoverV} touch=${p.touching} pressed=${p.pressed} " +
+                    "mode=${p.mode} last=${p.lastPressMs} $samples")
             }
             i.getStringExtra("handFeed")?.let { path ->
                     handFeed(sys, path, i.getFloatExtra("feedX", 0.5f), i.getFloatExtra("feedY", 0.6f),
@@ -155,8 +161,14 @@ object DevHooks {
             val cu = android.graphics.Canvas(upright); val cs = android.graphics.Canvas(sensorBm)
             val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
             val px = IntArray(640 * 480)
-            val yb = java.nio.ByteBuffer.allocateDirect(640 * 480); val ub = java.nio.ByteBuffer.allocateDirect(320 * 240)
-            val vb = java.nio.ByteBuffer.allocateDirect(320 * 240)
+            val yPlane = ByteArray(640 * 480)
+            val u = ByteArray(320 * 240)
+            val v = ByteArray(320 * 240)
+            val yb = java.nio.ByteBuffer.wrap(yPlane)
+            val ub = java.nio.ByteBuffer.wrap(u)
+            val vb = java.nio.ByteBuffer.wrap(v)
+            var generationNs = 0L
+            var generated = 0
             val start = android.os.SystemClock.uptimeMillis()
             var sent = 0
             while (android.os.SystemClock.uptimeMillis() - start < ms) {
@@ -179,27 +191,34 @@ object DevHooks {
                 cs.restore()
                 sensorBm.getPixels(px, 0, 640, 0, 0, 640, 480)
                 bench?.blur(px,t)
-                yb.clear(); ub.clear(); vb.clear()
+                // Avoid hundreds of thousands of per-byte calls into a direct
+                // buffer on emulators. Time this work as part of capture age.
+                var luma = 0
+                var chroma = 0
                 for (r in 0 until 480) for (c in 0 until 640) {
                     val p = px[r * 640 + c]
                     val R = (p shr 16) and 255; val G = (p shr 8) and 255; val B = p and 255
-                    yb.put((0.299f * R + 0.587f * G + 0.114f * B).toInt().coerceIn(0, 255).toByte())
+                    yPlane[luma++] = (0.299f * R + 0.587f * G + 0.114f * B).toInt().coerceIn(0, 255).toByte()
                     if (r % 2 == 0 && c % 2 == 0) {
-                        ub.put((-0.169f * R - 0.331f * G + 0.5f * B + 128f).toInt().coerceIn(0, 255).toByte())
-                        vb.put((0.5f * R - 0.419f * G - 0.081f * B + 128f).toInt().coerceIn(0, 255).toByte())
+                        u[chroma] = (-0.169f * R - 0.331f * G + 0.5f * B + 128f).toInt().coerceIn(0, 255).toByte()
+                        v[chroma++] = (0.5f * R - 0.419f * G - 0.081f * B + 128f).toInt().coerceIn(0, 255).toByte()
                     }
                 }
-                yb.flip(); ub.flip(); vb.flip()
+                yb.rewind(); ub.rewind(); vb.rewind()
+                generationNs += android.os.SystemClock.elapsedRealtimeNanos()-stamp
+                generated++
                 if (bench == null) {
                     if (hands.offerPlanes(yb, ub, vb, 640, 480, 640, 320, 1, up, hFov, vFov)) sent++
                     Thread.sleep(60)
                 } else {
                     bench.offered(stamp,t)
                     if (hands.offerPlanes(yb,ub,vb,640,480,640,320,1,up,hFov,vFov,stamp,true)) sent++
-                    Thread.sleep((33L-(android.os.SystemClock.uptimeMillis()-frameMs)).coerceAtLeast(1L))
+                    val interval = if (trial=="sparse") 80L else 33L
+                    Thread.sleep((interval-(android.os.SystemClock.uptimeMillis()-frameMs)).coerceAtLeast(1L))
                 }
             }
             Thread.sleep(150L)
+            android.util.Log.i("StarQa","generation case=$trial meanMs=${generationNs / 1e6f / generated.coerceAtLeast(1)}")
             bench?.report(sent)
             android.util.Log.i("StarDev", "feed done, pictures taken: $sent")
             } finally {

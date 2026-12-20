@@ -87,6 +87,7 @@ object HandSides {
         private val quality = Array(2) { HandConfidence() }
         val use = Array(2) { HandConfidence.Use.REJECT }
         private var pendingPairNs = 0L
+        private var pairFrames = 0
         var speed = 0f
             private set
 
@@ -138,27 +139,37 @@ object HandSides {
                 ids[1] = ids[0]
                 ids[0] = DROP
             }
-            // VIDEO can return the old moving crop and a new detection in
-            // the same frame. They can be centimetres apart in estimated depth.
-            // Only defer a *new* second side for one sample. Never merge two
-            // established tracks, or opposing hands approaching one another.
+            // With sparse video, an old crop can follow the same moving hand
+            // for two or three results at a different estimated depth. Require
+            // persistence only for ambiguous new tracks. Established pairs and
+            // opposing palms always keep both observations.
             val single = (left == null) != (right == null)
-            val closePair = !twin && single && points.size == 2 && labels[0] == labels[1] &&
-                (centres[0] - centres[1]).length() < .090f && axes[0].dot(axes[1]) > -.05f
-            if (closePair && (duplicateImage || pendingPairNs == 0L || now - pendingPairNs !in 1L..145_000_000L)) {
-                val active = if (left != null) LEFT else RIGHT
-                // Prefer a complete observation, then the less foreshortened
-                // palm. Handedness confidence is not a visibility score.
+            val active = if (left != null) LEFT else RIGHT
+            val pair = !twin && single && points.size == 2
+            val sameLabel = pair && labels[0] == labels[1]
+            val uncertain = pair && certainty != null && minOf(certainty[0],certainty[1]) < .79f
+            val distance = if (pair) (centres[0]-centres[1]).length() else Float.MAX_VALUE
+            val aligned = pair && axes[0].dot(axes[1]) > -.05f
+            val suspect = aligned && (uncertain || sameLabel) && distance < .16f &&
+                certainty != null && (uncertain || kotlin.math.abs(certainty[0]-certainty[1]) > .035f)
+            val closePair = suspect || (sameLabel && aligned && (distance < .090f || duplicateImage))
+            if (!closePair || now-pendingPairNs !in 1L..145_000_000L) pairFrames=0
+            if (closePair) pairFrames++
+            pendingPairNs = if (closePair) now else 0L
+            if (closePair && (duplicateImage || pairFrames < (if (suspect) 4 else 2))) {
+                // Prefer anatomical support, then alignment with the established
+                // palm. Label confidence only breaks ties on identity.
                 fun support(k: Int): Float {
                     val span = points[k][HandMath.INDEX_MCP] - points[k][HandMath.PINKY_MCP]
                     val width = kotlin.math.sqrt(span.x*span.x + span.y*span.y)
-                    return (scores?.get(k) ?: 1f) + minOf(.09f,width)
+                    val identity = if (labels[k] == (active == RIGHT)) (certainty?.get(k) ?: 0f) else 0f
+                    val agreement = across[active]?.dot(axes[k]) ?: 0f
+                    return (scores?.get(k) ?: 1f) + minOf(.09f,width) + .12f*agreement + .10f*identity
                 }
                 val keep = if (support(0) >= support(1)) 0 else 1
                 ids[keep] = active
                 ids[1-keep] = DROP
-                pendingPairNs = now
-            } else pendingPairNs = 0L
+            }
             for (i in ids.indices) {
                 val side = ids[i]
                 if (side == DROP) continue

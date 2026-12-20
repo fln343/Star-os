@@ -32,6 +32,7 @@ internal class HandIntent {
     private var openFrames = 0
     private var closeSince = 0L
     private var closeFrames = 0
+    val closingPinch get() = closeFrames > 0 && !held
     private var firstClosed = 0L
     private var openSince = 0L
     private var releaseFrames = 0

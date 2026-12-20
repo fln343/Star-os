@@ -9,7 +9,11 @@ import kotlin.math.*
 /** Development-only synthetic camera bench. Static public test photos on a known
  * trajectory are a repeatable stressor, not measurements of a phone's real shutter. */
 internal class OpticalReplay(private val sys:StarSystem, private val trial:String, private val fov:Float) {
-    val buttons = if (trial=="buttons" || trial=="nearButtons") OpticalButtons(sys,trial=="nearButtons") else null
+    val buttons = when (trial) {
+        "nearButtons", "buttons" -> OpticalButtons(sys,trial=="nearButtons",0L)
+        "slowButtons" -> OpticalButtons(sys,true,55L)
+        else -> null
+    }
     fun zoom(t:Float):Float {
         if (buttons==null) return 1f
         // Moving away from the headset increases hand depth. Four pushes and releases.
@@ -55,7 +59,7 @@ internal class OpticalReplay(private val sys:StarSystem, private val trial:Strin
     private val startTime = android.os.SystemClock.elapsedRealtimeNanos()
 
     fun offset(t: Float) = when(trial) {
-        "rapid", "blur" -> .235f*sin(t*10.4f)
+        "rapid", "blur", "sparse" -> .235f*sin(t*10.4f)
         "turn" -> .22f-.88f*abs(t%1f-.5f)
         "pair" -> .087f*sin(t*8.2f)
         "cover" -> .12f*sin(t*4f)
