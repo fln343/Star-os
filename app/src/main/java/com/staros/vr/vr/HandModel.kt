@@ -88,6 +88,8 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     private val thumbLocal = FloatArray(9)
     private val nextThumb = FloatArray(9)
     private val thumbAxis = Vec3()
+    private val surface = PalmSurface()
+    private val neutral = Array(COUNT) { restPoint(it) }
     private var lastDrawNs = 0L
     private var stepSeconds = 0f
 
@@ -97,7 +99,23 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     fun drawBones(points: Array<Vec3>, out: FloatArray, touchWeight: Float, nowNs: Long) {
         val dt = nowNs - lastDrawNs
         stepSeconds = if (lastDrawNs != 0L && dt in 1L..100_000_000L) dt * 1e-9f else 0f
+        if (stepSeconds == 0f) surface.reset()
+        if (!surface.defined(points)) {
+            val w = points[0]
+            if (surface.restore(w, out)) {
+                lastDrawNs = nowNs
+                stepSeconds = 0f
+                return
+            }
+            // First drawing with no usable axes. Do not start history from
+            // an arbitrary orientation, or propagate invalid values.
+            val shift = if (w.x.isFinite() && w.y.isFinite() && w.z.isFinite()) w else null
+            bones(neutral, shift, out)
+            lastDrawNs = 0L
+            return
+        }
         bones(points, null, out, touchWeight)
+        surface.save(out)
         nextThumb.copyInto(thumbLocal)
         nextBend.copyInto(lastBend)
         nextSide.copyInto(lastSide)
@@ -365,6 +383,18 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         return sqrt(x*x + y*y + z*z)
     }
 
+    /** World-space finger pads and palm centre for the material's soft contact shading. */
+    fun contactCentres(bones: FloatArray, out: FloatArray) {
+        for (j in 0..5) {
+            val o = if (j == 5) 0 else (7 + j*3)*16
+            val k = (j+1)*12
+            val x = if (j == 5) 0f else rest[k]
+            val y = if (j == 5) .057f else rest[k+1]
+            val z = if (j == 5) -.003f else rest[k+2]
+            for (d in 0..2) out[3*j+d] = bones[o+d]*x+bones[o+d+4]*y+bones[o+d+8]*z+bones[o+d+12]
+        }
+    }
+
     /** Where vertex [i] goes with [bones] (as the GPU does it): for tests and for checks on the phone. */
     fun skinned(i: Int, bones: FloatArray, out: Vec3): Vec3 {
         val v = i * STRIDE
@@ -385,18 +415,21 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         if (child >= 6 && joint > 0 && kotlin.math.abs(first-second) == 1 && vertices[v+12] > .02f) {
             val t = 3*(1+((child-5)/3)*4+joint)
             val dx = x-rest[t]; val dy = y-rest[t+1]; val dz = z-rest[t+2]
-            var bx = 0f; var by = 0f; var bz = 0f
+            var bx = 0f; var by = 0f; var bz = 0f; var target = 0f
             for (k in 0..2) {
                 val o = 16*vertices[v+8+k].toInt()
                 val w = vertices[v+11+k]
-                bx += w*(bones[o]*dx+bones[o+4]*dy+bones[o+8]*dz)
-                by += w*(bones[o+1]*dx+bones[o+5]*dy+bones[o+9]*dz)
-                bz += w*(bones[o+2]*dx+bones[o+6]*dy+bones[o+10]*dz)
+                val rx = bones[o]*dx+bones[o+4]*dy+bones[o+8]*dz
+                val ry = bones[o+1]*dx+bones[o+5]*dy+bones[o+9]*dz
+                val rz = bones[o+2]*dx+bones[o+6]*dy+bones[o+10]*dz
+                bx += w*rx; by += w*ry; bz += w*rz
+                target += w*sqrt(rx*rx+ry*ry+rz*rz)
             }
             val radius = sqrt(dx*dx+dy*dy+dz*dz)
-            val loss = (radius/maxOf(.001f,sqrt(bx*bx+by*by+bz*bz))-1f).coerceIn(0f,.32f)
-            val f = ((radius-.011f)/.007f).coerceIn(0f,1f)
-            val gain = loss*.80f*(1f-f*f*(3f-2f*f))*minOf(1f,4f*vertices[v+12])
+            val loss = (target/maxOf(.001f,sqrt(bx*bx+by*by+bz*bz))-1f).coerceIn(0f,.63f)
+            val support = 1f-ramp((radius-.010f)/.010f)
+            val dorsal = ramp((dz+.006f)/.012f)
+            val gain = loss*(.55f+.42f*dorsal)*support*ramp((vertices[v+12]-.02f)/.27f)
             ax += bx*gain; ay += by*gain; az += bz*gain
         }
         out.x = ax; out.y = ay; out.z = az

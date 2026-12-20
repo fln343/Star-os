@@ -186,6 +186,7 @@ class VrRenderer(
     private val handAlpha = FloatArray(2) { 1f }
     /** Each hand's lit fingertip: x, y, z and how bright (0 = none). */
     private val handGlow = Array(4) { FloatArray(4) }
+    private val handContacts = Array(4) { FloatArray(6 * 3) }
     private var handsBuilt = 0
     private val handHolding = BooleanArray(2)
     private val meshes = arrayOfNulls<Mesh>(2)
@@ -570,6 +571,7 @@ class VrRenderer(
             if (demoBuilt == 2) break
             val model = handModels[if (i == 0) 0 else 1] ?: break
             model.bones(pts, null, handBones[2 + demoBuilt])
+            model.contactCentres(handBones[2 + demoBuilt], handContacts[2 + demoBuilt])
             handRight[2 + demoBuilt] = i == 0
             val g = handGlow[2 + demoBuilt]
             val ring = demoRing
@@ -583,6 +585,7 @@ class VrRenderer(
             val model = handModels[if (h.right) 0 else 1] ?: break
             val ptr = if (h.right) input.right else input.left
             model.drawBones(h.points, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f), nowNs)
+            model.contactCentres(handBones[handsBuilt], handContacts[handsBuilt])
             handRight[handsBuilt] = h.right
             handAlpha[handsBuilt] = h.alpha
             handHolding[handsBuilt] = ptr.pressed
@@ -604,6 +607,7 @@ class VrRenderer(
         val side = if (handRight[slot]) 0 else 1
         val mesh = handMeshes[side] ?: return
         handModels[side]?.let { handProg.f3v("uJ", it.restFlat, HandModel.COUNT) }
+        handProg.f3v("uContact", handContacts[slot], 6)
         handProg.mat4v("uBones", handBones[slot], HandModel.BONES)
         val g = handGlow[slot]
         handProg.f4("uGlow", g[0], g[1], g[2], g[3])
