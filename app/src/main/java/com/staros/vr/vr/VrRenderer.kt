@@ -337,7 +337,7 @@ class VrRenderer(
         val covering = streamTex != null && stream?.showWindows != true
         handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
-        buildShadowHands()
+        buildShadowHands(now)
         if (!covering) input.update()
         streamTex = try {
             stream?.glFrame(q, headPosition, floorY, fovs, settings.ipdMm)
@@ -564,7 +564,7 @@ class VrRenderer(
     private val up = Vec3(0f, 1f, 0f)
 
     /** Once a frame (both eyes use it): each hand's bones from the newest tracked points, and its lit fingertip. */
-    private fun buildShadowHands() {
+    private fun buildShadowHands(nowNs: Long) {
         demoBuilt = 0
         for ((i, pts) in demoHands.withIndex()) {
             if (demoBuilt == 2) break
@@ -582,7 +582,7 @@ class VrRenderer(
             if (handsBuilt == 2) break
             val model = handModels[if (h.right) 0 else 1] ?: break
             val ptr = if (h.right) input.right else input.left
-            model.bones(h.points, null, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f))
+            model.drawBones(h.points, handBones[handsBuilt], (ptr.touchGlow*2.5f).coerceAtMost(1f), nowNs)
             handRight[handsBuilt] = h.right
             handAlpha[handsBuilt] = h.alpha
             handHolding[handsBuilt] = ptr.pressed

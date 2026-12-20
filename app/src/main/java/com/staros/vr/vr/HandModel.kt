@@ -79,11 +79,47 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     private val forward = Vec3()
     private val curl = Vec3()
     private val direction = Vec3()
+    private var bendSum = 0f
+    private var previousBend = 0f
+    private val lastBend = FloatArray(COUNT)
+    private val lastSide = FloatArray(COUNT)
+    private val nextBend = FloatArray(COUNT)
+    private val nextSide = FloatArray(COUNT)
+    private val thumbLocal = FloatArray(9)
+    private val nextThumb = FloatArray(9)
+    private val thumbAxis = Vec3()
+    private var lastDrawNs = 0L
+    private var stepSeconds = 0f
+
+    // Only the live mesh uses history. It belongs to this hand, never a draw
+    // slot, and is independent of the tutorial rendered in the same frame.
+    // Limit implausible jumps in local joint angles, not palm motion or input.
+    fun drawBones(points: Array<Vec3>, out: FloatArray, touchWeight: Float, nowNs: Long) {
+        val dt = nowNs - lastDrawNs
+        stepSeconds = if (lastDrawNs != 0L && dt in 1L..100_000_000L) dt * 1e-9f else 0f
+        bones(points, null, out, touchWeight)
+        nextThumb.copyInto(thumbLocal)
+        nextBend.copyInto(lastBend)
+        nextSide.copyInto(lastSide)
+        lastDrawNs = nowNs
+        stepSeconds = 0f
+    }
+
+    private fun ramp(t: Float): Float {
+        val k = t.coerceIn(0f, 1f)
+        return k*k*(3f-2f*k)
+    }
+
+    private fun confidence(measured: Float, expected: Float): Float {
+        val ratio = measured / expected
+        return ramp((ratio - .06f) / .42f) * ramp((2.65f - ratio) / 1.05f)
+    }
 
     // The measured hand is immutable. Fit the render skeleton in palm coordinates,
     // so a short or overlong segment never separates two joint origins. All scratch
     // is reused and a renderer can evaluate a demo and the live hand independently.
     private fun resetAxes(inward: Float) {
+        bendSum = 0f; previousBend = 0f
         axis.x = now[0]; axis.y = now[1]; axis.z = now[2]
         forward.x = now[3]; forward.y = now[4]; forward.z = now[5]
         curl.x = now[6]*inward; curl.y = now[7]*inward; curl.z = now[8]*inward
@@ -118,37 +154,37 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             val allow = minOf(1f, limit/sqrt(norm2+1e-12f))
             for (d in root..root+2) pts[d] = projected[d]+(pts[d]-projected[d])*allow
             resetAxes(inward)
+            var tipTrust = 1f
             for (s in 0..2) {
                 val j = base+s
                 val a = 3*j
                 val b = a+3
                 val expected = distance(j,j+1,rest)*size
                 val measured = distance(j,j+1,observed)
-                val reliable = measured in (.32f*expected)..(2.15f*expected)
-                val length = if (reliable)
-                    expected + (measured-expected).coerceIn(-.12f*expected,.12f*expected)*.6f
-                    else expected
-                if (!reliable && s > 0) {
-                    direction.set(forward)
-                } else {
-                    val points = if (reliable) observed else projected
-                    val inv = 1f / maxOf(1e-6f, if (reliable) measured else expected)
-                    direction.x = (points[b]-points[a])*inv
-                    direction.y = (points[b+1]-points[a+1])*inv
-                    direction.z = (points[b+2]-points[a+2])*inv
-                }
-                if (thumb) fitThumb(s) else fitFinger(s)
+                // A joint hidden in a pinch can approach zero length or jump
+                // past its neighbour. Do not suddenly swap it for a straight bone.
+                val trust = confidence(measured, expected)
+                tipTrust = minOf(tipTrust, trust)
+                val length = expected + (measured-expected).coerceIn(-.12f*expected,.12f*expected)*.6f*trust
+                val inv = 1f / maxOf(1e-6f, measured)
+                direction.x = (observed[b]-observed[a])*inv
+                direction.y = (observed[b+1]-observed[a+1])*inv
+                direction.z = (observed[b+2]-observed[a+2])*inv
+                if (thumb) fitThumb(s, trust) else fitFinger(base, s, trust)
                 pts[b] = pts[a]+direction.x*length
                 pts[b+1] = pts[a+1]+direction.y*length
                 pts[b+2] = pts[a+2]+direction.z*length
             }
-            alignTip(base, size, inward)
+            if (tipTrust > 0f) {
+                alignTip(base, size, inward, tipTrust)
+                if (thumb) separatePads(size, inward, tipTrust)
+            }
         }
     }
 
     // Distribute the remaining tip error over the whole chain. Reapply the
     // hinge limits each time, and abandon implausible targets at occlusion.
-    private fun alignTip(base: Int, size: Float, inward: Float) {
+    private fun alignTip(base: Int, size: Float, inward: Float, tipTrust: Float) {
         val end = (base + 3)*3
         repeat(2) {
             val dx = observed[end]-pts[end]
@@ -156,7 +192,12 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             val dz = observed[end+2]-pts[end+2]
             val error = sqrt(dx*dx+dy*dy+dz*dz)
             if (error < .0002f || error >= .045f) return
-            val k = minOf(1f,(.045f-error)/.020f)
+            // A distant tip on a distorted digit must not pull all three
+            // joints out of a stable pose in one frame.
+            val weight = if (stepSeconds > 0f && error > .012f)
+                tipTrust * (1f - (1f-tipTrust*tipTrust)*ramp((error-.012f)/.012f))
+                else tipTrust
+            val k = weight*minOf(1f,(.045f-error)/.020f)
             val span = distance(base,base+1,rest)+distance(base+1,base+2,rest)+distance(base+2,base+3,rest)
             resetAxes(inward)
             var ox = pts[base*3]; var oy = pts[base*3+1]; var oz = pts[base*3+2]
@@ -174,7 +215,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 if (l < .001f) direction.set(forward) else {
                     direction.x /= l; direction.y /= l; direction.z /= l
                 }
-                if (base == 1) fitThumb(s) else fitFinger(s)
+                if (base == 1) fitThumb(s, 1f) else fitFinger(base, s, 1f)
                 val length = l.coerceIn(.77f*size*restLen,1.17f*size*restLen)
                 pts[b] = pts[a]+direction.x*length
                 pts[b+1] = pts[a+1]+direction.y*length
@@ -183,9 +224,53 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
     }
 
+    // The mesh extends beyond the landmark by the radius of the finger pad.
+    // In a pinch keep the index fixed and fit the thumb to the contacting
+    // surfaces. Use the preceding joints for a stable axis at zero gap.
+    private fun separatePads(size: Float, inward: Float, trust: Float) {
+        val gap = distance(4, 8, pts)
+        val target = .014f * thickness
+        if (gap >= target) return
+        val x = pts[9]-pts[21]; val y = pts[10]-pts[22]; val z = pts[11]-pts[23]
+        val span = sqrt(x*x+y*y+z*z)
+        val k = (target-gap) / maxOf(.018f,span)
+        // 'observed' is a private copy used solely by the mesh fitting pass.
+        observed[12] = pts[12]+x*k
+        observed[13] = pts[13]+y*k
+        observed[14] = pts[14]+z*k
+        alignTip(1, size, inward, trust)
+    }
+
     // Opposable thumb. Allow the metacarpal to rotate across the palm without
     // imposing the hinge axis of the four long fingers.
-    private fun fitThumb(s: Int) {
+    private fun fitThumb(s: Int, trust: Float) {
+        val o = 3*s
+        if (stepSeconds > 0f) {
+            val u = thumbLocal[o]; val v = thumbLocal[o+1]; val w = thumbLocal[o+2]
+            thumbAxis.x = now[0]*u+now[3]*v+now[6]*w
+            thumbAxis.y = now[1]*u+now[4]*v+now[7]*w
+            thumbAxis.z = now[2]*u+now[5]*v+now[8]*w
+        } else if (s == 0) {
+            val inv = 1f / maxOf(1e-6f, distance(1,2,projected))
+            thumbAxis.x = (projected[6]-projected[3])*inv
+            thumbAxis.y = (projected[7]-projected[4])*inv
+            thumbAxis.z = (projected[8]-projected[5])*inv
+        } else thumbAxis.set(forward)
+        // Reject an inverted segment before blending, so opposite vectors
+        // can never cancel and flip the mesh through the middle of a pinch.
+        val cosineToLast = direction.dot(thumbAxis).coerceIn(-1f,1f)
+        var blend = trust * ramp((cosineToLast + 1f)/.30f)
+        if (stepSeconds > 0f) {
+            val chord = sqrt(2f*(1f-cosineToLast))
+            blend = minOf(blend, stepSeconds*17f/maxOf(.001f,chord))
+        }
+        if (blend < 1f) {
+            direction.x = thumbAxis.x + blend*(direction.x-thumbAxis.x)
+            direction.y = thumbAxis.y + blend*(direction.y-thumbAxis.y)
+            direction.z = thumbAxis.z + blend*(direction.z-thumbAxis.z)
+            val inv = 1f / maxOf(.001f,direction.length())
+            direction.x *= inv; direction.y *= inv; direction.z *= inv
+        }
         val cosine = direction.dot(forward)
         val minCos = when (s) { 0 -> -.38f; 1 -> .10f; else -> -.07f }
         if (cosine < minCos) {
@@ -200,18 +285,62 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 direction.z = forward.z*minCos + k*direction.z
             }
         }
+        for (k in 0..2) {
+            val i = 3*k
+            nextThumb[o+k] = direction.x*now[i]+direction.y*now[i+1]+direction.z*now[i+2]
+        }
         forward.set(direction)
     }
 
     // Carry the flexion plane along the finger. Most side-to-side movement
     // happens at the knuckle. Later joints are chiefly hinges.
-    private fun fitFinger(s: Int) {
-        val lateral = if (s == 0) .49f else .18f
-        val side = direction.dot(axis).coerceIn(-lateral,lateral)
-        val ahead = sqrt(1f-side*side)
+    private fun fitFinger(base: Int, s: Int, trust: Float) {
+        val j = base + s
         val along = direction.dot(forward)
         val inside = direction.dot(curl)
-        val bend = hingeBend(s,inside,along)
+        // A nearly sideways measurement has no usable hinge angle. Infer
+        // a hidden joint from its neighbours on the first frame, otherwise
+        // retain the last rendered flexion relative to this moving palm.
+        val angleTrust = trust * ramp((along*along + inside*inside) / .35f)
+        var fallback = 0f
+        if (stepSeconds > 0f) fallback = lastBend[j]
+        else if (angleTrust < 1f) {
+            if (s == 2) fallback = previousBend * .65f
+            else {
+                val a = (j+1)*3
+                val x = observed[a+3]-observed[a]
+                val y = observed[a+4]-observed[a+1]
+                val z = observed[a+5]-observed[a+2]
+                val len = sqrt(x*x+y*y+z*z)
+                if (len > .001f) {
+                    val f = (x*forward.x+y*forward.y+z*forward.z)/len
+                    val n = (x*curl.x+y*curl.y+z*curl.z)/len
+                    val folded = kotlin.math.atan2(n,f).let { if (it < -2.4f) 3.14f else it }
+                    fallback = folded * (if (s == 0) .48f else .62f) * confidence(len,distance(j+1,j+2,rest)*thickness)
+                }
+            }
+        }
+        var bend = fallback + angleTrust*(hingeBend(s,inside,along)-fallback)
+        var side = direction.dot(axis)
+        val oldSide = if (stepSeconds > 0f) lastSide[j] else 0f
+        side = oldSide + trust*(side-oldSide)
+        if (stepSeconds > 0f) {
+            val turn = stepSeconds * 14f
+            val spread = stepSeconds * 7f
+            bend = bend.coerceIn(lastBend[j]-turn, lastBend[j]+turn)
+            side = side.coerceIn(oldSide-spread, oldSide+spread)
+        }
+        // The fingertip cannot fold through the palm or hook sharply while
+        // the middle joint is straight. Keep lateral freedom at the knuckle.
+        val upper = if (s == 2) minOf(MAX_BEND[s], 4.42f-bendSum, .62f + maxOf(0f,previousBend)) else MAX_BEND[s]
+        bend = bend.coerceIn(MIN_BEND[s], upper)
+        previousBend = bend
+        bendSum += bend
+        val lateral = if (s == 0) .49f - .12f*ramp(bend/1.50f) else .18f
+        side = side.coerceIn(-lateral,lateral)
+        nextSide[j] = side
+        nextBend[j] = bend
+        val ahead = sqrt(1f-side*side)
         val c = kotlin.math.cos(bend)
         val t = kotlin.math.sin(bend)
         val x = forward.x*c+curl.x*t
@@ -280,12 +409,12 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         // extension as the noisy measurement crosses the old hard threshold.
         internal fun hingeBend(joint: Int, inside: Float, along: Float): Float {
             val angle = kotlin.math.atan2(inside, along).coerceIn(MIN_BEND[joint], MAX_BEND[joint])
-            val t = ((-along - .62f) / .18f).coerceIn(0f, 1f)
+            val t = ((-along / maxOf(.001f, sqrt(along*along+inside*inside)) - .62f) / .18f).coerceIn(0f, 1f)
             val blend = t*t*(3f-2f*t)
             return angle + (MAX_BEND[joint]-angle)*blend
         }
 
-        private val MIN_BEND = floatArrayOf(-.70f, -.30f, -.40f)
+        private val MIN_BEND = floatArrayOf(-.6f, -.24f, -.32f)
         private val MAX_BEND = floatArrayOf(1.82f, 1.96f, 1.45f)
         private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)
         const val STRIDE = 14
