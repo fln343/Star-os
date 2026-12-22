@@ -10,33 +10,34 @@ import kotlin.math.sqrt
 /**
  * The drawn hand's shape, steady between camera pictures (drawing only: presses use the camera's points).
  *
- * The camera's points shake each on their own, and now and then one picture is simply wrong. Smoothed one by one in
- * the world, that bent fingers sideways, swung the forearm and let a wrong picture through at once (it looked like a
- * fast move). Here the palm turns as one piece (fitted to the wrist and all four knuckles), the joints are smoothed
- * as seen from the palm, how quickly they follow comes from a move seen over several pictures, and a leap no hand
- * makes waits for the next picture to agree.
+ * The camera's points shake each on their own. Smoothed one by one in the world, that bent fingers sideways and swung
+ * the forearm. Here the palm turns as one piece (fitted to the wrist and all four knuckles), the joints are smoothed as
+ * seen from the palm, and how quickly they follow comes from a move seen over several pictures. Kept light: on real
+ * hands the camera shakes little, and a shape left behind looks worse than a small shake.
  */
 class HandSteady {
     private val seen = Array(HandMath.COUNT) { Vec3() }      // newest picture, from the palm
-    private val was = Array(HandMath.COUNT) { Vec3() }       // the picture before
     private val speed = Array(HandMath.COUNT) { Pace(SPEED_K) }     // m/s
     private val local = Array(HandMath.COUNT) { Vec3() }     // as drawn, from the palm
-    private val doubted = BooleanArray(HandMath.COUNT)
     private var turnSeen = Quat()
     private var turn = Quat()
     private val spin = Pace(SPIN_K)                                // rad/s
-    private var turnDoubted = false
     private var lastNs = 0L
     private var started = false
+    private var held = 0
 
-    fun reset() { started = false; lastNs = 0L }
+    fun reset() { started = false; lastNs = 0L; held = 0 }
 
     /**
      * [pts]: the camera's points; [timeNs]: when their picture was taken (the same until a new one comes). The drawn
      * points, relative to the hand's middle [centre], go into [out].
      */
-    fun update(pts: Array<Vec3>, centre: Vec3, timeNs: Long, dt: Float, out: Array<Vec3>) {
-        if (!started || timeNs != lastNs) picture(pts, centre, timeNs)
+    fun update(pts: Array<Vec3>, centre: Vec3, timeNs: Long, dt: Float, out: Array<Vec3>, trusted: Boolean = true) {
+        if (!started || timeNs != lastNs) {
+            // A picture read as the other hand is bent the wrong way too: the hand moves, its shape waits.
+            if (started && !trusted && held < HOLD_PICTURES && timeNs - lastNs < GAP_S * 1e9f) { held++; lastNs = timeNs }
+            else { held = 0; picture(pts, centre, timeNs) }
+        }
         // Quick while it really moves, or once it is left clearly behind (more than any shaking).
         val away = 2f * acos(abs((turn.conjugate() * turnSeen).w).coerceIn(0f, 1f))
         val kt = 1f - exp(-dt / tau(TURN_S, TURN_FAST_S, maxOf(spin.real() / FAST_TURN, (away - FAR_RAD) / FAR_RAD)))
@@ -54,39 +55,23 @@ class HandSteady {
         val gap = (timeNs - lastNs) / 1e9f
         val fresh = !started || gap <= 0f || gap > GAP_S
         lastNs = timeNs
-        var q = palmTurn(pts) ?: if (started) turnSeen else Quat()
+        val q = palmTurn(pts) ?: if (started) turnSeen else Quat()
         if (!fresh) {
             var d = q * turnSeen.conjugate()
             if (d.w < 0f) d = Quat(-d.x, -d.y, -d.z, -d.w)
             val angle = 2f * acos(d.w.coerceIn(-1f, 1f))
-            // The palm half turned round from one picture to the next: drawn only if the next picture says so too.
-            if (angle > LEAP_RAD && !turnDoubted) { turnDoubted = true; q = turnSeen; spin.add(0f, 0f, 0f) }
-            else {
-                turnDoubted = false
-                val k = angle / gap / sqrt(d.x * d.x + d.y * d.y + d.z * d.z).coerceAtLeast(1e-6f)
-                spin.add(d.x * k, d.y * k, d.z * k)
-            }
+            val k = angle / gap / sqrt(d.x * d.x + d.y * d.y + d.z * d.z).coerceAtLeast(1e-6f)
+            spin.add(d.x * k, d.y * k, d.z * k)
         }
         turnSeen = q
         val back = q.conjugate()
         for (i in 0 until HandMath.COUNT) {
-            // While the palm's turn is doubted, so is everything seen from it.
-            if (!fresh && turnDoubted) { speed[i].add(0f, 0f, 0f); continue }
-            val p = back.rotate(pts[i] - centre)
-            if (fresh) {
-                seen[i].set(p); was[i].set(p); local[i].set(p); doubted[i] = false
-                speed[i].reset()
-                continue
-            }
-            val dx = p.x - was[i].x; val dy = p.y - was[i].y; val dz = p.z - was[i].z
-            was[i].set(p)
-            val leap = sqrt(dx * dx + dy * dy + dz * dz)
-            if (leap > LEAP_M && !doubted[i]) { doubted[i] = true; speed[i].add(0f, 0f, 0f); continue }
-            doubted[i] = false
-            seen[i].set(p)
-            speed[i].add(dx / gap, dy / gap, dz / gap)
+            val p = back.rotate(pts[i] - centre); val s = seen[i]
+            if (fresh) { local[i].set(p); speed[i].reset() }
+            else speed[i].add((p.x - s.x) / gap, (p.y - s.y) / gap, (p.z - s.z) / gap)
+            s.set(p)
         }
-        if (fresh) { turn = q; turnDoubted = false; spin.reset(); started = true }
+        if (fresh) { turn = q; spin.reset(); started = true }
     }
 
     /**
@@ -113,13 +98,15 @@ class HandSteady {
     }
 
     companion object {
+        /** Pictures of the wrong hand the shape waits through; after that the camera is believed. */
+        const val HOLD_PICTURES = 10
         /** How quickly the fingers follow (seconds): still .. moving at [FAST_SHAPE] m/s, seen from the palm. */
-        const val SHAPE_S = 0.08f
+        const val SHAPE_S = 0.045f
         const val SHAPE_FAST_S = 0.03f
         const val FAST_SHAPE = 0.2f
         /** The same for the whole hand's turn, and the turn (rad/s) counted as fast. */
         const val TURN_S = 0.05f
-        const val TURN_FAST_S = 0.025f
+        const val TURN_FAST_S = 0.03f
         const val FAST_TURN = 1.4f
         /** Share of the newest picture in the speed: a finger's, the hand's turn. */
         const val SPEED_K = 0.4f
@@ -127,9 +114,6 @@ class HandSteady {
         /** Left behind by more than this (metres, rad), it hurries; by twice this, all it can. */
         const val FAR_M = 0.03f
         const val FAR_RAD = 0.25f
-        /** More than this from one picture to the next is doubted once. */
-        const val LEAP_M = 0.05f
-        const val LEAP_RAD = 1.0f
         /** Not seen for longer than this: start from the picture as it is. */
         const val GAP_S = 0.25f
 

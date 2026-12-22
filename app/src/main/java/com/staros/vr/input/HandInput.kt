@@ -122,6 +122,7 @@ class HandInput(private val router: InputRouter) {
             }
             d.pinchGap = p.pinchGap; System.arraycopy(p.reach, 0, d.reach, 0, d.reach.size)
             d.captureMeasured = p.captureMeasured
+            d.trusted = p.trusted
             d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
             if (now - s.lastSeenNs <= 220_000_000L) step(s, d, head, headQ, dt, now)
             else {
@@ -161,7 +162,7 @@ class HandInput(private val router: InputRouter) {
         val moveTau = MOVE_S + (MOVE_FAST_S - MOVE_S) * (s.lead.speed() / FAST_MOVE).coerceIn(0f, 1f)
         val kMove = if (first) 1f else 1f - kotlin.math.exp(-dt / moveTau)
         c.x += (cx - c.x) * kMove; c.y += (cy - c.y) * kMove; c.z += (cz - c.z) * kMove
-        s.shape.update(pts, Vec3(cx, cy, cz), d.timeNs, dt, s.rel)
+        s.shape.update(pts, Vec3(cx, cy, cz), d.timeNs, dt, s.rel, d.trusted)
         for (i in 0 until HandMath.COUNT) {
             val r = s.rel[i]
             out.points[i].x = c.x + r.x; out.points[i].y = c.y + r.y; out.points[i].z = c.z + r.z

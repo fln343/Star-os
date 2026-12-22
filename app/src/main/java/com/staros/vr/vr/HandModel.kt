@@ -73,6 +73,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     }
 
     private var thickness = 1f
+    private var thumbReach = THUMB_FAR
     private val observed = FloatArray(COUNT * 3)
     private val projected = FloatArray(COUNT * 3)
     private val axis = Vec3()
@@ -177,7 +178,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 norm2 += diff*diff
             }
             val thumb = base == 1
-            val limit = if (thumb) .018f else if (base == 17) .008f else .006f
+            val limit = if (thumb) THUMB_ROOT else if (base == 17) .008f else .006f
             val allow = minOf(1f, limit/sqrt(norm2+1e-12f))
             for (d in root..root+2) pts[d] = projected[d]+(pts[d]-projected[d])*allow
             resetAxes(inward)
@@ -213,18 +214,23 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     // hinge limits each time, and abandon implausible targets at occlusion.
     private fun alignTip(base: Int, size: Float, inward: Float, tipTrust: Float) {
         val end = (base + 3)*3
-        repeat(2) {
+        repeat(2) { pass ->
             val dx = observed[end]-pts[end]
             val dy = observed[end+1]-pts[end+1]
             val dz = observed[end+2]-pts[end+2]
             val error = sqrt(dx*dx+dy*dy+dz*dz)
-            if (error < .0002f || error >= .045f) return
+            // A thumb far off for good is reached for after a twentieth of a second.
+            // One picture of it folded back on itself is not.
+            if (base == 1 && pass == 0) thumbReach = if (stepSeconds == 0f) (if (error > .035f) THUMB_FAR else FINGER_FAR/2)
+                else (thumbReach + (if (error > .035f) .45f else -.45f)*stepSeconds).coerceIn(FINGER_FAR/2,THUMB_FAR)
+            val giveUp = if (base == 1) maxOf(thumbReach,FINGER_FAR) else FINGER_FAR
+            if (error < .0002f || error >= giveUp) return
             // A distant tip on a distorted digit must not pull all three
             // joints out of a stable pose in one frame.
             val weight = if (stepSeconds > 0f && error > .012f)
                 tipTrust * (1f - (1f-tipTrust*tipTrust)*ramp((error-.012f)/.012f))
                 else tipTrust
-            val k = weight*minOf(1f,(.045f-error)/.020f)
+            val k = weight*minOf(1f,(giveUp-error)/.020f)
             val span = distance(base,base+1,rest)+distance(base+1,base+2,rest)+distance(base+2,base+3,rest)
             resetAxes(inward)
             var ox = pts[base*3]; var oy = pts[base*3+1]; var oz = pts[base*3+2]
@@ -243,7 +249,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                     direction.x /= l; direction.y /= l; direction.z /= l
                 }
                 if (base == 1) fitThumb(s, 1f) else fitFinger(base, s, 1f)
-                val length = l.coerceIn(.77f*size*restLen,1.17f*size*restLen)
+                val length = l.coerceIn(.77f*size*restLen,(if (base == 1) THUMB_LONG else 1.17f)*size*restLen)
                 pts[b] = pts[a]+direction.x*length
                 pts[b+1] = pts[a+1]+direction.y*length
                 pts[b+2] = pts[a+2]+direction.z*length
@@ -456,6 +462,12 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             return angle + (MAX_BEND[joint]-angle)*blend
         }
 
+        // The camera's thumb runs a fifth longer than this one and roots further out.
+        // Measured on real hands: held closer than this it stayed behind the real thumb.
+        private const val THUMB_FAR = .09f
+        private const val FINGER_FAR = .045f
+        private const val THUMB_ROOT = .03f
+        private const val THUMB_LONG = 1.3f
         private val MIN_BEND = floatArrayOf(-.6f, -.24f, -.32f)
         private val MAX_BEND = floatArrayOf(1.82f, 1.96f, 1.45f)
         private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)

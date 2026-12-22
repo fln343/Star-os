@@ -95,6 +95,7 @@ internal class HandResolver {
             val pose = HandPose(side == HandSides.RIGHT)
             pose.rawDepth = c.depth
             pose.timeNs = timeNs
+            pose.trusted = c.right == pose.right
             val depth = filters[side].filter(c.depth, timeNs)
             HandMath.handPoints(c.image, c.metric, horizontal, vertical, points, depth)
             for (j in points.indices) {

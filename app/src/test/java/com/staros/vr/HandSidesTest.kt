@@ -91,23 +91,30 @@ class HandLeadTest {
         assertEquals(0f, out.length(), 1e-4f)
     }
 
-    /** A right hand passes where the left one was and is taken for it: the camera's name, said three times, wins. */
-    @Test fun aHandStuckOnTheWrongSideIsPutRight() {
-        val c = com.staros.vr.input.HandSideCheck()
-        var moved = 0
-        for (k in 1..3) { val s = intArrayOf(HandSides.LEFT); if (c.correct(s, listOf(true))) { moved = k; org.junit.Assert.assertEquals(HandSides.RIGHT, s[0]) } }
-        org.junit.Assert.assertEquals(3, moved)
+    private fun check(known: Int) = com.staros.vr.input.HandSideCheck().also { c ->
+        repeat(known) { c.correct(intArrayOf(HandSides.LEFT), listOf(false)) }
     }
 
-    @Test fun aWrongNameOrTwoChangesNothing() {
-        val c = com.staros.vr.input.HandSideCheck()
-        for (k in 0 until 12) org.junit.Assert.assertFalse(c.correct(intArrayOf(HandSides.RIGHT), listOf(k % 3 == 0)))
+    /** A right hand passes where the left one was and is taken for it: the camera's name wins. */
+    @Test fun aHandStuckOnTheWrongSideIsPutRight() {
+        for (known in listOf(0, 5, 100)) {
+            val c = check(known); var at = 0
+            for (k in 1..15) { val s = intArrayOf(HandSides.LEFT); if (c.correct(s, listOf(true))) { at = k; org.junit.Assert.assertEquals(HandSides.RIGHT, s[0]); break } }
+            // At once when just found, within half a second (at 20 pictures) however long it was known.
+            org.junit.Assert.assertTrue("$known known: $at", at in 1..(if (known == 0) 1 else 11))
+        }
+    }
+
+    @Test fun wrongNamesNowAndThenChangeNothing() {
+        val c = check(20)
+        for (k in 0 until 60) org.junit.Assert.assertFalse(c.correct(intArrayOf(HandSides.LEFT), listOf(k % 10 < 3)))
         // Both hands called "right": only one can be, nobody moves.
-        for (k in 0 until 12) org.junit.Assert.assertFalse(c.correct(intArrayOf(HandSides.LEFT, HandSides.RIGHT), listOf(true, true)))
+        val d = com.staros.vr.input.HandSideCheck()
+        for (k in 0 until 30) org.junit.Assert.assertFalse(d.correct(intArrayOf(HandSides.LEFT, HandSides.RIGHT), listOf(true, true)))
         // Both called the other side: they trade.
-        val s = intArrayOf(HandSides.LEFT, HandSides.RIGHT); var traded = false
-        for (k in 0 until 3) traded = c.correct(s, listOf(true, false)) || traded
-        org.junit.Assert.assertTrue(traded); org.junit.Assert.assertArrayEquals(intArrayOf(HandSides.RIGHT, HandSides.LEFT), s)
+        val s = intArrayOf(HandSides.LEFT, HandSides.RIGHT)
+        org.junit.Assert.assertTrue(com.staros.vr.input.HandSideCheck().correct(s, listOf(true, false)))
+        org.junit.Assert.assertArrayEquals(intArrayOf(HandSides.RIGHT, HandSides.LEFT), s)
     }
 
     /** The reader's metres swing from half a hand to more than one: the size and the distance stay put. */
