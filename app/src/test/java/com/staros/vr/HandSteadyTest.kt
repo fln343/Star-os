@@ -1,0 +1,119 @@
+package com.staros.vr
+
+import com.staros.vr.input.HandSteady
+import com.staros.vr.vr.HandModel
+import com.staros.vr.vr.Quat
+import com.staros.vr.vr.Vec3
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.exp
+
+/**
+ * The drawn hand while it moves, as the owner sees it: 20 shaky camera pictures a second (a few simply wrong), drawn
+ * at 60 through the real mesh. The way before (each joint smoothed alone) against [HandSteady].
+ */
+class HandSteadyTest {
+    private val bytes = File("src/main/assets/handmesh/hand.bin").readBytes()
+    private val bend = floatArrayOf(1.21f, 2.79f, 3.65f)
+
+    private fun pose(m: HandModel, curl: (Int) -> Float, thumb: Float): Array<Vec3> {
+        val h = Array(21) { m.restPoint(it) }
+        for (f in 1..4) for (k in 0..2) {
+            val j = 1 + 4 * f + k
+            h[j + 1] = h[j] + Quat.axisAngle(1f, 0f, 0f, -bend[k] * curl(f)).rotate(m.restPoint(j + 1) - m.restPoint(j))
+        }
+        val t = arrayOf(Vec3(-.048f, .05f, -.024f), Vec3(-.047f, .076f, -.043f), Vec3(-.040f, .095f, -.059f))
+        for (k in 0..2) h[2 + k] = m.restPoint(2 + k).lerp(t[k], thumb)
+        return h
+    }
+
+    /** Open .. closed .. open, a second each, with a half-second hold. */
+    private fun wave(t: Float): Float {
+        val u = t % 3f
+        val x = when { u < 1f -> u; u < 1.5f -> 1f; u < 2.5f -> 2.5f - u; else -> 0f }
+        return x * x * (3 - 2 * x)
+    }
+
+    private fun turned(h: Array<Vec3>, x: Float, y: Float, z: Float, a: Float): Array<Vec3> {
+        val q = Quat.axisAngle(x, y, z, a); return Array(21) { q.rotate(h[it]) }
+    }
+
+    private val moves = linkedMapOf<String, (HandModel, Float) -> Array<Vec3>>(
+        "still" to { m, _ -> pose(m, { .15f }, .1f) },
+        "fist" to { m, t -> pose(m, { wave(t) }, wave(t) * .6f) },
+        "point" to { m, t -> pose(m, { if (it == 1) .08f else wave(t) }, wave(t) * .8f) },
+        "pinch" to { m, t -> pose(m, { if (it == 1) .52f * wave(t) else .15f }, wave(t)) },
+        "turn" to { m, t -> turned(pose(m, { .15f }, .1f), 0f, 1f, 0f, wave(t) * 2.6f) },
+        "wave" to { m, t -> turned(pose(m, { .1f }, 0f), 0f, 0f, 1f, wave(t * 2f) * 1.0f - .5f) },
+    )
+
+    private class Result(val shake: Float, val worst: Float, val behind: Float)
+
+    private fun run(move: (HandModel, Float) -> Array<Vec3>, steady: Boolean, wrong: Boolean): Result {
+        val rnd = Random(4); val m = HandModel.load(bytes); val truth = HandModel.load(bytes)
+        val b = FloatArray(320); val tb = FloatArray(320); val filter = HandSteady()
+        val rel = Array(21) { Vec3() }; var seen = Array(21) { Vec3() }; val zero = Vec3()
+        val n = 540; val vs = 0 until m.vertexCount step 23
+        val hist = Array(3) { Array(m.vertexCount) { Vec3() } }; val p = Vec3()
+        var shake = 0.0; var worst = 0f; var behind = 0.0; var c = 0; var stamp = 0L
+        for (i in 0 until n) {
+            val t = i / 60f; val now = 1_000_000_000L + i * 16_666_667L
+            val real = move(m, t)
+            if (i % 3 == 0) {
+                stamp = now
+                val bad = wrong && i > 30 && rnd.nextFloat() < .06f
+                val lost = 2 + 4 * rnd.nextInt(5)
+                seen = Array(21) {
+                    val q = real[it] + Vec3(rnd.nextGaussian().toFloat() * .002f, rnd.nextGaussian().toFloat() * .002f, rnd.nextGaussian().toFloat() * .004f)
+                    // A wrong picture: one finger thrown far off its place.
+                    if (bad && it in lost..lost + 2) q + Vec3(.03f, -.05f, .045f) else q
+                }
+            }
+            if (steady) filter.update(seen, zero, stamp, 1 / 60f, rel)
+            else for (j in 0 until 21) {
+                val e = seen[j] - rel[j]
+                val tau = .05f + (.008f - .05f) * (e.length() / .018f).coerceIn(0f, 1f)
+                rel[j].set(rel[j] + e * (if (i == 0) 1f else 1f - exp(-1 / 60f / tau)))
+            }
+            m.drawBones(rel, b, 0f, now); truth.drawBones(real, tb, 0f, now)
+            val a = hist[i % 3]; val a1 = hist[(i + 2) % 3]; val a2 = hist[(i + 1) % 3]
+            for (v in vs) {
+                m.skinned(v, b, a[v]); truth.skinned(v, tb, p)
+                if (i < 30) continue
+                val j = (a[v] - a1[v] * 2f + a2[v]).length()
+                shake += j * j; worst = maxOf(worst, j); val e = (a[v] - p).length(); behind += e * e; c++
+            }
+        }
+        return Result(kotlin.math.sqrt(shake / c).toFloat() * 1000, worst * 1000, kotlin.math.sqrt(behind / c).toFloat() * 1000)
+    }
+
+    @Test fun movesWithoutGlitches() {
+        var log = ""; val bad = ArrayList<String>()
+        for (wrong in listOf(false, true)) for ((name, move) in moves) {
+            val o = run(move, false, wrong); val s = run(move, true, wrong)
+            log += "%-6s wrong=%-5s shake %.2f -> %.2f  worst %.1f -> %.1f  off %.1f -> %.1f mm\n".format(name, wrong, o.shake, s.shake, o.worst, s.worst, o.behind, s.behind)
+            // Much steadier, and no further from the real hand than a millimetre.
+            if (s.shake > o.shake * .68f || s.worst > o.worst * .75f || s.behind > o.behind + 1.2f) bad += "$name $wrong"
+        }
+        println(log)
+        assertTrue("$bad\n$log", bad.isEmpty())
+    }
+
+    /** One picture with the palm turned round is not drawn; a real quick turn is, a picture later. */
+    @Test fun aSingleTurnedPictureIsIgnoredAndARealTurnFollowed() {
+        val m = HandModel.load(bytes); val open = pose(m, { .1f }, 0f); val back = turned(open, 0f, 1f, 0f, 3f)
+        val f = HandSteady(); val out = Array(21) { Vec3() }; var now = 1_000_000_000L
+        fun show(p: Array<Vec3>, pictures: Int) { repeat(pictures) { now += 50_000_000L; repeat(3) { f.update(p, Vec3(), now, 1 / 60f, out) } } }
+        show(open, 5)
+        show(back, 1)
+        assertTrue((0 until 21).all { (out[it] - open[it]).length() < .004f })
+        show(open, 1)
+        assertTrue((0 until 21).all { (out[it] - open[it]).length() < .004f })
+        show(back, 5)
+        assertTrue((0 until 21).all { (out[it] - back[it]).length() < .006f })
+        assertTrue(abs(out[8].x - back[8].x) < .006f)
+    }
+}

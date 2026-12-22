@@ -128,6 +128,15 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         return k*k*(3f-2f*k)
     }
 
+    // Ordinary movement passes unchanged. Only the part beyond [free] is eased,
+    // so a joint that was held while doubtful returns without a snap.
+    private fun ease(change: Float, free: Float): Float {
+        val over = kotlin.math.abs(change) - free
+        if (over <= 0f) return change
+        val k = 1f - kotlin.math.exp(-stepSeconds / .040f)
+        return if (change > 0f) free + over*k else -(free + over*k)
+    }
+
     private fun confidence(measured: Float, expected: Float): Float {
         val ratio = measured / expected
         return ramp((ratio - .06f) / .42f) * ramp((2.65f - ratio) / 1.05f)
@@ -345,8 +354,8 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         if (stepSeconds > 0f) {
             val turn = stepSeconds * 14f
             val spread = stepSeconds * 7f
-            bend = bend.coerceIn(lastBend[j]-turn, lastBend[j]+turn)
-            side = side.coerceIn(oldSide-spread, oldSide+spread)
+            bend = lastBend[j] + ease(bend-lastBend[j], stepSeconds*7f).coerceIn(-turn, turn)
+            side = oldSide + ease(side-oldSide, stepSeconds*4f).coerceIn(-spread, spread)
         }
         // The fingertip cannot fold through the palm or hook sharply while
         // the middle joint is straight. Keep lateral freedom at the knuckle.

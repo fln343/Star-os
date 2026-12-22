@@ -61,6 +61,7 @@ class HandInput(private val router: InputRouter) {
         val shown = HandPose(right)
         val rel = Array(HandMath.COUNT) { Vec3() }
         val centreSm = Vec3()
+        val shape = HandSteady()
         var smoothed = false
         val stop = Vec3()
     }
@@ -155,13 +156,9 @@ class HandInput(private val router: InputRouter) {
         val moveTau = MOVE_S + (MOVE_FAST_S - MOVE_S) * (s.lead.speed() / FAST_MOVE).coerceIn(0f, 1f)
         val kMove = if (first) 1f else 1f - kotlin.math.exp(-dt / moveTau)
         c.x += (cx - c.x) * kMove; c.y += (cy - c.y) * kMove; c.z += (cz - c.z) * kMove
+        s.shape.update(pts, Vec3(cx, cy, cz), d.timeNs, dt, s.rel)
         for (i in 0 until HandMath.COUNT) {
             val r = s.rel[i]
-            val ex = pts[i].x - cx - r.x; val ey = pts[i].y - cy - r.y; val ez = pts[i].z - cz - r.z
-            val err = kotlin.math.sqrt(ex * ex + ey * ey + ez * ez)
-            val tau = SHAPE_S + (SHAPE_FAST_S - SHAPE_S) * (err / FAST_SHAPE).coerceIn(0f, 1f)
-            val k = if (first) 1f else 1f - kotlin.math.exp(-dt / tau)
-            r.x += ex * k; r.y += ey * k; r.z += ez * k
             out.points[i].x = c.x + r.x; out.points[i].y = c.y + r.y; out.points[i].z = c.z + r.z
         }
         // Touching a screen: the drawn hand is held back so the fingertip rests on its surface.
@@ -214,7 +211,7 @@ class HandInput(private val router: InputRouter) {
         s.pose = null
         s.turn = null
         s.pointer.handTurn = null
-        s.tipAt.reset(); s.touch.reset(); s.near = false; s.smoothed = false; s.foundNs = 0L
+        s.tipAt.reset(); s.touch.reset(); s.near = false; s.smoothed = false; s.shape.reset(); s.foundNs = 0L
         s.stop.x = 0f; s.stop.y = 0f; s.stop.z = 0f
         s.pointer.touching = false; s.pointer.touchGlow = 0f
     }
@@ -342,10 +339,6 @@ class HandInput(private val router: InputRouter) {
         const val MOVE_FAST_S = 0.008f
         /** The hand's speed (m/s) counted as fast. */
         const val FAST_MOVE = 1.0f
-        /** ... its fingers' shape (still .. changing fast), a finger this far off its drawn place counting as fast ... */
-        const val SHAPE_S = 0.05f
-        const val SHAPE_FAST_S = 0.008f
-        const val FAST_SHAPE = 0.018f
         /** ... and stopping at a screen it touches. */
         const val STOP_S = 0.03f
     }
