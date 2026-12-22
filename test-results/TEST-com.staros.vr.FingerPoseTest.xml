@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.FingerPoseTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:05:59.625Z" hostname="runnervmee2he" time="0.163">
+  <properties/>
+  <testcase name="palmRotationIsImmediateEvenWhenTheIndexJumps" classname="com.staros.vr.FingerPoseTest" time="0.033"/>
+  <testcase name="foldingAHandDoesNotCreateSpikesInTheMesh" classname="com.staros.vr.FingerPoseTest" time="0.078"/>
+  <testcase name="noSnapWhenAHiddenSegmentCrossesTheOldCutoffs" classname="com.staros.vr.FingerPoseTest" time="0.027"/>
+  <testcase name="demoCannotChangeTheLiveHandAndNormalCurlNeedsNoExtraFrames" classname="com.staros.vr.FingerPoseTest" time="0.005"/>
+  <testcase name="pinchAndReleaseDoNotDistortAdjacentFingers" classname="com.staros.vr.FingerPoseTest" time="0.005"/>
+  <testcase name="aFoldedFingerCannotTurnItsTipAllTheWayBackThroughItself" classname="com.staros.vr.FingerPoseTest" time="0.003"/>
+  <testcase name="aMissingJointInAFistDoesNotUncurlTheFinger" classname="com.staros.vr.FingerPoseTest" time="0.004"/>
+  <testcase name="oneStretchedSegmentDoesNotPullTheWholeIndexWithIt" classname="com.staros.vr.FingerPoseTest" time="0.003"/>
+  <testcase name="occludedThumbDoesNotReverseWhenThePinchCloses" classname="com.staros.vr.FingerPoseTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.LichessMatchTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:00.922Z" hostname="runnervmee2he" time="0.038">
+  <properties/>
+  <testcase name="playingBlackAgainstTheLichessComputer" classname="com.staros.vr.LichessMatchTest" time="0.01"/>
+  <testcase name="aTakebackJumps" classname="com.staros.vr.LichessMatchTest" time="0.005"/>
+  <testcase name="promotionGoesWithItsLetter" classname="com.staros.vr.LichessMatchTest" time="0.0"/>
+  <testcase name="aNetworkErrorIsNotARefusal" classname="com.staros.vr.LichessMatchTest" time="0.003"/>
+  <testcase name="aWholeGameWithEnPassantAndCastlingEndsOnTheServersWord" classname="com.staros.vr.LichessMatchTest" time="0.004"/>
+  <testcase name="resignAbortDrawAndClaim" classname="com.staros.vr.LichessMatchTest" time="0.003"/>
+  <testcase name="mateFromTheServer" classname="com.staros.vr.LichessMatchTest" time="0.001"/>
+  <testcase name="clocksFollowTheServerAndStartAfterBothFirstMoves" classname="com.staros.vr.LichessMatchTest" time="0.001"/>
+  <testcase name="anUpdateBeforeTheServerHasOurMoveKeepsIt" classname="com.staros.vr.LichessMatchTest" time="0.001"/>
+  <testcase name="timeRunsOutOnTheServer" classname="com.staros.vr.LichessMatchTest" time="0.001"/>
+  <testcase name="theirMovesAnimateOursAreAlreadyThere" classname="com.staros.vr.LichessMatchTest" time="0.0"/>
+  <testcase name="aRefusedMoveGoesBack" classname="com.staros.vr.LichessMatchTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ViewFollowTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:01.314Z" hostname="runnervmee2he" time="0.003">
+  <properties/>
+  <testcase name="aScreenOnYourRightComesInFrontOfYou" classname="com.staros.vr.ViewFollowTest" time="0.001"/>
+  <testcase name="lookingAtAnyOfYourScreensChangesNothing" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <testcase name="lieDownAndItComesUpWithYou" classname="com.staros.vr.ViewFollowTest" time="0.001"/>
+  <testcase name="pointingWithTheIndexIsNotAPinch" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <testcase name="theNearestScreenIsTheOneThatComes" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <testcase name="aGlanceAwayChangesNothing" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <testcase name="notWhileYouHoldAWindow" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <testcase name="turnRoundAndYourScreenComes" classname="com.staros.vr.ViewFollowTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

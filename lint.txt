@@ -1,0 +1,327 @@
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/panel/PanelHost.kt:65: Warning: Referencing Canvas.height is usually wrong; you should be referencing height instead [CanvasSize]
+            c.scale(c.width.toFloat() / logicalW, c.height.toFloat() / logicalH)
+                                                  ~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/panel/PanelHost.kt:65: Warning: Referencing Canvas.width is usually wrong; you should be referencing width instead [CanvasSize]
+            c.scale(c.width.toFloat() / logicalW, c.height.toFloat() / logicalH)
+                    ~~~~~~~
+
+   Explanation for issues of type "CanvasSize":
+   In a custom view's draw implementation, you should normally call getWidth
+   and getHeight on the custom view itself, not on the canvas instance.
+
+   Canvas width and height are the width and height of the Canvas, which is
+   not always the same as size of the view.
+
+   In the hardware accelerated path the width and height of the canvas
+   typically always match that of the View because every view goes to its own
+   recorded DisplayList. But in software rendering there's just one canvas
+   that is clipped and transformed as it makes its way through the View tree,
+   and otherwise remains the same Canvas object for every View's draw method.
+
+   You should only use Canvas state to adjust how much you draw, such as a
+   quick-reject for early work avoidance if it's going to be clipped away, but
+   not what you draw.
+
+/home/runner/work/Star-os/Star-os/app/src/debug/java/com/staros/vr/DevHooks.kt:107: Warning: Field requires API level 33 (current min is 26): android.content.Context#RECEIVER_EXPORTED [InlinedApi]
+        sys.activity.registerReceiver(r, f, android.Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "InlinedApi":
+   This check scans through all the Android API field references in the
+   application and flags certain constants, such as static final integers and
+   Strings, which were introduced in later versions. These will actually be
+   copied into the class files rather than being referenced, which means that
+   the value is available even when running on older devices. In some cases
+   that's fine, and in other cases it can result in a runtime crash or
+   incorrect behavior. It depends on the context, so consider the code
+   carefully and decide whether it's safe and can be suppressed or whether the
+   code needs to be guarded.
+
+   If you really want to use this API and don't need to support older devices
+   just set the minSdkVersion in your build.gradle or AndroidManifest.xml
+   files.
+
+   If your code is deliberately accessing newer APIs, and you have ensured
+   (e.g. with conditional execution) that this code will only ever be called
+   on a supported platform, then you can annotate your class or method with
+   the @TargetApi annotation specifying the local minimum SDK to apply, such
+   as @TargetApi(11), such that this check considers 11 rather than your
+   manifest file's minimum SDK as the required API level.
+
+/home/runner/work/Star-os/Star-os/app/src/main/res/xml/network_security_config.xml:15: Warning: A backup <pin> declaration is highly recommended [MissingBackupPin]
+        <pin-set>
+         ~~~~~~~
+
+   Explanation for issues of type "MissingBackupPin":
+   It is highly recommended to declare a backup <pin> element. Not having a
+   second pin defined can cause connection failures when the particular site
+   certificate is rotated and the app has not yet been updated.
+
+   https://developer.android.com/preview/features/security-config.html
+
+/home/runner/work/Star-os/Star-os/app/build.gradle.kts:17: Warning: Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the android.os.Build.VERSION_CODES javadoc for details. [OldTargetApi]
+        targetSdk = 35
+        ~~~~~~~~~~~~~~
+
+   Explanation for issues of type "OldTargetApi":
+   When your application runs on a version of Android that is more recent than
+   your targetSdkVersion specifies that it has been tested with, various
+   compatibility modes kick in. This ensures that your application continues
+   to work, but it may look out of place. For example, if the targetSdkVersion
+   is less than 14, your app may get an option button in the UI.
+
+   To fix this issue, set the targetSdkVersion to the highest available value.
+   Then test your app to make sure everything works correctly. You may want to
+   consult the compatibility notes to see what changes apply to each version
+   you are adding support for:
+   https://developer.android.com/reference/android/os/Build.VERSION_CODES.html
+   as well as follow this guide:
+   https://developer.android.com/distribute/best-practices/develop/target-sdk.
+   html
+
+   https://developer.android.com/distribute/best-practices/develop/target-sdk.html
+
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/StarSystem.kt:1449: Warning: Found dynamic locale changes, but did not find corresponding Play Core library calls for downloading languages and splitting by language is not disabled in the bundle configuration [AppBundleLocaleChanges]
+            conf.setLocale(loc)
+            ~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "AppBundleLocaleChanges":
+   When changing locales at runtime (e.g. to provide an in-app language
+   switcher), the Android App Bundle must be configured to not split by locale
+   or the Play Core library must be used to download additional locales at
+   runtime.
+
+   https://developer.android.com/guide/app-bundle/configure-base#handling_language_changes
+
+/home/runner/work/Star-os/Star-os/app/src/main/AndroidManifest.xml:54: Warning: Expecting android:resizeableActivity="true" for this activity so the user can take advantage of the multi-window environment on all devices. NOTE: beginning with Android 12, all apps run in multi-window mode on large screen devices. [NonResizeableActivity]
+            android:resizeableActivity="false"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "NonResizeableActivity":
+   The <activity> element should be allowed to be resized to allow users to
+   take advantage of the multi-window environments available on larger screen
+   Android devices.
+
+   To fix the issue, consider declaring the corresponding activity element
+   with resizableActivity="true" attribute.
+
+   https://developer.android.com/topic/arc/window-management
+
+/home/runner/work/Star-os/Star-os/app/src/main/AndroidManifest.xml:54: Warning: Activity should not be non-resizable. With this setting, apps cannot be used in multi-window or free form mode. [DiscouragedApi]
+            android:resizeableActivity="false"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/AndroidManifest.xml:55: Warning: Should not restrict activity to fixed orientation. This may not be suitable for different form factors, causing the app to be letterboxed. [DiscouragedApi]
+            android:screenOrientation="sensorLandscape"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "DiscouragedApi":
+   Discouraged APIs are allowed and are not deprecated, but they may be unfit
+   for common use (e.g. due to slow performance or subtle behavior).
+
+/home/runner/work/Star-os/Star-os/app/src/main/res/values-en/strings.xml:107: Warning: Formatting %d followed by words ("inch"): This should probably be a plural rather than a string [PluralsCandidate]
+    <string name="win_inches">%1$d inch</string>
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "PluralsCandidate":
+   This lint check looks for potential errors in internationalization where
+   you have translated a message which involves a quantity and it looks like
+   other parts of the string may need grammatical changes.
+
+   For example, rather than something like this:
+     <string name="try_again">Try again in %d seconds.</string>
+   you should be using a plural:
+      <plurals name="try_again">
+           <item quantity="one">Try again in %d second</item>
+           <item quantity="other">Try again in %d seconds</item>
+       </plurals>
+   This will ensure that in other languages the right set of translations are
+   provided for the different quantity classes.
+
+   (This check depends on some heuristics, so it may not accurately determine
+   whether a string really should be a quantity. You can use tools:ignore to
+   filter out false positives.
+
+   https://developer.android.com/guide/topics/resources/string-resource.html#Plurals
+
+/home/runner/work/Star-os/Star-os/app/build.gradle.kts:65: Warning: Missing x86_64 ABI support for ChromeOS [ChromeOsAbiSupport]
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "ChromeOsAbiSupport":
+   To properly support ChromeOS, your Android application should have an x86
+   and/or x86_64 binary as part of the build configuration. To fix the issue,
+   ensure your files are properly optimized for ARM; the binary translator
+   will then ensure compatibility with x86. Alternatively, add an abiSplit for
+   x86 within your build.gradle file and create the required x86
+   dependencies.
+
+   https://developer.android.com/ndk/guides/abis
+
+/home/runner/work/Star-os/Star-os/app/src/main/AndroidManifest.xml:31: Warning: The attribute android:allowBackup is deprecated from Android 12 and higher and may be removed in future versions. Consider adding the attribute android:dataExtractionRules specifying an @xml resource which configures cloud backups and device transfers on Android 12 and higher. [DataExtractionRules]
+        android:allowBackup="false"
+                             ~~~~~
+
+   Explanation for issues of type "DataExtractionRules":
+   Before Android 12, the attributes android:allowBackup and
+   android:fullBackupContent were used to configure all forms of backup,
+   including cloud backups, device-to-device transfers and adb backup.
+
+   In Android 12 and higher, these attributes have been deprecated and will
+   only apply to cloud backups. You should instead use the attribute
+   android:dataExtractionRules, specifying an @xml resource that configures
+   which files to back up, for cloud backups and for device-to-device
+   transfers, separately. If your minSdkVersion supports older versions,
+   you'll still want to specify an android:fullBackupContent resource if the
+   default behavior is not right for your app.
+
+   https://developer.android.com/about/versions/12/backup-restore#xml-changes
+   https://goo.gle/DataExtractionRules
+
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/BootView.kt:73: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                glowPaint.maskFilter = BlurMaskFilter(size * 0.6f, BlurMaskFilter.Blur.NORMAL)
+                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/BootView.kt:73: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                glowPaint.maskFilter = BlurMaskFilter(size * 0.6f, BlurMaskFilter.Blur.NORMAL)
+                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/BootView.kt:90: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+            textPaint.shader = LinearGradient(edge - soft, 0f, edge, 0f,
+                               ^
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/BootView.kt:90: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+            textPaint.shader = LinearGradient(edge - soft, 0f, edge, 0f,
+                               ^
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:138: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                edge.shader = LinearGradient(0f, top - soft, 0f, top, 0x00000000, Color.argb((255 * out).toInt(), 0, 0, 0), Shader.TileMode.CLAMP)
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:138: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                edge.shader = LinearGradient(0f, top - soft, 0f, top, 0x00000000, Color.argb((255 * out).toInt(), 0, 0, 0), Shader.TileMode.CLAMP)
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:151: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                trail.shader = LinearGradient(0f, y - h * 0.35f, 0f, y, 0x00FFFFFF, Color.argb((160 * out).toInt(), 200, 220, 255), Shader.TileMode.CLAMP)
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:151: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+                trail.shader = LinearGradient(0f, y - h * 0.35f, 0f, y, 0x00FFFFFF, Color.argb((160 * out).toInt(), 200, 220, 255), Shader.TileMode.CLAMP)
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:170: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+            glow.shader = RadialGradient(cx, y, size * 3.2f * pulse, intArrayOf(Color.argb((150 * out).toInt(), 170, 200, 255), 0x00000000), null, Shader.TileMode.CLAMP)
+                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/StarVrIntro.kt:170: Warning: Avoid object allocations during draw/layout operations (preallocate and reuse instead) [DrawAllocation]
+            glow.shader = RadialGradient(cx, y, size * 3.2f * pulse, intArrayOf(Color.argb((150 * out).toInt(), 170, 200, 255), 0x00000000), null, Shader.TileMode.CLAMP)
+                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "DrawAllocation":
+   You should avoid allocating objects during a drawing or layout operation.
+   These are called frequently, so a smooth UI can be interrupted by garbage
+   collection pauses caused by the object allocations.
+
+   The way this is generally handled is to allocate the needed objects up
+   front and to reuse them for each drawing operation.
+
+   Some methods allocate memory on your behalf (such as Bitmap.create), and
+   these should be handled in the same way.
+
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/apps/AppRepository.kt:83: Warning: Unnecessary; SDK_INT is always >= 26 [ObsoleteSdkInt]
+            val game = (android.os.Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME) ||
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/res/mipmap-anydpi-v26: Warning: This folder configuration (v26) is unnecessary; minSdkVersion is 26. Merge all the resources in this folder into mipmap-anydpi. [ObsoleteSdkInt]
+
+   Explanation for issues of type "ObsoleteSdkInt":
+   This check flags version checks that are not necessary, because the
+   minSdkVersion (or surrounding known API level) is already at least as high
+   as the version checked for.
+
+   Similarly, it also looks for resources in -vNN folders, such as values-v14
+   where the version qualifier is less than or equal to the minSdkVersion,
+   where the contents should be merged into the best folder.
+
+/home/runner/work/Star-os/Star-os/app/src/main/res/values/strings.xml:566: Warning: The resource R.string.status_percent appears to be unused [UnusedResources]
+    <string name="status_percent">%1$d%%</string>
+            ~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UnusedResources":
+   Unused resources make applications larger and slow down builds.
+
+
+   The unused resource check can ignore tests. If you want to include
+   resources that are only referenced from tests, consider packaging them in a
+   test source set instead.
+
+   You can include test sources in the unused resource check by setting the
+   system property lint.unused-resources.include-tests =true, and to exclude
+   them (usually for performance reasons), use
+   lint.unused-resources.exclude-tests =true.
+   ,
+
+/home/runner/work/Star-os/Star-os/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml:2: Warning: The application adaptive icon is missing a monochrome tag [MonochromeLauncherIcon]
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+^
+
+   Explanation for issues of type "MonochromeLauncherIcon":
+   If android:roundIcon and android:icon are both in your manifest, you must
+   either remove the reference to android:roundIcon if it is not needed; or,
+   supply the monochrome icon in the drawable defined by the android:roundIcon
+   and android:icon attribute.
+
+   For example, if android:roundIcon and android:icon are both in the
+   manifest, a launcher might choose to use android:roundIcon over
+   android:icon to display the adaptive app icon. Therefore, your themed
+   application iconwill not show if your monochrome attribute is not also
+   specified in android:roundIcon.
+
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/BootView.kt:21: Warning: Custom view BootView is missing constructor used by tools: (Context) or (Context,AttributeSet) or (Context,AttributeSet,int) [ViewConstructor]
+class BootView(context: Context, private val solidBackground: Boolean, private val onDone: () -> Unit) : View(context) {
+      ~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/TileGrid.kt:17: Warning: Custom view TileGrid is missing constructor used by tools: (Context) or (Context,AttributeSet) or (Context,AttributeSet,int) [ViewConstructor]
+class TileGrid(context: Context, private val columns: Int, private val gapDp: Int = 12, private val tileHeightDp: Int = 150,
+      ~~~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/Ui.kt:272: Warning: Custom view Toggle is missing constructor used by tools: (Context) or (Context,AttributeSet) or (Context,AttributeSet,int) [ViewConstructor]
+class Toggle(context: Context, on: Boolean, private val onChange: (Boolean) -> Unit) : FrameLayout(context) {
+      ~~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/Ui.kt:309: Warning: Custom view Choices is missing constructor used by tools: (Context) or (Context,AttributeSet) or (Context,AttributeSet,int) [ViewConstructor]
+class Choices(context: Context, private val labels: List<String>, selected: Int, private val onPick: (Int) -> Unit) : LinearLayout(context) {
+      ~~~~~~~
+
+   Explanation for issues of type "ViewConstructor":
+   Some layout tools (such as the Android layout editor) need to find a
+   constructor with one of the following signatures:
+   * View(Context context)
+   * View(Context context, AttributeSet attrs)
+   * View(Context context, AttributeSet attrs, int defStyle)
+
+   If your custom view needs to perform initialization which does not apply
+   when used in a layout editor, you can surround the given code with a check
+   to see if View#isInEditMode() is false, since that method will return false
+   at runtime but true within a user interface editor.
+
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/ui/HomeWindow.kt:139: Warning: Use "Gravity.END" instead of "Gravity.RIGHT" to ensure correct behavior in right-to-left locales [RtlHardcoded]
+        root.addView(statusPill(), FrameLayout.LayoutParams(Ui.WRAP, ctx.dp(56), Gravity.TOP or Gravity.RIGHT).apply { topMargin = ctx.dp(20) })
+                                                                                                        ~~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/web/WebWindow.kt:123: Warning: Use "Gravity.START" instead of "Gravity.LEFT" to ensure correct behavior in right-to-left locales [RtlHardcoded]
+        stage.addView(scaled, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.LEFT))
+                                                                                    ~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/web/WebWindow.kt:152: Warning: Use "Gravity.START" instead of "Gravity.LEFT" to ensure correct behavior in right-to-left locales [RtlHardcoded]
+        scaled.layoutParams = FrameLayout.LayoutParams(webW, webH, Gravity.TOP or Gravity.LEFT)
+                                                                                          ~~~~
+/home/runner/work/Star-os/Star-os/app/src/main/java/com/staros/vr/web/WebWindow.kt:152: Warning: Use "Gravity.START" instead of "Gravity.LEFT" to ensure correct behavior in right-to-left locales [RtlHardcoded]
+        scaled.layoutParams = FrameLayout.LayoutParams(webW, webH, Gravity.TOP or Gravity.LEFT)
+                                                                                          ~~~~
+
+   Explanation for issues of type "RtlHardcoded":
+   Using Gravity#LEFT and Gravity#RIGHT can lead to problems when a layout is
+   rendered in locales where text flows from right to left. Use Gravity#START
+   and Gravity#END instead. Similarly, in XML gravity and layout_gravity
+   attributes, use start rather than left.
+
+   For XML attributes such as paddingLeft and layout_marginLeft, use
+   paddingStart and layout_marginStart. NOTE: If your minSdkVersion is less
+   than 17, you should add both the older left/right attributes as well as the
+   new start/end attributes. On older platforms, where RTL is not supported
+   and the start/end attributes are unknown and therefore ignored, you need
+   the older left/right attributes. There is a separate lint check which
+   catches that type of error.
+
+   (Note: For Gravity#LEFT and Gravity#START, you can use these constants even
+   when targeting older platforms, because the start bitmask is a superset of
+   the left bitmask. Therefore, you can use gravity="start" rather than
+   gravity="left|start".)
+
+0 errors, 34 warnings

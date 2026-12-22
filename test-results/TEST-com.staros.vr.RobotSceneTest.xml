@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.RobotSceneTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:01.066Z" hostname="runnervmee2he" time="0.05">
+  <properties/>
+  <testcase name="letGoTheSwordFallsAndGoesBackToItsStand" classname="com.staros.vr.RobotSceneTest" time="0.014"/>
+  <testcase name="everyPunchBleedsAndLeavesAMark" classname="com.staros.vr.RobotSceneTest" time="0.004"/>
+  <testcase name="aPunchToTheHeadKnocksItDownWithBlood" classname="com.staros.vr.RobotSceneTest" time="0.004"/>
+  <testcase name="theArenaPlacesItAndANewOneIsWholeAndClean" classname="com.staros.vr.RobotSceneTest" time="0.002"/>
+  <testcase name="aFastSwingThroughTheNeckTakesTheHeadOff" classname="com.staros.vr.RobotSceneTest" time="0.015"/>
+  <testcase name="aSwingThroughAnArmCutsItOffAndItKeepsStanding" classname="com.staros.vr.RobotSceneTest" time="0.004"/>
+  <testcase name="aSlowBladeDoesNotCut" classname="com.staros.vr.RobotSceneTest" time="0.001"/>
+  <testcase name="aStillHandNearItDoesNothing" classname="com.staros.vr.RobotSceneTest" time="0.0"/>
+  <testcase name="withBloodOffThereIsNone" classname="com.staros.vr.RobotSceneTest" time="0.002"/>
+  <testcase name="aPinchCarriesItAndLettingGoThrowsIt" classname="com.staros.vr.RobotSceneTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

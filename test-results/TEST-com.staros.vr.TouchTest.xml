@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.TouchTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:01.299Z" hostname="runnervmee2he" time="0.001">
+  <properties/>
+  <testcase name="onlyAPointingFingerStartsATouch" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="aTapThenTheSurfaceDoesNotPressTwice" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="aTouchDoesNotFlickerWithTheCamerasShake" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="dimPicturesAreLiftedBrightOnesAreNot" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="aHandFarAwayIsNotYours" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="aFingertipTouchesOnReachingTheSurface" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <testcase name="theFingertipLightsUpAsItNears" classname="com.staros.vr.TouchTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

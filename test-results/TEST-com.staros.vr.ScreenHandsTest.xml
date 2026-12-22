@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ScreenHandsTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:01.117Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="sizesReadLikeTvs" classname="com.staros.vr.ScreenHandsTest" time="0.001"/>
+  <testcase name="twoHandsResizeByTheAngleBetweenThem" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="handsCanMakeAScreenAsBigAsAnyoneAsks" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="pushingAndPullingScalesWithDistance" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="aBigScreenCannotBePulledIntoYourFace" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="turningBothWristsInBendsTheWindow" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="focusModeDarkensEverythingButTheScreen" classname="com.staros.vr.ScreenHandsTest" time="0.001"/>
+  <testcase name="aQuickPushThrowsTheScreenOnASlowLetGoLeavesIt" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="aStillHandKeepsTheScreenStill" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="twoHandsNeverMakeAHugeJump" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <testcase name="openingWindowsGlideInFromALittleBehind" classname="com.staros.vr.ScreenHandsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
