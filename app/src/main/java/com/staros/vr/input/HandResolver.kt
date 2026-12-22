@@ -17,6 +17,8 @@ internal class HandResolver {
         val metric = FloatArray(HandMath.COUNT * 3)
         var right = false
         var depth = 0f
+        /** What the reader's metres were multiplied by (see HandMath.steadySize). */
+        var scale = 1f
     }
 
     private val candidates = Array(2) { Candidate() }
@@ -24,6 +26,7 @@ internal class HandResolver {
     private val previous = arrayOfNulls<Vec3>(2)
     private val previousTime = LongArray(2)
     private val filters = Array(2) { HandMath.DepthFilter() }
+    private val check = HandSideCheck()
 
     fun resolve(result: HandLandmarkerResult, horizontal: Float, vertical: Float, timeNs: Long): List<HandPose> {
         rejected = 0L
@@ -45,6 +48,7 @@ internal class HandResolver {
                 world[i * 3 + 2] = metric[i].z()
             }
             if (world.any { !it.isFinite() } || img.any { !it.isFinite() }) continue
+            candidate.scale = HandMath.steadySize(world)
             val depth = HandMath.handDepthRaw(img, world, horizontal, vertical)
             if (!depth.isFinite() || depth <= 0f || depth > HandMath.NOT_YOURS_M) {
                 rejected++
@@ -71,7 +75,16 @@ internal class HandResolver {
                 filters[side].reset()
             }
         }
-        val sides = HandSides.assign(previous[0], previous[1], centres, List(count) { candidates[it].right })
+        val labels = List(count) { candidates[it].right }
+        val sides = HandSides.assign(previous[0], previous[1], centres, labels)
+        if (check.correct(sides, labels)) {
+            // The same hands under their right names: what was known of each goes with it.
+            val p = previous[0]; previous[0] = previous[1]; previous[1] = p
+            val t = previousTime[0]; previousTime[0] = previousTime[1]; previousTime[1] = t
+            val f = filters[0]; filters[0] = filters[1]; filters[1] = f
+            // Alone: the place it left on the other side is its own, and must not call it back.
+            if (count == 1) { val left = 1 - sides[0]; previous[left] = null; filters[left].reset() }
+        }
         val out = ArrayList<HandPose>(count)
         for (i in 0 until count) {
             val side = sides[i]
@@ -98,7 +111,8 @@ internal class HandResolver {
             val dx = world[a] - world[b]
             val dy = world[a + 1] - world[b + 1]
             val dz = world[a + 2] - world[b + 2]
-            pose.pinchGap = sqrt(dx * dx + dy * dy + dz * dz)
+            // The pinch was tuned on the reader's own metres.
+            pose.pinchGap = sqrt(dx * dx + dy * dy + dz * dz) / c.scale
             HandMath.fingerReach(world, pose.reach)
             out.add(pose)
         }

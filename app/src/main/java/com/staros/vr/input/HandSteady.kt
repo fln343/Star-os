@@ -37,11 +37,14 @@ class HandSteady {
      */
     fun update(pts: Array<Vec3>, centre: Vec3, timeNs: Long, dt: Float, out: Array<Vec3>) {
         if (!started || timeNs != lastNs) picture(pts, centre, timeNs)
-        val kt = 1f - exp(-dt / tau(TURN_S, TURN_FAST_S, spin.real() / FAST_TURN))
+        // Quick while it really moves, or once it is left clearly behind (more than any shaking).
+        val away = 2f * acos(abs((turn.conjugate() * turnSeen).w).coerceIn(0f, 1f))
+        val kt = 1f - exp(-dt / tau(TURN_S, TURN_FAST_S, maxOf(spin.real() / FAST_TURN, (away - FAR_RAD) / FAR_RAD)))
         turn = turn.slerp(turnSeen, kt).normalized()
         for (i in 0 until HandMath.COUNT) {
             val l = local[i]; val s = seen[i]
-            val k = 1f - exp(-dt / tau(SHAPE_S, SHAPE_FAST_S, speed[i].real() / FAST_SHAPE))
+            val off = sqrt((s.x - l.x) * (s.x - l.x) + (s.y - l.y) * (s.y - l.y) + (s.z - l.z) * (s.z - l.z))
+            val k = 1f - exp(-dt / tau(SHAPE_S, SHAPE_FAST_S, maxOf(speed[i].real() / FAST_SHAPE, (off - FAR_M) / FAR_M)))
             l.x += (s.x - l.x) * k; l.y += (s.y - l.y) * k; l.z += (s.z - l.z) * k
             out[i].set(turn.rotate(l))
         }
@@ -121,6 +124,9 @@ class HandSteady {
         /** Share of the newest picture in the speed: a finger's, the hand's turn. */
         const val SPEED_K = 0.4f
         const val SPIN_K = 0.6f
+        /** Left behind by more than this (metres, rad), it hurries; by twice this, all it can. */
+        const val FAR_M = 0.03f
+        const val FAR_RAD = 0.25f
         /** More than this from one picture to the next is doubted once. */
         const val LEAP_M = 0.05f
         const val LEAP_RAD = 1.0f

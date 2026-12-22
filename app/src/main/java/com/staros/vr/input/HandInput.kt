@@ -89,6 +89,11 @@ class HandInput(private val router: InputRouter) {
             if (dev != null) take(hands, now)
             else for (pose in hands) {
                 val side = if (pose.right) right else left
+                // This hand was drawn on the other side until now (its name was put right): not left there as a ghost.
+                val other = if (pose.right) left else right
+                val old = other.pose
+                if (old != null && hands.none { it.right == old.right } &&
+                    (HandMath.palmCentre(old.points) - HandMath.palmCentre(pose.points)).length() < HandSides.NEAR_M) lose(other)
                 if (pose.timeNs - side.lastSeenNs > 200_000_000L) lose(side)
                 side.lead.observe(HandMath.palmCentre(pose.points), pose.timeNs)
                 side.pose = pose

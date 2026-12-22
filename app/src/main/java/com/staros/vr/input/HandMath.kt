@@ -81,6 +81,27 @@ object HandMath {
         return if (ang < 1e-5f) Float.MAX_VALUE else real / ang
     }
 
+    /** The hand's bones as pairs of points: the palm's outline and every finger. */
+    private val SIZE_BONES = intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 0, 5, 5, 6, 6, 7, 7, 8, 5, 9, 0, 9, 9, 10, 10, 11, 11, 12,
+        9, 13, 13, 14, 14, 15, 15, 16, 13, 17, 17, 18, 18, 19, 19, 20, 0, 17)
+    /** All of [SIZE_BONES] end to end on the drawn hand (metres), an ordinary adult's. */
+    const val BONES_M = 0.782f
+
+    /**
+     * Gives the metric points [world] one steady hand size, in place, and returns what they were multiplied by. The
+     * camera's reader gets a hand's shape right but its size wrong, anywhere from half to more than whole and changing
+     * from picture to picture (measured on real footage), and the distance is worked out from the size: the drawn hand
+     * swelled, shrank and jumped back and forth. A hand's own size does not change.
+     */
+    fun steadySize(world: FloatArray): Float {
+        var sum = 0f
+        for (k in SIZE_BONES.indices step 2) sum += dist(world, SIZE_BONES[k], SIZE_BONES[k + 1])
+        if (!(sum > 0.05f)) return 1f
+        val scale = BONES_M / sum
+        for (i in 0 until COUNT * 3) world[i] *= scale
+        return scale
+    }
+
     /** A hand further from the camera than this is not yours (your arm cannot reach there): it is ignored. */
     const val NOT_YOURS_M = 0.95f
 

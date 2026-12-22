@@ -90,4 +90,35 @@ class HandLeadTest {
         lead.offset(33 * ms + 50 * ms, out)
         assertEquals(0f, out.length(), 1e-4f)
     }
+
+    /** A right hand passes where the left one was and is taken for it: the camera's name, said three times, wins. */
+    @Test fun aHandStuckOnTheWrongSideIsPutRight() {
+        val c = com.staros.vr.input.HandSideCheck()
+        var moved = 0
+        for (k in 1..3) { val s = intArrayOf(HandSides.LEFT); if (c.correct(s, listOf(true))) { moved = k; org.junit.Assert.assertEquals(HandSides.RIGHT, s[0]) } }
+        org.junit.Assert.assertEquals(3, moved)
+    }
+
+    @Test fun aWrongNameOrTwoChangesNothing() {
+        val c = com.staros.vr.input.HandSideCheck()
+        for (k in 0 until 12) org.junit.Assert.assertFalse(c.correct(intArrayOf(HandSides.RIGHT), listOf(k % 3 == 0)))
+        // Both hands called "right": only one can be, nobody moves.
+        for (k in 0 until 12) org.junit.Assert.assertFalse(c.correct(intArrayOf(HandSides.LEFT, HandSides.RIGHT), listOf(true, true)))
+        // Both called the other side: they trade.
+        val s = intArrayOf(HandSides.LEFT, HandSides.RIGHT); var traded = false
+        for (k in 0 until 3) traded = c.correct(s, listOf(true, false)) || traded
+        org.junit.Assert.assertTrue(traded); org.junit.Assert.assertArrayEquals(intArrayOf(HandSides.RIGHT, HandSides.LEFT), s)
+    }
+
+    /** The reader's metres swing from half a hand to more than one: the size and the distance stay put. */
+    @Test fun aHandKeepsItsSizeAndDistanceWhateverTheReaderSays() {
+        val m = com.staros.vr.vr.HandModel.load(java.io.File("src/main/assets/handmesh/hand.bin").readBytes())
+        val z = 0.4f; val fov = 1.1f; val t = 2f * kotlin.math.tan(fov / 2f)
+        val img = FloatArray(42) { val p = m.restPoint(it / 2); if (it % 2 == 0) .5f + p.x / z / t else .5f - p.y / z / t }
+        for (size in floatArrayOf(.46f, .7f, 1f, 1.15f)) {
+            val w = FloatArray(63) { val p = m.restPoint(it / 3); size * when (it % 3) { 0 -> p.x; 1 -> -p.y; else -> -p.z } }
+            org.junit.Assert.assertEquals(1f / size, com.staros.vr.input.HandMath.steadySize(w), .01f / size)
+            org.junit.Assert.assertEquals(z, com.staros.vr.input.HandMath.handDepthRaw(img, w, fov, fov), .01f)
+        }
+    }
 }

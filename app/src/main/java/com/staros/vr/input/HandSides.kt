@@ -47,3 +47,35 @@ object HandSides {
         return out
     }
 }
+
+/**
+ * Puts right a hand that took the wrong side. [HandSides] keeps a hand on its side through a picture or two with the
+ * wrong name, but a right hand passing where the left one was took the left's side and kept it for good: the left
+ * hand's shape bent over a right hand's joints, fingers folding backwards. The camera's name is right nearly every
+ * time, so when it says the other side [SURE] pictures running, the hand changes side.
+ */
+class HandSideCheck {
+    private val against = IntArray(2)
+
+    fun reset(side: Int) { against[side] = 0 }
+
+    /** [sides]: from [HandSides.assign], put right here. Returns true when the hands changed sides. */
+    fun correct(sides: IntArray, labelsRight: List<Boolean>): Boolean {
+        val at = IntArray(2) { side -> sides.indexOf(side) }
+        for (side in 0..1) {
+            val i = at[side]
+            if (i < 0) against[side] = 0
+            else if (labelsRight[i] == (side == HandSides.RIGHT)) against[side] = 0
+            else against[side]++
+        }
+        val both = at[0] >= 0 && at[1] >= 0
+        // Two hands given one name cannot both have it: only when both are called the other side do they trade.
+        val swap = if (both) against[0] >= SURE && against[1] >= SURE else against[0] >= SURE || against[1] >= SURE
+        if (!swap) return false
+        for (i in sides.indices) if (sides[i] != HandSides.DROP) sides[i] = 1 - sides[i]
+        against[0] = 0; against[1] = 0
+        return true
+    }
+
+    companion object { const val SURE = 3 }
+}
