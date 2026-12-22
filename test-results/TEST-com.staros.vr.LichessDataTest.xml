@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.LichessDataTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:29.415Z" hostname="runnervmee2he" time="0.027">
+  <properties/>
+  <testcase name="answersToOurRequests" classname="com.staros.vr.LichessDataTest" time="0.005"/>
+  <testcase name="pkceMatchesTheStandard" classname="com.staros.vr.LichessDataTest" time="0.003"/>
+  <testcase name="signInAddressAndAnswer" classname="com.staros.vr.LichessDataTest" time="0.011"/>
+  <testcase name="gameStartAndFinish" classname="com.staros.vr.LichessDataTest" time="0.002"/>
+  <testcase name="opponentGone" classname="com.staros.vr.LichessDataTest" time="0.0"/>
+  <testcase name="incomingChallengeAndItsEnd" classname="com.staros.vr.LichessDataTest" time="0.0"/>
+  <testcase name="gameStateEndsAndOffers" classname="com.staros.vr.LichessDataTest" time="0.003"/>
+  <testcase name="gameFullAgainstTheComputer" classname="com.staros.vr.LichessDataTest" time="0.001"/>
+  <testcase name="gameFullWithoutClockFromAPosition" classname="com.staros.vr.LichessDataTest" time="0.0"/>
+  <testcase name="keepAlivesAndJunkAreSkipped" classname="com.staros.vr.LichessDataTest" time="0.0"/>
+  <testcase name="aDrawByRepetitionIsNamed" classname="com.staros.vr.LichessDataTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

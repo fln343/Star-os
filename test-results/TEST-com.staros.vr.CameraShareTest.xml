@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.CameraShareTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:09.797Z" hostname="runnervmee2he" time="0.015">
+  <properties/>
+  <testcase name="aSharedCameraThatWorksIsKept" classname="com.staros.vr.CameraShareTest" time="0.004"/>
+  <testcase name="neverFasterThanWalkingAsked" classname="com.staros.vr.CameraShareTest" time="0.003"/>
+  <testcase name="theSameExposureAsTheVersionThatFoundHands" classname="com.staros.vr.CameraShareTest" time="0.0"/>
+  <testcase name="neverSlowerThanWalkingCanFollow" classname="com.staros.vr.CameraShareTest" time="0.0"/>
+  <testcase name="aSharedCameraThatDoesNotWorkIsLeft" classname="com.staros.vr.CameraShareTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

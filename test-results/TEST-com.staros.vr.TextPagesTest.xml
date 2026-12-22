@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.TextPagesTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:30.039Z" hostname="runnervmee2he" time="0.002">
+  <properties/>
+  <testcase name="cutsAVeryLongLine" classname="com.staros.vr.TextPagesTest" time="0.0"/>
+  <testcase name="shortTextIsOnePage" classname="com.staros.vr.TextPagesTest" time="0.0"/>
+  <testcase name="splitsAtLineEndsAndKeepsEverything" classname="com.staros.vr.TextPagesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

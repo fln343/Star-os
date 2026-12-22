@@ -1,0 +1,13 @@
+çëMstill  wrong=false shake 2.69 -> 1.52  worst 33.4 -> 11.2  off 4.2 -> 4.1 mm
+çëMfist   wrong=false shake 3.02 -> 1.52  worst 33.4 -> 11.2  off 4.5 -> 5.1 mm
+çëMpoint  wrong=false shake 2.94 -> 1.52  worst 33.4 -> 11.4  off 4.4 -> 4.9 mm
+çëMpinch  wrong=false shake 2.73 -> 1.51  worst 33.4 -> 10.7  off 4.2 -> 4.2 mm
+çëMturn   wrong=false shake 3.36 -> 1.54  worst 32.3 -> 10.9  off 5.1 -> 5.8 mm
+çëMwave   wrong=false shake 6.37 -> 2.37  worst 39.2 -> 11.9  off 6.5 -> 9.2 mm
+çëMstill  wrong=true  shake 2.77 -> 1.54  worst 55.5 -> 16.9  off 4.5 -> 4.8 mm
+çëMfist   wrong=true  shake 3.06 -> 1.57  worst 43.5 -> 18.1  off 4.9 -> 5.8 mm
+çëMpoint  wrong=true  shake 3.00 -> 1.56  worst 39.5 -> 15.5  off 4.8 -> 5.5 mm
+çëMpinch  wrong=true  shake 2.80 -> 1.54  worst 55.5 -> 18.2  off 4.6 -> 4.9 mm
+çëMturn   wrong=true  shake 3.44 -> 1.52  worst 64.7 -> 12.1  off 5.3 -> 6.1 mm
+çëMwave   wrong=true  shake 6.38 -> 2.37  worst 59.3 -> 13.9  off 6.7 -> 9.5 mm
+çë

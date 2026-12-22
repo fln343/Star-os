@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.CubeBodyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:26.111Z" hostname="runnervmee2he" time="0.011">
+  <properties/>
+  <testcase name="rayHitsCubeInFrontOnly" classname="com.staros.vr.CubeBodyTest" time="0.001"/>
+  <testcase name="autoPresetFollowsPhoneStrength" classname="com.staros.vr.CubeBodyTest" time="0.007"/>
+  <testcase name="hitFliesAwayThenRestsOnFloor" classname="com.staros.vr.CubeBodyTest" time="0.003"/>
+  <testcase name="scaleIsClamped" classname="com.staros.vr.CubeBodyTest" time="0.0"/>
+  <testcase name="restsUntilHit" classname="com.staros.vr.CubeBodyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

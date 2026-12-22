@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.HandSteadyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-22T18:06:26.991Z" hostname="runnervmee2he" time="2.235">
+  <properties/>
+  <testcase name="aHandFoundAgainNeverSnaps" classname="com.staros.vr.HandSteadyTest" time="0.047"/>
+  <testcase name="passingMistakesNeverShow" classname="com.staros.vr.HandSteadyTest" time="0.004"/>
+  <testcase name="aSqueezedHandIsOdd" classname="com.staros.vr.HandSteadyTest" time="0.005"/>
+  <testcase name="aShortMissDoesNotBlinkAndAGoneHandGoes" classname="com.staros.vr.HandSteadyTest" time="0.004"/>
+  <testcase name="movesWithoutGlitches" classname="com.staros.vr.HandSteadyTest" time="2.168"/>
+  <testcase name="aHandReadAsTheOtherKeepsItsShape" classname="com.staros.vr.HandSteadyTest" time="0.006"/>
+  <system-out><![CDATA[still  wrong=false shake 2.69 -> 1.52  worst 33.4 -> 11.2  off 4.2 -> 4.1 mm
+fist   wrong=false shake 3.02 -> 1.52  worst 33.4 -> 11.2  off 4.5 -> 5.1 mm
+point  wrong=false shake 2.94 -> 1.52  worst 33.4 -> 11.4  off 4.4 -> 4.9 mm
+pinch  wrong=false shake 2.73 -> 1.51  worst 33.4 -> 10.7  off 4.2 -> 4.2 mm
+turn   wrong=false shake 3.36 -> 1.54  worst 32.3 -> 10.9  off 5.1 -> 5.8 mm
+wave   wrong=false shake 6.37 -> 2.37  worst 39.2 -> 11.9  off 6.5 -> 9.2 mm
+still  wrong=true  shake 2.77 -> 1.54  worst 55.5 -> 16.9  off 4.5 -> 4.8 mm
+fist   wrong=true  shake 3.06 -> 1.57  worst 43.5 -> 18.1  off 4.9 -> 5.8 mm
+point  wrong=true  shake 3.00 -> 1.56  worst 39.5 -> 15.5  off 4.8 -> 5.5 mm
+pinch  wrong=true  shake 2.80 -> 1.54  worst 55.5 -> 18.2  off 4.6 -> 4.9 mm
+turn   wrong=true  shake 3.44 -> 1.52  worst 64.7 -> 12.1  off 5.3 -> 6.1 mm
+wave   wrong=true  shake 6.38 -> 2.37  worst 59.3 -> 13.9  off 6.7 -> 9.5 mm
+
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
