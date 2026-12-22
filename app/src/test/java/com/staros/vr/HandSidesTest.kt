@@ -99,9 +99,9 @@ class HandLeadTest {
     @Test fun aHandStuckOnTheWrongSideIsPutRight() {
         for (known in listOf(0, 5, 100)) {
             val c = check(known); var at = 0
-            for (k in 1..15) { val s = intArrayOf(HandSides.LEFT); if (c.correct(s, listOf(true))) { at = k; org.junit.Assert.assertEquals(HandSides.RIGHT, s[0]); break } }
-            // At once when just found, within half a second (at 20 pictures) however long it was known.
-            org.junit.Assert.assertTrue("$known known: $at", at in 1..(if (known == 0) 1 else 11))
+            for (k in 1..25) { val s = intArrayOf(HandSides.LEFT); if (c.correct(s, listOf(true))) { at = k; org.junit.Assert.assertEquals(HandSides.RIGHT, s[0]); break } }
+            // At once when just found, within a second (at 20 pictures) however long it was known.
+            org.junit.Assert.assertTrue("$known known: $at", at in 1..(if (known == 0) 1 else 21))
         }
     }
 

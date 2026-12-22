@@ -71,7 +71,7 @@ class HandSteadyTest {
                     if (bad && it in lost..lost + 2) q + Vec3(.03f, -.05f, .045f) else q
                 }
             }
-            if (steady) filter.update(seen, zero, stamp, 1 / 60f, rel)
+            if (steady) filter.update(seen, zero, stamp, now, 1 / 60f, rel)
             else for (j in 0 until 21) {
                 val e = seen[j] - rel[j]
                 val tau = .05f + (.008f - .05f) * (e.length() / .018f).coerceIn(0f, 1f)
@@ -94,26 +94,74 @@ class HandSteadyTest {
         for (wrong in listOf(false, true)) for ((name, move) in moves) {
             val o = run(move, false, wrong); val s = run(move, true, wrong)
             log += "%-6s wrong=%-5s shake %.2f -> %.2f  worst %.1f -> %.1f  off %.1f -> %.1f mm\n".format(name, wrong, o.shake, s.shake, o.worst, s.worst, o.behind, s.behind)
-            // Steadier than each joint alone, and close to the real hand. No tighter: played on real head-camera
-            // hands, stronger smoothing was the largest cause of fingers drawn off their place, and pictures as
-            // wrong as these made-up ones hardly came.
-            if (s.shake > o.shake * .8f || s.worst > minOf(o.worst, if (wrong) 40f else 25f) || s.behind > o.behind + 2f) bad += "$name $wrong"
+            // Far steadier than each joint alone, and not left behind the real hand by more than a few millimetres.
+            if (s.shake > o.shake * .7f || s.worst > (if (wrong) 25f else 15f) || s.behind > o.behind + 4f) bad += "$name $wrong"
         }
         println(log)
         assertTrue("$bad\n$log", bad.isEmpty())
     }
 
+    /** Feeds a hand picture by picture (20 a second), drawing three frames each; keeps what the eye would see. */
+    private inner class Eye(val f: HandSteady = HandSteady()) {
+        val m = HandModel.load(bytes); val out = Array(21) { Vec3() }; var now = 1_000_000_000L; var stamp = now
+        var leap = 0f; var shown = 0f
+        private var last: Array<Vec3>? = null
+        fun see(p: Array<Vec3>?, pictures: Int, trusted: Boolean = true, other: Vec3? = null) = repeat(pictures) {
+            if (p != null) stamp = now
+            repeat(3) {
+                f.update(p ?: kept, Vec3(), stamp, now, 1 / 60f, out, trusted, other)
+                val l = last
+                if (l != null && f.alpha > .1f) for (i in 0 until 21) leap = maxOf(leap, (out[i] - l[i]).length())
+                last = Array(21) { out[it].copy3() }; shown = maxOf(shown, f.alpha); now += 16_666_667L
+            }
+            if (p != null) kept = p
+        }
+        private var kept = Array(21) { Vec3() }
+        fun off(p: Array<Vec3>) = (0 until 21).maxOf { (out[it] - p[it]).length() }
+    }
+    private val model = HandModel.load(bytes)
+    private val open = pose(model, { .1f }, 0f)
+    private val fist = pose(model, { 1f }, .6f)
+
     /** Pictures read as the other hand (bent the wrong way) do not bend the drawn one; a lasting change is followed. */
     @Test fun aHandReadAsTheOtherKeepsItsShape() {
-        val m = HandModel.load(bytes); val open = pose(m, { .1f }, 0f); val back = turned(open, 0f, 1f, 0f, 3f)
-        val f = HandSteady(); val out = Array(21) { Vec3() }; var now = 1_000_000_000L
-        fun show(p: Array<Vec3>, pictures: Int, trusted: Boolean) {
-            repeat(pictures) { now += 50_000_000L; repeat(3) { f.update(p, Vec3(), now, 1 / 60f, out, trusted) } }
+        val back = turned(open, 0f, 1f, 0f, 3f); val e = Eye()
+        e.see(open, 6); e.see(back, 6, trusted = false)
+        assertTrue("${e.off(open)}", e.off(open) < .006f)
+        e.see(back, 10)
+        assertTrue("${e.off(back)}", e.off(back) < .006f)
+    }
+
+    /** Lost for a moment and found with another shape: before, it snapped to it in one frame (the biggest glitch). */
+    @Test fun aHandFoundAgainNeverSnaps() {
+        for (gap in 1..12) {
+            val e = Eye(); e.see(open, 8); e.leap = 0f
+            e.see(null, gap); e.see(fist, 14)
+            assertTrue("gap $gap: ${e.leap}", e.leap < .035f)
+            assertTrue("gap $gap: ${e.off(fist)}", e.off(fist) < .006f && e.f.alpha > .99f)
         }
-        fun off(p: Array<Vec3>) = (0 until 21).maxOf { (out[it] - p[it]).length() }
-        show(open, 5, true); show(back, 6, false)
-        assertTrue("${off(open)}", off(open) < .004f)
-        show(back, 5, true)
-        assertTrue("${off(back)}", off(back) < .006f)
+    }
+
+    /** A short miss must not make the hand blink; a hand that is gone must not stand there. */
+    @Test fun aShortMissDoesNotBlinkAndAGoneHandGoes() {
+        val e = Eye(); e.see(open, 8)
+        e.see(null, 2); assertTrue("${e.f.alpha}", e.f.alpha > .95f)
+        e.see(open, 2); assertTrue("${e.f.alpha}", e.f.alpha > .95f)
+        e.see(null, 7); assertTrue("${e.f.alpha}", e.f.alpha == 0f)
+    }
+
+    /** Something taken for a hand for a few pictures never shows; nor does one hand read as two. */
+    @Test fun passingMistakesNeverShow() {
+        val e = Eye(); e.see(open, 3); e.see(null, 8); assertTrue(e.shown == 0f)
+        val two = Eye(); val mid = open[9]
+        two.see(open, 10, other = mid); assertTrue(two.shown == 0f)
+        two.see(open, 10, other = mid); assertTrue("two hands held together do show", two.f.alpha > .99f)
+    }
+
+    /** A hand's bones keep their lengths: the shape the camera squeezed is told from any real one. */
+    @Test fun aSqueezedHandIsOdd() {
+        val flat = Array(21) { Vec3(open[it].x * .25f, open[it].y, open[it].z) }
+        assertTrue("${HandSteady.oddness(open)} ${HandSteady.oddness(fist)} ${HandSteady.oddness(flat)}",
+            HandSteady.oddness(flat) > HandSteady.oddness(open) + .05f && HandSteady.oddness(flat) > HandSteady.oddness(fist) + .05f)
     }
 }

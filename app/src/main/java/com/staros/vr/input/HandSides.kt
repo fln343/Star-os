@@ -58,12 +58,15 @@ class HandSideCheck {
     /** How sure each side's hand is of its side: up with every picture that agrees, down faster with one that does not. */
     private val sure = FloatArray(2) { NEW }
 
+    /** The side whose hand is the less sure of the two: when one hand was read as two, that one was the mistake. */
+    fun weaker(): Int = if (sure[HandSides.LEFT] < sure[HandSides.RIGHT]) HandSides.LEFT else HandSides.RIGHT
+
     /** [sides]: from [HandSides.assign], put right here. Returns true when the hands changed sides. */
     fun correct(sides: IntArray, labelsRight: List<Boolean>): Boolean {
         val at = IntArray(2) { side -> sides.indexOf(side) }
         for (side in 0..1) {
             val i = at[side]
-            sure[side] = if (i < 0) maxOf(NEW, sure[side] - 1f)
+            sure[side] = if (i < 0) maxOf(NEW, sure[side] * 0.7f)
                 else if (labelsRight[i] == (side == HandSides.RIGHT)) minOf(MOST, sure[side] + 1f)
                 else sure[side] - AGAINST
         }
@@ -81,7 +84,7 @@ class HandSideCheck {
         /** Just found: a wrong name is put right on the next picture. */
         const val NEW = 1f
         /** Known a while: a run of wrong names (an edge-on or blurred hand) must last to turn it over. */
-        const val MOST = 20f
-        const val AGAINST = 2f
+        const val MOST = 30f
+        const val AGAINST = 1.5f
     }
 }

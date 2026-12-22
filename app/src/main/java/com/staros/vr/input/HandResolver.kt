@@ -75,6 +75,10 @@ internal class HandResolver {
                 filters[side].reset()
             }
         }
+        // One hand, read as two a moment ago, is still near both places: it goes on as the surer of them.
+        if (count == 1 && previous.all { it != null && (it - centres[0]).length() < HandSides.NEAR_M }) {
+            val weak = check.weaker(); previous[weak] = null; filters[weak].reset()
+        }
         val labels = List(count) { candidates[it].right }
         val sides = HandSides.assign(previous[0], previous[1], centres, labels)
         if (check.correct(sides, labels)) {
