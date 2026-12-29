@@ -46,6 +46,8 @@ class HandInput(private val router: InputRouter) {
         val palmAt = Vec3()
         var palmFired = false
         var lastSeenNs = 0L
+        var arrivedNs = 0L
+        val drawnAhead = Vec3()
         var pose: HandPose? = null
         /** The hand's turn, smoothed (camera points shake a little). */
         var turn: Quat? = null
@@ -91,16 +93,17 @@ class HandInput(private val router: InputRouter) {
                 val other = if (pose.right) left else right
                 val old = other.pose
                 if (old != null && hands.none { it.right == old.right } &&
-                    (HandMath.palmCentre(old.points) - HandMath.palmCentre(pose.points)).length() < HandSides.NEAR_M) {
+                    HandSides.apart(HandMath.palmCentre(old.points), HandMath.palmCentre(pose.points), head) < HandSides.NEAR_M) {
                     // It goes on from where it is drawn.
                     val t = side.shape; side.shape = other.shape; other.shape = t
                     side.shape.renamed()
                     lose(other)
                 }
-                if (pose.timeNs - side.lastSeenNs > 200_000_000L) letGo(side)
+                if (pose.timeNs - side.lastSeenNs > MISSED_NS) letGo(side)
                 side.lead.observe(HandMath.palmCentre(pose.points), pose.timeNs)
                 side.pose = pose
                 side.lastSeenNs = pose.timeNs
+                side.arrivedNs = now
             }
         }
         if (dev == null && tracker == null) {
@@ -126,7 +129,8 @@ class HandInput(private val router: InputRouter) {
             d.captureMeasured = p.captureMeasured
             d.trusted = p.trusted
             d.timeNs = p.timeNs; d.rawDepth = p.rawDepth
-            if (now - s.lastSeenNs <= 220_000_000L) step(s, d, head, headQ, dt, now)
+            // From when its picture came: a slow phone's pictures are old when they come, and must not let go of it.
+            if (now - s.arrivedNs <= MISSED_NS) step(s, d, head, headQ, dt, now)
             else {
                 s.pointer.active = false
                 s.pointer.pressed = false
@@ -149,8 +153,9 @@ class HandInput(private val router: InputRouter) {
     private fun draw(s: Side, d: HandPose, p: HandPose, head: Vec3, now: Long, dt: Float): HandPose {
         val out = s.shown
         val o = if (s === left) right else left
-        val other = o.pose?.takeIf { now - o.lastSeenNs < 300_000_000L }?.let { HandMath.palmCentre(it.points) }
-        s.shape.update(p.points, s.ahead, p.timeNs, now, dt, out.points, p.trusted, other)
+        val other = o.pose?.takeIf { now - o.arrivedNs < 300_000_000L }?.let { HandMath.palmCentre(it.points) }
+        s.lead.offset(now, s.drawnAhead, HandMath.Lead.DRAWN_LEAD_S)
+        s.shape.update(p.points, s.drawnAhead, p.timeNs, now, dt, out.points, p.trusted, other, p.partly)
         out.alpha = s.shape.alpha
         // Touching a screen: the drawn hand is held back so the fingertip rests on its surface.
         var sx = 0f; var sy = 0f; var sz = 0f
@@ -186,7 +191,7 @@ class HandInput(private val router: InputRouter) {
         for ((i, pose) in hands.withIndex()) {
             val s = when (sides[i]) { HandSides.LEFT -> left; HandSides.RIGHT -> right; else -> continue }
             if (s.pose !== pose) s.lead.observe(centres[i], pose.timeNs)
-            s.pose = pose; s.lastSeenNs = pose.timeNs
+            s.pose = pose; s.lastSeenNs = pose.timeNs; s.arrivedNs = now
         }
     }
 
@@ -317,7 +322,9 @@ class HandInput(private val router: InputRouter) {
          * A hand not seen for this long is gone (it has faded out by then, see HandSteady). Counted from
          * the moment its last picture was taken, which is some 40–60 ms before the app gets the picture.
          */
-        const val LOST_NS = 600_000_000L
+        const val LOST_NS = 700_000_000L
+        /** No picture of a hand for this long lets go of what it holds or presses. */
+        const val MISSED_NS = 260_000_000L
         /** A closed hand grabs after this long (a quick bend of the finger to tap is not a grab). */
         const val FIST_HOLD_NS = 350_000_000L
         const val PALM_MS = 1100L

@@ -17,21 +17,40 @@ object HandSides {
     /** A hand this close to where a hand was is that hand. */
     const val NEAR_M = 0.14f
 
+    /** One hand alone in view, one moment to the next, is the same hand within this. */
+    const val LONE_M = 0.30f
+
+    /**
+     * How far apart two places of a hand are, as the camera at [eye] can tell: across its view it sees well, but how
+     * far away a hand is it only guesses, and the guess swings by a third from picture to picture.
+     */
+    fun apart(a: Vec3, b: Vec3, eye: Vec3?): Float {
+        val d = a - b
+        if (eye == null) return d.length()
+        val way = (a + b) * 0.5f - eye; val far = way.length()
+        if (far < 0.05f) return d.length()
+        val along = d.dot(way) / far; val across2 = d.dot(d) - along * along
+        return kotlin.math.sqrt(maxOf(0f, across2) + along * along * 0.09f)
+    }
+
     /**
      * [prevLeft]/[prevRight]: where each hand was (palm middle), null when not seen lately. [centres]: the new hands'
      * palm middles; [labelsRight]: what the camera called them. Returns each new hand's side, or [DROP].
      */
-    fun assign(prevLeft: Vec3?, prevRight: Vec3?, centres: List<Vec3>, labelsRight: List<Boolean>): IntArray {
+    fun assign(prevLeft: Vec3?, prevRight: Vec3?, centres: List<Vec3>, labelsRight: List<Boolean>, eye: Vec3? = null): IntArray {
         val out = IntArray(centres.size) { DROP }
         val keep = ArrayList<Int>()
         for (i in centres.indices) if (keep.none { (centres[it] - centres[i]).length() < SAME_M }) keep += i
         if (keep.isEmpty()) return out
         val prev = arrayOf(prevLeft, prevRight)
-        fun near(i: Int, side: Int) = prev[side]?.let { (centres[i] - it).length() } ?: Float.MAX_VALUE
+        fun near(i: Int, side: Int) = prev[side]?.let { apart(centres[i], it, eye) } ?: Float.MAX_VALUE
+        // One hand then and one hand now: the same one, unless it is far off, however quick it was.
+        val lone = keep.size == 1 && (prevLeft == null) != (prevRight == null)
+        val reach = if (lone) LONE_M else NEAR_M
         fun wanted(i: Int): Int {
             val dl = near(i, LEFT); val dr = near(i, RIGHT)
             return when {
-                minOf(dl, dr) < NEAR_M -> if (dl < dr) LEFT else RIGHT
+                minOf(dl, dr) < reach -> if (dl < dr) LEFT else RIGHT
                 else -> if (labelsRight[i]) RIGHT else LEFT
             }
         }
@@ -84,7 +103,7 @@ class HandSideCheck {
         /** Just found: a wrong name is put right on the next picture. */
         const val NEW = 1f
         /** Known a while: a run of wrong names (an edge-on or blurred hand) must last to turn it over. */
-        const val MOST = 30f
-        const val AGAINST = 1.5f
+        const val MOST = 80f
+        const val AGAINST = 1f
     }
 }

@@ -117,6 +117,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
         bones(points, null, out, touchWeight)
         surface.save(out)
+        for (f in 0..4) for (d in 0..2) behind[f*3+d] = pts[(f*4+4)*3+d]-observed[(f*4+4)*3+d]
         nextThumb.copyInto(thumbLocal)
         nextBend.copyInto(lastBend)
         nextSide.copyInto(lastSide)
@@ -203,6 +204,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 pts[b+1] = pts[a+1]+direction.y*length
                 pts[b+2] = pts[a+2]+direction.z*length
             }
+            easeCarry(base)
             if (tipTrust > 0f) {
                 alignTip(base, size, inward, tipTrust)
                 if (thumb) separatePads(size, inward, tipTrust)
@@ -210,14 +212,28 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
     }
 
+    private val carry = FloatArray(15)
+    private val behind = FloatArray(15)
+
+    private fun easeCarry(base: Int) {
+        val c = (base-1)/4*3
+        val x = behind[c]; val y = behind[c+1]; val z = behind[c+2]
+        val far = sqrt(x*x+y*y+z*z)
+        val keep = if (stepSeconds == 0f || far < .012f) 0f else kotlin.math.exp(-stepSeconds/CATCH_S)
+        carry[c] = x*keep; carry[c+1] = y*keep; carry[c+2] = z*keep
+    }
+
     // Distribute the remaining tip error over the whole chain. Reapply the
     // hinge limits each time, and abandon implausible targets at occlusion.
     private fun alignTip(base: Int, size: Float, inward: Float, tipTrust: Float) {
         val end = (base + 3)*3
         repeat(2) { pass ->
-            val dx = observed[end]-pts[end]
-            val dy = observed[end+1]-pts[end+1]
-            val dz = observed[end+2]-pts[end+2]
+            // A tip that stayed behind while its finger was doubtful comes back over
+            // a twentieth of a second, not in one frame.
+            val c = (base-1)/4*3
+            val dx = observed[end]+carry[c]-pts[end]
+            val dy = observed[end+1]+carry[c+1]-pts[end+1]
+            val dz = observed[end+2]+carry[c+2]-pts[end+2]
             val error = sqrt(dx*dx+dy*dy+dz*dz)
             // A thumb far off for good is reached for after a twentieth of a second.
             // One picture of it folded back on itself is not.
@@ -464,6 +480,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
 
         // The camera's thumb runs a fifth longer than this one and roots further out.
         // Measured on real hands: held closer than this it stayed behind the real thumb.
+        private const val CATCH_S = .07f
         private const val THUMB_FAR = .09f
         private const val FINGER_FAR = .045f
         private const val THUMB_ROOT = .03f

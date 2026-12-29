@@ -427,10 +427,10 @@ object HandMath {
         }
 
         /** How far ahead to draw the hand at [nowNs], into [out]. */
-        fun offset(nowNs: Long, out: Vec3) {
+        fun offset(nowNs: Long, out: Vec3, most: Float = MAX_LEAD_S) {
             val speed = v.length()
             val confidence = ((speed - 0.025f) / 0.08f).coerceIn(0f, 1f)
-            val limit = minOf(MAX_LEAD_S, 0.09f / speed.coerceAtLeast(0.01f))
+            val limit = minOf(most, 0.09f / speed.coerceAtLeast(0.01f))
             val age = ((nowNs - lastNs) / 1e9f).coerceIn(0f, limit) * confidence
             out.x = v.x * age
             out.y = v.y * age
@@ -444,6 +444,8 @@ object HandMath {
 
         companion object {
             const val MAX_LEAD_S = 0.08f
+            /** The drawn hand is guessed ahead less: a guess too far shows as a jump out and back. */
+            const val DRAWN_LEAD_S = 0.05f
             /** Faster than this (m/s) between two pictures is a mistaken find. */
             const val MAX_SPEED = 4f
         }

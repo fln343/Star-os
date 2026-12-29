@@ -31,6 +31,8 @@ class HandPose(val right: Boolean) {
     var alpha = 1f
     /** The camera read it as this hand (read as the other one, its fingers are bent the wrong way too). */
     var trusted = true
+    /** Share of the palm's points outside the picture, which the camera only guesses. */
+    var partly = 0f
     var captureMeasured = false
 }
 

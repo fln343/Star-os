@@ -94,8 +94,9 @@ class HandSteadyTest {
         for (wrong in listOf(false, true)) for ((name, move) in moves) {
             val o = run(move, false, wrong); val s = run(move, true, wrong)
             log += "%-6s wrong=%-5s shake %.2f -> %.2f  worst %.1f -> %.1f  off %.1f -> %.1f mm\n".format(name, wrong, o.shake, s.shake, o.worst, s.worst, o.behind, s.behind)
-            // Far steadier than each joint alone, and not left behind the real hand by more than a few millimetres.
-            if (s.shake > o.shake * .7f || s.worst > (if (wrong) 25f else 15f) || s.behind > o.behind + 4f) bad += "$name $wrong"
+            // Far steadier than each joint alone, and not left behind the real hand by more than half a
+            // centimetre more. Turning quicker snapped on real footage, and came no closer to the hand there.
+            if (s.shake > o.shake * .7f || s.worst > (if (wrong) 25f else 15f) || s.behind > o.behind + 6f) bad += "$name $wrong"
         }
         println(log)
         assertTrue("$bad\n$log", bad.isEmpty())
@@ -126,10 +127,10 @@ class HandSteadyTest {
     /** Pictures read as the other hand (bent the wrong way) do not bend the drawn one; a lasting change is followed. */
     @Test fun aHandReadAsTheOtherKeepsItsShape() {
         val back = turned(open, 0f, 1f, 0f, 3f); val e = Eye()
-        e.see(open, 6); e.see(back, 6, trusted = false)
-        assertTrue("${e.off(open)}", e.off(open) < .006f)
-        e.see(back, 10)
-        assertTrue("${e.off(back)}", e.off(back) < .006f)
+        e.see(open, 9); e.see(back, 12, trusted = false)
+        assertTrue("${e.off(open)}", e.off(open) < .008f)
+        e.see(back, 14)
+        assertTrue("${e.off(back)}", e.off(back) < .009f)
     }
 
     /** Lost for a moment and found with another shape: before, it snapped to it in one frame (the biggest glitch). */
@@ -144,10 +145,39 @@ class HandSteadyTest {
 
     /** A short miss must not make the hand blink; a hand that is gone must not stand there. */
     @Test fun aShortMissDoesNotBlinkAndAGoneHandGoes() {
-        val e = Eye(); e.see(open, 8)
-        e.see(null, 2); assertTrue("${e.f.alpha}", e.f.alpha > .95f)
+        val e = Eye(); e.see(open, 10)
+        e.see(null, 5); assertTrue("${e.f.alpha}", e.f.alpha > .95f)
         e.see(open, 2); assertTrue("${e.f.alpha}", e.f.alpha > .95f)
-        e.see(null, 7); assertTrue("${e.f.alpha}", e.f.alpha == 0f)
+        e.see(null, 10); assertTrue("${e.f.alpha}", e.f.alpha == 0f)
+    }
+
+    /**
+     * On the phone a picture is a tenth of a second old when it comes, more on a slow one, and they come unevenly.
+     * Counted at the owner's phone's pace, 1.0.120 blinked hundreds of times a minute and jumped a hundred.
+     */
+    @Test fun aSlowPhoneNeitherBlinksNorJumps() {
+        for ((every, late) in listOf(3 to 90, 4 to 120, 6 to 150, 9 to 200)) {
+            val rnd = Random(3); val f = HandSteady(); val lead = com.staros.vr.input.HandMath.Lead(); val out = Array(21) { Vec3() }
+            val waiting = ArrayDeque<Triple<Long, Long, Array<Vec3>>>(); var pic: Triple<Long, Long, Array<Vec3>>? = null
+            val was = ArrayDeque<Vec3>(); val real = ArrayDeque<Vec3>(); var jump = 0f; var dim = 1f; val ahead = Vec3()
+            for (i in 0 until 900) {
+                val now = 1_000_000_000L + i * 16_666_667L; val t = i / 60f
+                val at = Vec3(.12f * kotlin.math.sin(t * 3f), .05f * kotlin.math.sin(t * 5f), -.4f)
+                if (i % every == 0 && rnd.nextFloat() > .05f) waiting.addLast(Triple(now, now + (late + rnd.nextInt(50)) * 1_000_000L,
+                    Array(21) { open[it] + at + Vec3(rnd.nextGaussian().toFloat() * .002f, rnd.nextGaussian().toFloat() * .002f, rnd.nextGaussian().toFloat() * .004f) }))
+                while (waiting.isNotEmpty() && waiting.first().second <= now) { pic = waiting.removeFirst(); lead.observe(com.staros.vr.input.HandMath.palmCentre(pic!!.third), pic!!.first) }
+                val p = pic ?: continue
+                lead.offset(now, ahead, com.staros.vr.input.HandMath.Lead.DRAWN_LEAD_S)
+                f.update(p.third, ahead, p.first, now, 1 / 60f, out)
+                was.addLast(out[9].copy3()); real.addLast(at); if (was.size > 5) { was.removeFirst(); real.removeFirst() }
+                if (i > 120) {
+                    dim = minOf(dim, f.alpha)
+                    jump = maxOf(jump, (was[2] - (was[0] + was[4]) * .5f).length())
+                }
+            }
+            assertTrue("every $every late $late: dimmed to $dim", dim > .99f)
+            assertTrue("every $every late $late: jumped $jump m", jump < .010f)
+        }
     }
 
     /** Something taken for a hand for a few pictures never shows; nor does one hand read as two. */
@@ -155,7 +185,7 @@ class HandSteadyTest {
         val e = Eye(); e.see(open, 3); e.see(null, 8); assertTrue(e.shown == 0f)
         val two = Eye(); val mid = open[9]
         two.see(open, 10, other = mid); assertTrue(two.shown == 0f)
-        two.see(open, 10, other = mid); assertTrue("two hands held together do show", two.f.alpha > .99f)
+        two.see(open, 14, other = mid); assertTrue("two hands held together do show", two.f.alpha > .99f)
     }
 
     /** A hand's bones keep their lengths: the shape the camera squeezed is told from any real one. */

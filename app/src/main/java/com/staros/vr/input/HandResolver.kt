@@ -12,6 +12,8 @@ internal class HandResolver {
     var rejected = 0L
         private set
 
+    private val PALM = intArrayOf(0, 5, 9, 13, 17)
+
     private class Candidate {
         val image = FloatArray(HandMath.COUNT * 2)
         val metric = FloatArray(HandMath.COUNT * 3)
@@ -76,11 +78,11 @@ internal class HandResolver {
             }
         }
         // One hand, read as two a moment ago, is still near both places: it goes on as the surer of them.
-        if (count == 1 && previous.all { it != null && (it - centres[0]).length() < HandSides.NEAR_M }) {
+        if (count == 1 && previous.all { it != null && HandSides.apart(it, centres[0], position) < HandSides.NEAR_M }) {
             val weak = check.weaker(); previous[weak] = null; filters[weak].reset()
         }
         val labels = List(count) { candidates[it].right }
-        val sides = HandSides.assign(previous[0], previous[1], centres, labels)
+        val sides = HandSides.assign(previous[0], previous[1], centres, labels, position)
         if (check.correct(sides, labels)) {
             // The same hands under their right names: what was known of each goes with it.
             val p = previous[0]; previous[0] = previous[1]; previous[1] = p
@@ -100,6 +102,7 @@ internal class HandResolver {
             pose.rawDepth = c.depth
             pose.timeNs = timeNs
             pose.trusted = c.right == pose.right
+            pose.partly = PALM.count { c.image[it * 2] !in 0f..1f || c.image[it * 2 + 1] !in 0f..1f } / PALM.size.toFloat()
             val depth = filters[side].filter(c.depth, timeNs)
             HandMath.handPoints(c.image, c.metric, horizontal, vertical, points, depth)
             for (j in points.indices) {
