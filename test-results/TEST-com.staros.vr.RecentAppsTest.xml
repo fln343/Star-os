@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.RecentAppsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:14:09.942Z" hostname="runnervmtxfie" time="0.017">
+  <properties/>
+  <testcase name="theLastOpenedGoesFirstOnceAndOldOnesFallOff" classname="com.staros.vr.RecentAppsTest" time="0.001"/>
+  <testcase name="survivesSavingAndSkipsBrokenLines" classname="com.staros.vr.RecentAppsTest" time="0.015"/>
+  <testcase name="agoReadsLikeAPerson" classname="com.staros.vr.RecentAppsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

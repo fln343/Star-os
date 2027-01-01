@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.AlvrHudTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:13:50.826Z" hostname="runnervmtxfie" time="0.083">
+  <properties/>
+  <testcase name="readsNameAddressAndStatus" classname="com.staros.vr.AlvrHudTest" time="0.075"/>
+  <testcase name="knowsEveryAlvrMessage" classname="com.staros.vr.AlvrHudTest" time="0.006"/>
+  <testcase name="oddTextDoesNotBreak" classname="com.staros.vr.AlvrHudTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

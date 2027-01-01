@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.PhotoPlaceTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:14:09.731Z" hostname="runnervmtxfie" time="0.011">
+  <properties/>
+  <testcase name="aWidePhotoStandsStraightAheadAtEyeLevel" classname="com.staros.vr.PhotoPlaceTest" time="0.011"/>
+  <testcase name="aTallPhotoIsNotStretchedOverYourHead" classname="com.staros.vr.PhotoPlaceTest" time="0.0"/>
+  <testcase name="a360PhotoIsAWholePlace" classname="com.staros.vr.PhotoPlaceTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

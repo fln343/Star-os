@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.HandModelTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:14:08.962Z" hostname="runnervmtxfie" time="0.228">
+  <properties/>
+  <testcase name="bothHandsFaceOutward" classname="com.staros.vr.HandModelTest" time="0.048"/>
+  <testcase name="theFileIsWhole" classname="com.staros.vr.HandModelTest" time="0.023"/>
+  <testcase name="aBentFingerBendsAndTheOthersStay" classname="com.staros.vr.HandModelTest" time="0.017"/>
+  <testcase name="atRestTheShapeIsUnchanged" classname="com.staros.vr.HandModelTest" time="0.012"/>
+  <testcase name="movedAndTurnedTheWholeHandGoesWithIt" classname="com.staros.vr.HandModelTest" time="0.018"/>
+  <testcase name="theLeftHandIsTheRightOneInAMirror" classname="com.staros.vr.HandModelTest" time="0.002"/>
+  <testcase name="aShiftMovesItAll" classname="com.staros.vr.HandModelTest" time="0.005"/>
+  <testcase name="aBrokenTrackingResultGivesNoNaN" classname="com.staros.vr.HandModelTest" time="0.002"/>
+  <testcase name="realPosesStayHandShaped" classname="com.staros.vr.HandModelTest" time="0.086"/>
+  <testcase name="broken_or_foreign_files_are_refused" classname="com.staros.vr.HandModelTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
