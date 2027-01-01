@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.staros.vr.ChessHandHoldTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2027-01-01T07:13:22.949Z" hostname="runnervmee2he" time="0.111">
+  <properties/>
+  <testcase name="aBlinkOfTheCameraKeepsThePieceInTheHand" classname="com.staros.vr.ChessHandHoldTest" time="0.002"/>
+  <testcase name="letGoHighAboveTheBoardItGoesHome" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="aPieceTakenFromAfarComesIntoTheHandWhenDrawnIn" classname="com.staros.vr.ChessHandHoldTest" time="0.004"/>
+  <testcase name="carriedLowOverASquareItGoesThere" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="aLostHandPutsThePieceBack" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="anIllegalSquareSendsItBack" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="lookedAtThenPutWhereItGoes" classname="com.staros.vr.ChessHandHoldTest" time="0.005"/>
+  <testcase name="heldUpOffTheBoardItIsInTheHand" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="aWaveringGuessOfItsDistanceDoesNotLiftIt" classname="com.staros.vr.ChessHandHoldTest" time="0.006"/>
+  <testcase name="aPieceComesUpToTheFaceAndTurnsWithTheHand" classname="com.staros.vr.ChessHandHoldTest" time="0.001"/>
+  <testcase name="aGameByHandAgainstTheComputer" classname="com.staros.vr.ChessHandHoldTest" time="0.087"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
