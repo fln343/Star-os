@@ -73,7 +73,6 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     }
 
     private var thickness = 1f
-    private var thumbReach = THUMB_FAR
     private val observed = FloatArray(COUNT * 3)
     private val projected = FloatArray(COUNT * 3)
     private val axis = Vec3()
@@ -117,7 +116,6 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
         bones(points, null, out, touchWeight)
         surface.save(out)
-        for (f in 0..4) for (d in 0..2) behind[f*3+d] = pts[(f*4+4)*3+d]-observed[(f*4+4)*3+d]
         nextThumb.copyInto(thumbLocal)
         nextBend.copyInto(lastBend)
         nextSide.copyInto(lastSide)
@@ -128,15 +126,6 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
     private fun ramp(t: Float): Float {
         val k = t.coerceIn(0f, 1f)
         return k*k*(3f-2f*k)
-    }
-
-    // Ordinary movement passes unchanged. Only the part beyond [free] is eased,
-    // so a joint that was held while doubtful returns without a snap.
-    private fun ease(change: Float, free: Float): Float {
-        val over = kotlin.math.abs(change) - free
-        if (over <= 0f) return change
-        val k = 1f - kotlin.math.exp(-stepSeconds / .040f)
-        return if (change > 0f) free + over*k else -(free + over*k)
     }
 
     private fun confidence(measured: Float, expected: Float): Float {
@@ -179,7 +168,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 norm2 += diff*diff
             }
             val thumb = base == 1
-            val limit = if (thumb) THUMB_ROOT else if (base == 17) .008f else .006f
+            val limit = if (thumb) .018f else if (base == 17) .008f else .006f
             val allow = minOf(1f, limit/sqrt(norm2+1e-12f))
             for (d in root..root+2) pts[d] = projected[d]+(pts[d]-projected[d])*allow
             resetAxes(inward)
@@ -204,7 +193,6 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                 pts[b+1] = pts[a+1]+direction.y*length
                 pts[b+2] = pts[a+2]+direction.z*length
             }
-            easeCarry(base)
             if (tipTrust > 0f) {
                 alignTip(base, size, inward, tipTrust)
                 if (thumb) separatePads(size, inward, tipTrust)
@@ -212,41 +200,22 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         }
     }
 
-    private val carry = FloatArray(15)
-    private val behind = FloatArray(15)
-
-    private fun easeCarry(base: Int) {
-        val c = (base-1)/4*3
-        val x = behind[c]; val y = behind[c+1]; val z = behind[c+2]
-        val far = sqrt(x*x+y*y+z*z)
-        val keep = if (stepSeconds == 0f || far < .012f) 0f else kotlin.math.exp(-stepSeconds/CATCH_S)
-        carry[c] = x*keep; carry[c+1] = y*keep; carry[c+2] = z*keep
-    }
-
     // Distribute the remaining tip error over the whole chain. Reapply the
     // hinge limits each time, and abandon implausible targets at occlusion.
     private fun alignTip(base: Int, size: Float, inward: Float, tipTrust: Float) {
         val end = (base + 3)*3
-        repeat(2) { pass ->
-            // A tip that stayed behind while its finger was doubtful comes back over
-            // a twentieth of a second, not in one frame.
-            val c = (base-1)/4*3
-            val dx = observed[end]+carry[c]-pts[end]
-            val dy = observed[end+1]+carry[c+1]-pts[end+1]
-            val dz = observed[end+2]+carry[c+2]-pts[end+2]
+        repeat(2) {
+            val dx = observed[end]-pts[end]
+            val dy = observed[end+1]-pts[end+1]
+            val dz = observed[end+2]-pts[end+2]
             val error = sqrt(dx*dx+dy*dy+dz*dz)
-            // A thumb far off for good is reached for after a twentieth of a second.
-            // One picture of it folded back on itself is not.
-            if (base == 1 && pass == 0) thumbReach = if (stepSeconds == 0f) (if (error > .035f) THUMB_FAR else FINGER_FAR/2)
-                else (thumbReach + (if (error > .035f) .45f else -.45f)*stepSeconds).coerceIn(FINGER_FAR/2,THUMB_FAR)
-            val giveUp = if (base == 1) maxOf(thumbReach,FINGER_FAR) else FINGER_FAR
-            if (error < .0002f || error >= giveUp) return
+            if (error < .0002f || error >= .045f) return
             // A distant tip on a distorted digit must not pull all three
             // joints out of a stable pose in one frame.
             val weight = if (stepSeconds > 0f && error > .012f)
                 tipTrust * (1f - (1f-tipTrust*tipTrust)*ramp((error-.012f)/.012f))
                 else tipTrust
-            val k = weight*minOf(1f,(giveUp-error)/.020f)
+            val k = weight*minOf(1f,(.045f-error)/.020f)
             val span = distance(base,base+1,rest)+distance(base+1,base+2,rest)+distance(base+2,base+3,rest)
             resetAxes(inward)
             var ox = pts[base*3]; var oy = pts[base*3+1]; var oz = pts[base*3+2]
@@ -265,7 +234,7 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
                     direction.x /= l; direction.y /= l; direction.z /= l
                 }
                 if (base == 1) fitThumb(s, 1f) else fitFinger(base, s, 1f)
-                val length = l.coerceIn(.77f*size*restLen,(if (base == 1) THUMB_LONG else 1.17f)*size*restLen)
+                val length = l.coerceIn(.77f*size*restLen,1.17f*size*restLen)
                 pts[b] = pts[a]+direction.x*length
                 pts[b+1] = pts[a+1]+direction.y*length
                 pts[b+2] = pts[a+2]+direction.z*length
@@ -376,8 +345,8 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
         if (stepSeconds > 0f) {
             val turn = stepSeconds * 14f
             val spread = stepSeconds * 7f
-            bend = lastBend[j] + ease(bend-lastBend[j], stepSeconds*7f).coerceIn(-turn, turn)
-            side = oldSide + ease(side-oldSide, stepSeconds*4f).coerceIn(-spread, spread)
+            bend = bend.coerceIn(lastBend[j]-turn, lastBend[j]+turn)
+            side = side.coerceIn(oldSide-spread, oldSide+spread)
         }
         // The fingertip cannot fold through the palm or hook sharply while
         // the middle joint is straight. Keep lateral freedom at the knuckle.
@@ -478,13 +447,6 @@ class HandModel private constructor(val vertices: FloatArray, val indices: Short
             return angle + (MAX_BEND[joint]-angle)*blend
         }
 
-        // The camera's thumb runs a fifth longer than this one and roots further out.
-        // Measured on real hands: held closer than this it stayed behind the real thumb.
-        private const val CATCH_S = .07f
-        private const val THUMB_FAR = .09f
-        private const val FINGER_FAR = .045f
-        private const val THUMB_ROOT = .03f
-        private const val THUMB_LONG = 1.3f
         private val MIN_BEND = floatArrayOf(-.6f, -.24f, -.32f)
         private val MAX_BEND = floatArrayOf(1.82f, 1.96f, 1.45f)
         private val FIT_ORDER = intArrayOf(9, 5, 13, 17, 1)

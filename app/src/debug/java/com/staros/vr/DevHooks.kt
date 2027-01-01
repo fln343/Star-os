@@ -14,6 +14,7 @@ import android.content.IntentFilter
  *   adb shell am broadcast -a com.staros.vr.DEV --ez stats true   (window redraw counts in logcat)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez alvrtest true (ALVR draws its waiting room into the eyes)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez chess true   (opens 3D chess)
+ *   adb shell am broadcast -a com.staros.vr.DEV --ez recordHands true (20 seconds of the hands into Downloads)
  *   adb shell am broadcast -a com.staros.vr.DEV --ez kbEmoji true (the keyboard on its emoji page)
  *   adb shell am broadcast -a com.staros.vr.DEV --es homeSection PLAY (the apps page at a section)
  *   adb shell am broadcast -a com.staros.vr.DEV --ef lookYaw -4 --ef lookPitch -48 (the whole head, in degrees,
@@ -33,6 +34,7 @@ import android.content.IntentFilter
  */
 object DevHooks {
     private const val ACTION = "com.staros.vr.DEV"
+    private var handShown = 0
 
     fun install(sys: StarSystem) {
         val r = object : BroadcastReceiver() {
@@ -51,6 +53,7 @@ object DevHooks {
                     sys.renderer.stream = if (on) sys.steamVr else null
                 }
             if (i.getBooleanExtra("chess", false)) sys.openChess()
+            if (i.getBooleanExtra("recordHands", false)) sys.recordHands { android.util.Log.i("StarDev", "record: $it") }
             if (i.hasExtra("lookYaw") || i.hasExtra("lookPitch")) {
                     val ly = Math.toRadians(i.getFloatExtra("lookYaw", 0f).toDouble()).toFloat()
                     val lp = Math.toRadians(i.getFloatExtra("lookPitch", 0f).toDouble()).toFloat()
@@ -69,7 +72,15 @@ object DevHooks {
                     val pose = if (!on) null else devHand(sys, i.getBooleanExtra("pinch", false),
                         i.getFloatExtra("handX", 0.1f), i.getFloatExtra("handY", -0.1f), i.getFloatExtra("handZ", -0.35f),
                         i.getFloatExtra("handTilt", 30f))
-                    sys.gl { sys.renderer.handInput.devHands = pose?.let { listOf(it) } }
+                    // A new list each time, as the camera gives: a hand whose pictures stop coming is lost.
+                    val n = ++handShown
+                    sys.main.post(object : Runnable {
+                        override fun run() {
+                            if (n != handShown) return
+                            sys.renderer.handInput.devHands = pose?.let { listOf(it) }
+                            if (pose != null) sys.main.postDelayed(this, 30)
+                        }
+                    })
                 }
             i.getStringExtra("handFeed")?.let { path ->
                     handFeed(sys, path, i.getFloatExtra("feedX", 0.5f), i.getFloatExtra("feedY", 0.6f),

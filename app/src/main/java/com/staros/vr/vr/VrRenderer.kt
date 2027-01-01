@@ -338,6 +338,7 @@ class VrRenderer(
         val covering = streamTex != null && stream?.showWindows != true
         handInput.palmMs = if (covering) PALM_STREAM_MS else com.staros.vr.input.HandInput.PALM_MS
         handInput.update(hands?.takeIf { it.running }, headPosition, q, dt)
+        hands?.recorder?.drawn(android.os.SystemClock.elapsedRealtimeNanos(), q, headPosition, handInput.visible)
         buildShadowHands(now)
         if (!covering) input.update()
         streamTex = try {

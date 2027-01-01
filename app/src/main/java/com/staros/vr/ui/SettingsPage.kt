@@ -430,6 +430,7 @@ class SettingsPage(private val sys: StarSystem) {
                 sys.hands.error?.take(120),
             ).joinToString("\n")
         }
+        recordRow()
         row(R.string.set_hand_style, null, choices(listOf(R.string.set_hand_ghost, R.string.set_hand_solid, R.string.set_hand_robot, R.string.set_hand_shadow, R.string.set_hand_real),
             s.handStyle.coerceIn(0, 4)) { s.handStyle = it; sys.renderer.handStyle = it })
         row(R.string.set_dwell, R.string.set_dwell_sub, toggle(s.dwell) { s.dwell = it })
@@ -438,6 +439,17 @@ class SettingsPage(private val sys: StarSystem) {
         val times = listOf(0.8f, 1.3f, 2.0f)
         row(R.string.set_dwell_time, null, choices(listOf(R.string.set_dwell_fast, R.string.set_dwell_normal, R.string.set_dwell_slow),
             times.indexOfFirst { kotlin.math.abs(it - s.dwellSeconds) < 0.05f }.let { if (it < 0) 1 else it }) { s.dwellSeconds = times[it] })
+    }
+
+    /** "Record my hand": 20 seconds of its movement, as numbers, into the phone's Downloads. */
+    private fun LinearLayout.recordRow() {
+        val state = ctx.label("", 16f, Ui.ACCENT, bold = true, lines = 3)
+        fun say(text: String) { state.text = text; state.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+        row(R.string.set_hand_record, R.string.set_hand_record_sub, ctx.pill(ctx.getString(R.string.set_hand_record_go), Glyph.Kind.PLAY) {
+            sys.recordHands { say(it) }
+        })
+        addView(state, lp(Ui.MATCH, Ui.WRAP))
+        say("")
     }
 
     // ------------------------------------------------------------------ general

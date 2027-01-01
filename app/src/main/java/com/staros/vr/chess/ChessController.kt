@@ -85,8 +85,20 @@ class ChessController(private val sys: StarSystem) {
             if (!sys.renderer.layers.contains(scene)) sys.renderer.layers.add(scene)
         }
         lichess.start()
-        push(null)
+        // Straight to a game: the computer plays against you, at the level and colour chosen last. A game left
+        // half way goes on where it was.
+        if (ChessPolicy.startsFresh(mode == Mode.LICHESS, game.uciMoves().isEmpty(), game.result != null)) playComputer()
+        else {
+            push(null)
+            if (mode == Mode.COMPUTER && game.result == null && !game.humanCanMove()) think()
+        }
         sys.main.post(tick)
+    }
+
+    /** A new game against the computer on this phone, as chosen last. */
+    fun playComputer() {
+        val st = sys.settings
+        newComputer(st.chessLevel, st.chessColor, ChessPolicy.LOCAL_TIMES[st.chessTime.coerceIn(0, ChessPolicy.LOCAL_TIMES.size - 1)])
     }
 
     /** The chess window closed: the board goes, the computer stops, Lichess disconnects (games go on there). */

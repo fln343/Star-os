@@ -22,6 +22,9 @@ object ChessPolicy {
         return forComputer <= 30
     }
 
+    /** Opening the board: a new game against the computer, unless a game is under way (here or on Lichess). */
+    fun startsFresh(online: Boolean, noMoves: Boolean, over: Boolean) = !online && (noMoves || over)
+
     /** The colour the person plays against the computer: 0 white, 1 black, 2 either (by [coin]). */
     fun humanWhite(choice: Int, coin: Boolean) = when (choice) { 0 -> true; 1 -> false; else -> coin }
 

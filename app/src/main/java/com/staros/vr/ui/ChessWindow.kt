@@ -29,12 +29,11 @@ import com.staros.vr.panel.Panel
 import com.staros.vr.web.WebCatalog
 
 /**
- * The chess window, standing above the board: both players and their clocks, whose turn, the
- * buttons (resign, draw, claim, flip), the move list and the board's place; a page to start a game
- * here (two players, or the computer); and a page for Lichess (sign in, find an opponent,
- * challenge a friend, answer challenges).
+ * The chess options, opened from the small board beside the game ([ChessBar]) and closed again to play: a new game
+ * (the computer, or two players), Lichess (sign in, find an opponent, challenge a friend, answer challenges), and the
+ * game's own page (players, resign, draw, claim, the move list and the board's place and look).
  */
-class ChessWindow(private val sys: StarSystem, private val chess: ChessController) {
+class ChessWindow(private val sys: StarSystem, private val chess: ChessController, start: Int, private val closed: () -> Unit) {
     private val ctx = sys.ui
     val window: VrWindow
     private val frame = WindowFrame(ctx, ctx.getString(R.string.chess_title))
@@ -76,24 +75,17 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
         val geo = sys.inFront(1.3f, 660f / 820f, 1.75f, pitchOffset = 0.35f)
         window = sys.open(Panel.Kind.WINDOW, frame, 820, 660, geo)
         window.frame = frame
+        window.panel.userPlaced = true // it does not come after your eyes onto the board
         frame.curved = geo.curved
         frame.actions = window.actions()
-        window.onClosed = {
-            chess.onChange = null; chess.onClock = null
-            chess.close()
-            sys.onChessClosed(this)
-        }
-        chess.onChange = { refresh() }
-        chess.onClock = { clocks() }
-        chess.open()
-        show(0)
+        window.onClosed = closed
+        show(start)
     }
 
     fun bringToFront() {
         val g = sys.inFront(1.3f, 660f / 820f, 1.75f, pitchOffset = 0.35f)
         g.width *= sys.uiScale
         window.gl { p -> p.target.copyFrom(g); p.visible = true; sys.renderer.input.setFocused(p) }
-        chess.recenter()
     }
 
     private fun show(i: Int) {
@@ -104,7 +96,7 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
         refresh()
     }
 
-    private fun refresh() {
+    fun refresh() {
         if (page == 0) refreshPlay()
         if (page == 2) refreshOnline()
     }
@@ -161,18 +153,7 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
         farName.text = playerName(!nearWhite)
         clocks()
         val r = g.result
-        status.text = when {
-            online && m?.game == null -> str(R.string.chess_link_connecting)
-            r != null -> resultText()
-            chess.thinking -> str(R.string.chess_thinking)
-            else -> {
-                val turn = when (chess.mode) {
-                    ChessController.Mode.LOCAL -> str(if (g.position.whiteToMove) R.string.chess_turn_white else R.string.chess_turn_black)
-                    else -> str(if (g.humanCanMove()) R.string.chess_your_turn else R.string.chess_their_turn)
-                }
-                if (g.position.inCheck()) str(R.string.chess_check) + "  " + turn else turn
-            }
-        }
+        status.text = statusText(ctx, chess)
         problem.text = when {
             online && m?.problem == LichessMatch.Problem.MOVE_REFUSED -> str(R.string.chess_problem_move)
             online && m?.problem == LichessMatch.Problem.NETWORK -> str(R.string.chess_problem_net)
@@ -216,7 +197,7 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
     private val goneLabel = ctx.label("", 17f, Ui.TEXT2, lines = 0)
 
     /** The clocks (10 times a second), and the claim countdown. */
-    private fun clocks() {
+    fun clocks() {
         if (page != 0) return
         val g = chess.game
         val c: ChessClock? = g.clock
@@ -249,28 +230,6 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
     private fun lichessName(p: LichessPlayer): String =
         p.aiLevel?.let { str(R.string.chess_lichess_ai, it) } ?: (p.name + (p.rating?.let { " ($it)" } ?: ""))
 
-    private fun resultText(): String {
-        val r = chess.game.result ?: return ""
-        if (r.reason == Reason.ABORTED) return str(R.string.chess_aborted)
-        val who = when {
-            r.winnerWhite == null -> str(R.string.chess_draw_result)
-            chess.mode == ChessController.Mode.LOCAL -> str(if (r.winnerWhite) R.string.chess_white_wins else R.string.chess_black_wins)
-            else -> str(if (r.winnerWhite == chess.game.humanWhite) R.string.chess_you_win else R.string.chess_you_lose)
-        }
-        val why = str(when (r.reason) {
-            Reason.CHECKMATE -> R.string.chess_r_checkmate
-            Reason.STALEMATE -> R.string.chess_r_stalemate
-            Reason.INSUFFICIENT_MATERIAL -> R.string.chess_r_material
-            Reason.FIFTY_MOVES -> R.string.chess_r_fifty
-            Reason.REPETITION -> R.string.chess_r_repetition
-            Reason.RESIGN -> R.string.chess_r_resign
-            Reason.TIMEOUT -> R.string.chess_r_timeout
-            Reason.DRAW_AGREED -> R.string.chess_r_agreed
-            else -> R.string.chess_r_other
-        })
-        return str(R.string.chess_result_fmt, who, why)
-    }
-
     private fun row(text: String, vararg actions: View) = ctx.hbox(10) {
         addView(ctx.label(text, 17f, bold = true, lines = 0), lp(0, Ui.WRAP, 1f))
         actions.forEach { addView(it) }
@@ -287,7 +246,7 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
             addView(labelled(str(R.string.chess_time), localTime))
             addView(labelled(str(R.string.chess_autoflip), Toggle(ctx, s.chessAutoFlip) { s.chessAutoFlip = it }))
             addView(ctx.pill(str(R.string.chess_start), Glyph.Kind.PLAY, primary = true) {
-                chess.newLocal(ChessPolicy.LOCAL_TIMES[s.chessTime.coerceIn(0, ChessPolicy.LOCAL_TIMES.size - 1)]); show(0)
+                chess.newLocal(ChessPolicy.LOCAL_TIMES[s.chessTime.coerceIn(0, ChessPolicy.LOCAL_TIMES.size - 1)]); window.close()
             }, lp(Ui.WRAP, Ui.WRAP))
         }
 
@@ -316,7 +275,7 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
                 if (useLichess && signedIn) {
                     chess.newLichessComputer(s.chessLevel, s.chessColor, ChessPolicy.ONLINE_TIMES[s.chessOnlineTime.coerceIn(0, ChessPolicy.ONLINE_TIMES.size - 1)])
                 } else chess.newComputer(s.chessLevel, s.chessColor, ChessPolicy.LOCAL_TIMES[s.chessTime.coerceIn(0, ChessPolicy.LOCAL_TIMES.size - 1)])
-                show(0)
+                window.close()
             }, lp(Ui.WRAP, Ui.WRAP))
         }
         val col = ctx.vbox(6) {
@@ -443,6 +402,48 @@ class ChessWindow(private val sys: StarSystem, private val chess: ChessControlle
     }
 
     companion object {
+        /** Whose turn it is, check, or how the game ended. */
+        fun statusText(ctx: Context, chess: ChessController): String {
+            fun str(id: Int) = ctx.getString(id)
+            val g = chess.game
+            return when {
+                chess.mode == ChessController.Mode.LICHESS && chess.match?.game == null -> str(R.string.chess_link_connecting)
+                g.result != null -> resultText(ctx, chess)
+                chess.thinking -> str(R.string.chess_thinking)
+                else -> {
+                    val turn = when (chess.mode) {
+                        ChessController.Mode.LOCAL -> str(if (g.position.whiteToMove) R.string.chess_turn_white else R.string.chess_turn_black)
+                        else -> str(if (g.humanCanMove()) R.string.chess_your_turn else R.string.chess_their_turn)
+                    }
+                    if (g.position.inCheck()) str(R.string.chess_check) + "  " + turn else turn
+                }
+            }
+        }
+
+        private fun resultText(ctx: Context, chess: ChessController): String {
+            fun str(id: Int, vararg a: Any) = ctx.getString(id, *a)
+            val r = chess.game.result ?: return ""
+            if (r.reason == Reason.ABORTED) return str(R.string.chess_aborted)
+            val who = when {
+                r.winnerWhite == null -> str(R.string.chess_draw_result)
+                chess.mode == ChessController.Mode.LOCAL -> str(if (r.winnerWhite) R.string.chess_white_wins else R.string.chess_black_wins)
+                else -> str(if (r.winnerWhite == chess.game.humanWhite) R.string.chess_you_win else R.string.chess_you_lose)
+            }
+            val why = str(when (r.reason) {
+                Reason.CHECKMATE -> R.string.chess_r_checkmate
+                Reason.STALEMATE -> R.string.chess_r_stalemate
+                Reason.INSUFFICIENT_MATERIAL -> R.string.chess_r_material
+                Reason.FIFTY_MOVES -> R.string.chess_r_fifty
+                Reason.REPETITION -> R.string.chess_r_repetition
+                Reason.RESIGN -> R.string.chess_r_resign
+                Reason.TIMEOUT -> R.string.chess_r_timeout
+                Reason.DRAW_AGREED -> R.string.chess_r_agreed
+                else -> R.string.chess_r_other
+            })
+            return str(R.string.chess_result_fmt, who, why)
+        }
+
+
         /** Our own icon for 3D chess: a white knight on Star OS's colours. */
         fun icon(ctx: Context, px: Int): Bitmap {
             val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)

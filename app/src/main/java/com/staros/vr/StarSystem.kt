@@ -173,7 +173,7 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
     private var steamVrWindow: com.staros.vr.ui.SteamVrWindow? = null
     /** 3D chess: made the first time it opens, kept while Star OS runs (read on the GL thread too). */
     @Volatile var chess: com.staros.vr.chess.ChessController? = null; private set
-    private var chessWindow: com.staros.vr.ui.ChessWindow? = null
+    private var chessBar: com.staros.vr.ui.ChessBar? = null
     /** Hand tracking wants camera pictures. */
     @Volatile var handsWantCamera = false
         private set
@@ -1147,7 +1147,38 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (!steamVr.active) steamVr.start()
     }
 
-    /** 3D chess: the board on a table in front of you and its window above it. */
+    /**
+     * Records how the hands move for [com.staros.vr.input.HandRecorder.SECONDS] and keeps it in Downloads (numbers only,
+     * nothing is sent). [say] tells how it goes, on the UI thread. False when it could not start.
+     */
+    fun recordHands(say: (String) -> Unit): Boolean {
+        if (hands.recorder != null) return false
+        if (!hands.running) { say(ui.getString(com.staros.vr.R.string.hand_record_off)); return false }
+        val r = com.staros.vr.input.HandRecorder(SystemClock.elapsedRealtimeNanos(),
+            "app ${com.staros.vr.BuildConfig.VERSION_NAME} phone ${android.os.Build.MODEL} android ${android.os.Build.VERSION.SDK_INT} " +
+                "gpu ${hands.usingGpu} source ${handSource()} rate ${settings.handRate} 6dof ${renderer.positionTracked}")
+        hands.recorder = r
+        main.post(object : Runnable {
+            override fun run() {
+                val left = r.left(SystemClock.elapsedRealtimeNanos())
+                if (left > 0f) { say(ui.getString(com.staros.vr.R.string.hand_record_now, kotlin.math.ceil(left).toInt())); main.postDelayed(this, 250); return }
+                hands.recorder = null
+                Thread({
+                    val name = com.staros.vr.input.HandRecordings.save(activity, r.finish())
+                    main.post {
+                        say(when {
+                            name == null -> ui.getString(com.staros.vr.R.string.hand_record_failed)
+                            r.handsRead == 0 -> ui.getString(com.staros.vr.R.string.hand_record_empty)
+                            else -> ui.getString(com.staros.vr.R.string.hand_record_saved, name)
+                        })
+                        sounds.click()
+                    }
+                }, "hand-record").start()
+            }
+        })
+        return true
+    }
+
     /** The robot arena (games section): the practice robot and its sword, wherever you are. */
     var robotGame: com.staros.vr.ui.RobotGame? = null
         private set
@@ -1166,17 +1197,21 @@ class StarSystem(val activity: Activity, val settings: Settings, val glView: GLS
         if (webWindows.isEmpty() && ::home.isInitialized && tutorial == null && boot == null) home.window.setVisible(true)
     }
 
+    /** 3D chess: the board on a table in front of you, and a small board of buttons on your left. */
     fun openChess() {
         stepHomeAside()
         noteOpened("chess")
-        val open = chessWindow?.takeIf { it.window.isOpen }
-        if (open != null) { open.bringToFront(); return }
+        val open = chessBar?.takeIf { it.window.isOpen }
+        if (open != null) { dock.window.setVisible(false); open.bringToFront(); return }
         val c = chess ?: com.staros.vr.chess.ChessController(this).also { chess = it }
-        chessWindow = com.staros.vr.ui.ChessWindow(this, c)
+        chessBar = com.staros.vr.ui.ChessBar(this, c)
+        // It would hang over the far half of the board. The palm up, or leaving, brings it back.
+        dock.window.setVisible(false)
     }
 
-    internal fun onChessClosed(w: com.staros.vr.ui.ChessWindow) {
-        if (chessWindow === w) chessWindow = null
+    internal fun onChessClosed(w: com.staros.vr.ui.ChessBar) {
+        if (chessBar === w) chessBar = null
+        if (tutorial == null && boot == null) dock.window.setVisible(true)
         if (webWindows.isEmpty() && ::home.isInitialized && tutorial == null && boot == null) home.window.setVisible(true)
     }
 

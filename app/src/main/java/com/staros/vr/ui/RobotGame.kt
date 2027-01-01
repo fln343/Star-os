@@ -47,6 +47,7 @@ class RobotGame(private val sys: StarSystem) {
         val geo = sys.inFront(0.42f, 330f / 620f, 0.6f).apply { yaw += BOARD_YAW; pitch -= 0.08f }
         window = sys.open(Panel.Kind.WINDOW, frame, 620, 330, geo)
         window.frame = frame
+        window.panel.userPlaced = true // it does not come after your eyes onto the robot
         frame.curved = geo.curved
         frame.actions = window.actions { window.close() }
         window.onClosed = {

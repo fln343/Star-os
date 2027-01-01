@@ -29,10 +29,6 @@ class HandPose(val right: Boolean) {
     var rawDepth = 0.45f
     /** How solid it is drawn (0..1): it fades out when the camera loses it for a moment, and in when found. */
     var alpha = 1f
-    /** The camera read it as this hand (read as the other one, its fingers are bent the wrong way too). */
-    var trusted = true
-    /** Share of the palm's points outside the picture, which the camera only guesses. */
-    var partly = 0f
     var captureMeasured = false
 }
 
@@ -343,6 +339,7 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
             headAt(frame.timeNs, s.poses.rotation, s.poses.position)
             val hf = if (turn) frame.vFov else frame.hFov
             val vf = if (turn) frame.hFov else frame.vFov
+            recorder?.let { r -> runCatching { record(r, result, frame.timeNs, hf, vf, s.poses) } }
             val hands = s.poses.resolve(result, hf, vf, frame.timeNs)
             val done = SystemClock.elapsedRealtimeNanos()
             synchronized(this) {
@@ -380,6 +377,22 @@ class HandTracker(private val context: Context, private val headAt: (Long, Quat,
             }
             Log.w(TAG, "hands: ${e.message}")
             if (s.gpu) create(s, gpu = false)
+        }
+    }
+
+    /** Set while the person records their hands (settings, "record my hand"). */
+    @Volatile var recorder: HandRecorder? = null
+
+    private fun record(r: HandRecorder, result: com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult,
+                       timeNs: Long, hf: Float, vf: Float, at: HandResolver) {
+        val seen = result.landmarks().indices.filter { result.landmarks()[it].size >= HandMath.COUNT && (result.worldLandmarks().getOrNull(it)?.size ?: 0) >= HandMath.COUNT }
+        r.picture(timeNs, SystemClock.elapsedRealtimeNanos(), hf, vf, at.rotation, at.position, seen.size)
+        for (k in seen) {
+            val label = result.handedness().getOrNull(k)?.firstOrNull()
+            val img = result.landmarks()[k]; val world = result.worldLandmarks()[k]
+            r.hand(label != null && HandMath.isRightHand(label.categoryName()), label?.score() ?: 0f,
+                FloatArray(HandMath.COUNT * 2) { if (it % 2 == 0) img[it / 2].x() else img[it / 2].y() },
+                FloatArray(HandMath.COUNT * 3) { when (it % 3) { 0 -> world[it / 3].x(); 1 -> world[it / 3].y(); else -> world[it / 3].z() } })
         }
     }
 

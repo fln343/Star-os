@@ -34,6 +34,13 @@ class ChessPolicyTest {
         assertTrue("black (the computer) is behind", ChessPolicy.computerTakesDraw(up.position, computerWhite = false))
     }
 
+    @Test fun openingTheBoardStartsAGameUnlessOneIsUnderWay() {
+        assertTrue(ChessPolicy.startsFresh(online = false, noMoves = true, over = false))
+        assertTrue(ChessPolicy.startsFresh(online = false, noMoves = false, over = true))
+        assertFalse(ChessPolicy.startsFresh(online = false, noMoves = false, over = false))
+        assertFalse(ChessPolicy.startsFresh(online = true, noMoves = true, over = false))
+    }
+
     @Test fun colours() {
         assertTrue(ChessPolicy.humanWhite(0, false))
         assertFalse(ChessPolicy.humanWhite(1, true))
